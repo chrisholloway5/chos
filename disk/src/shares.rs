@@ -54,6 +54,9 @@ impl<const F: usize> Disk<F> {
         if let Some(next) = self.share(false, addr)? {
             last = next.addr.min(end);
         }
+        if last <= addr {
+            return Err(Error::Damaged); // It was found one way, but not the other.
+        }
         let part = Share { addr, blocks: last - addr, extra: 0 };
         Ok((part, part))
     }

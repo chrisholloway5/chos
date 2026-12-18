@@ -109,19 +109,36 @@ impl<const F: usize> Disk<F> {
             }
             return;
         }
-        let first = number * REGION;
-        // The places that are not for files are at the two ends, so most words are zero.
-        for word in 0..WORDS as u64 {
-            let from = first + 32 * word;
-            if from >= shape.fixed && from + 32 <= shape.blocks - shape.fixed {
-                continue;
-            }
-            for bit in 0..32 {
-                if shape.is_fixed(from + bit) {
-                    block.words[word as usize] |= 1 << bit;
-                }
-            }
+        for word in 0..WORDS {
+            block.words[word] = shape.fixed_bits(number, word);
         }
+    }
+
+    /// True if a block of the map agrees with what the level above says about it, and gives
+    /// nothing away that is not for files. All else relies on that.
+    pub(crate) fn is_map(&self, frame: u32) -> bool {
+        let this = &self.frames[frame as usize];
+        let (level, number) = (this.a as u32, this.b);
+        let block = &self.blocks[frame as usize];
+        let mut free = 0u64;
+        if level > 0 {
+            for i in 0..FAN {
+                let entry = MapEntry::load(block, i as usize);
+                if entry.free as u64 > self.shape.free_when_new(level - 1, number * FAN + i) {
+                    return false;
+                }
+                free += entry.free as u64;
+            }
+            return free.min(u32::MAX as u64) as u32 == this.free;
+        }
+        for word in 0..WORDS {
+            let fixed = self.shape.fixed_bits(number, word);
+            if block.words[word] & fixed != fixed {
+                return false;
+            }
+            free += block.words[word].count_zeros() as u64;
+        }
+        free == this.free as u64
     }
 
     /// Marks a block of the map as changed.

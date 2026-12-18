@@ -84,6 +84,9 @@ fn main() {
     if kind == "deep" || kind == "cold" || kind == "forgetful" {
         chos_disk::sim::make_nodes_smaller(540);
     }
+    if kind == "hostile" {
+        return hostile(seconds, first, threads);
+    }
     let next = Arc::new(AtomicU64::new(first));
     let total = Arc::new(Mutex::new((Tally::default(), 0u64)));
     let end = Instant::now() + Duration::from_secs(seconds);
@@ -108,6 +111,53 @@ fn main() {
     }
     let total = total.lock().unwrap();
     println!("{kind}: {} runs, {:?}", total.1, total.0);
+}
+
+/// Drives with harmful contents and good checksums. See `sim::hostile`.
+fn hostile(seconds: u64, first: u64, threads: u64) {
+    use chos_disk::sim::Random;
+    use chos_disk::sim::hostile::{Harm, Spoiler, example, visit};
+    let next = AtomicU64::new(first);
+    let total = Mutex::new(Harm::default());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    // What each thread is doing, and since when. Nothing may take longer than this.
+    let busy: Vec<Mutex<(u64, Instant)>> =
+        (0..threads).map(|_| Mutex::new((0, Instant::now()))).collect();
+    std::thread::scope(|scope| {
+        for mine in &busy {
+            let (next, total) = (&next, &total);
+            scope.spawn(move || {
+                while Instant::now() < end {
+                    let seed = next.fetch_add(1, Ordering::Relaxed);
+                    SEED.set(seed);
+                    *mine.lock().unwrap() = (seed, Instant::now());
+                    let mut harm = Harm::default();
+                    let drive = example::<512>(seed);
+                    let mut random = Random::new(seed ^ 0x77);
+                    for round in 0..40 {
+                        let mut bad = drive.clone();
+                        let often = [100, 1000, 10_000][round % 3];
+                        Spoiler::spoil(&mut bad, &mut random, often);
+                        visit::<512>(bad, &mut random, &mut harm);
+                    }
+                    total.lock().unwrap().add(&harm);
+                }
+                *mine.lock().unwrap() = (0, Instant::now());
+            });
+        }
+        let end = end + Duration::from_secs(1);
+        while Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(200));
+            for mine in &busy {
+                let (seed, since) = *mine.lock().unwrap();
+                if seed != 0 && since.elapsed() > Duration::from_secs(40) {
+                    eprintln!("FAILED with seed {seed}: it never ends");
+                    std::process::exit(1);
+                }
+            }
+        }
+    });
+    println!("hostile: {:?}", total.lock().unwrap());
 }
 
 /// Looks at a drive that is in a file, without changing the file.

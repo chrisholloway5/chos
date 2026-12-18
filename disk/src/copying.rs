@@ -228,6 +228,9 @@ impl<const F: usize> Disk<F> {
                 return Err(Error::Damaged);
             }
         }
+        if child == from.number {
+            return Err(Error::Damaged); // It would never end.
+        }
         let next = self.record(&root, child)?;
         let mut name = Name::new(b"");
         self.name_of(&root, child, &mut name)?;
