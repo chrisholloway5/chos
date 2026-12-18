@@ -276,7 +276,8 @@ impl Packer {
         match self.inflater.step() {
             Progress::More => {}
             Progress::Hungry => {
-                let (at, room) = ((self.at + self.read) as usize, &mut self.inflater.input);
+                let (at, room) = ((self.at + self.read) as usize, self.inflater.room());
+                let count = if room.len() < left as usize { room.len() } else { left as usize };
                 let read = files.read(self.who, self.archive, at, &mut room[..count]).unwrap_or(0);
                 self.inflater.filled(read);
                 self.read += read as u32;

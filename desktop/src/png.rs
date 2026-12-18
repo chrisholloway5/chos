@@ -8,10 +8,11 @@
 //! a place outside the file or the picture, and never a loop that does not end.
 
 use chos_shell::files::{BLOCK, Files, blocks_for};
+use chos_shell::pack::crc::add as crc;
+use chos_shell::pack::inflate::{END, Inflate, Mode, Sink, Source, WINDOW};
 
 use crate::deflate::{self, EXTRA};
 use crate::geom::{Rect, max};
-use crate::inflate::{END, Inflate, Mode, Sink, Source, WINDOW};
 use crate::pictures::PICTURES;
 use crate::words;
 use crate::words::Words;
@@ -62,24 +63,6 @@ impl Bytes<'_> {
 // ---- Check sums ----
 
 const CRC_START: u32 = u32::MAX;
-const CRC: [u32; 16] = {
-    let (mut table, mut i) = ([0; 16], 0);
-    while i < 16 {
-        let (mut value, mut bit) = (i as u32, 0);
-        while bit < 4 {
-            value = if value & 1 != 0 { value >> 1 ^ 0xedb8_8320 } else { value >> 1 };
-            bit += 1;
-        }
-        table[i] = value;
-        i += 1;
-    }
-    table
-};
-
-const fn crc(old: u32, byte: u8) -> u32 {
-    let half = old >> 4 ^ CRC[((old ^ byte as u32) & 15) as usize];
-    half >> 4 ^ CRC[((half ^ byte as u32 >> 4) & 15) as usize]
-}
 
 /// True if a part of a file, with this many bytes of contents, ends with the right sum.
 fn is_sound(bytes: &Bytes, at: usize, len: usize) -> bool {
@@ -161,7 +144,7 @@ struct Shape {
 }
 
 /// Where the next byte belongs. All that changes with every byte is in here, so that it can
-/// stay in registers, see [`crate::inflate::Now`].
+/// stay in registers, see [`chos_shell::pack::inflate::Now`].
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct Place {

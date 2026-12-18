@@ -16,6 +16,7 @@ use crate::geom::{Rect, Scale, limit, max, min};
 use crate::icon::Icon;
 use crate::state::{SHIFT, Spot, State as Desktop, Target, WINDOWS};
 use crate::theme::Role;
+use crate::tile;
 use crate::words;
 use crate::words::Words;
 use crate::zones::{self, CITIES};
@@ -1079,7 +1080,7 @@ fn draw(state: &Desktop, slot: u32, page: Rect, p: &mut Painter) {
     let me = &state.apps.clock;
     let scale = p.scale;
     if me.tab == WORLD {
-        draw_card(p, strip(scale, page, TOP, HERE));
+        tile::back(p, strip(scale, page, TOP, HERE));
     }
     let cards = match me.tab {
         WORLD => me.place_count,
@@ -1088,7 +1089,7 @@ fn draw(state: &Desktop, slot: u32, page: Rect, p: &mut Painter) {
     };
     let mut i = 0;
     while i < cards {
-        draw_card(p, card(scale, page, me.tab, i));
+        tile::back(p, card(scale, page, me.tab, i));
         i += 1;
     }
     if me.tab == ALARM && me.editing != 0 {
@@ -1109,11 +1110,6 @@ fn draw(state: &Desktop, slot: u32, page: Rect, p: &mut Painter) {
     texts(state, page, &mut |_: u32, area: Rect, look: Look, words: &[u8]| {
         p.text(look.face, area, look.align, words, p.colour(look.role));
     });
-}
-
-fn draw_card(p: &mut Painter, area: Rect) {
-    p.fill(area, p.px(8), p.colour(Role::Card));
-    p.outline(area, p.px(8), 1.0, p.colour(Role::Outline));
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! The check number of ZIP and gzip files ("CRC-32").
+//! The check number of ZIP, gzip and PNG files ("CRC-32").
 
 static TABLE: [u32; 256] = table();
 
@@ -18,12 +18,17 @@ const fn table() -> [u32; 256] {
     table
 }
 
+/// Adds a byte. It starts with all bits set, and in the end every bit is turned round.
+pub fn add(value: u32, byte: u8) -> u32 {
+    TABLE[(value as u8 ^ byte) as usize] ^ value >> 8
+}
+
 /// The number for some bytes that follow others. `before` is 0 at the start.
 pub fn crc(before: u32, bytes: &[u8]) -> u32 {
     let mut value = !before;
     let mut i = 0;
     while i < bytes.len() {
-        value = TABLE[(value as u8 ^ bytes[i]) as usize] ^ value >> 8;
+        value = add(value, bytes[i]);
         i += 1;
     }
     !value

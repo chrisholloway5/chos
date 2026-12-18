@@ -14,6 +14,7 @@ use crate::jobs::RUN;
 use crate::orders::{self, add_word};
 use crate::state::State as Desktop;
 use crate::theme::Role;
+use crate::toolbar;
 use crate::words;
 use crate::words::Words;
 
@@ -408,13 +409,6 @@ fn write_schedule(me: &State, line: &mut Text<500>) {
 
 // ---- Where things are ----
 
-/// The buttons of the form: save is 1 and on the left of cancel, which is 0.
-fn button(scale: Scale, foot: Rect, number: i32) -> Rect {
-    let (w, h) = (scale.px(100), scale.px(32));
-    let x = foot.right() - scale.px(16) - w - number * (w + scale.px(8));
-    Rect::new(x, foot.y + (foot.h - h) / 2, w, h)
-}
-
 const ROWS: i32 = 6;
 
 /// A row of the form, without its label.
@@ -514,9 +508,12 @@ fn controls(state: &Desktop, body: Rect, foot: Rect, ui: &mut Ui) {
     let part = part.value(me.kind as i32, 0, KINDS as i32 - 1, 1);
     ui.add_with(part, b"When", kind_name(me.kind).bytes());
     timetable(state, body, ui);
-    let save = Part::new(Widget::Button, SAVE, button(scale, foot, 1)).with(MAIN);
+    let save = Part::new(Widget::Button, SAVE, toolbar::from_right(scale, foot, 100, 1)).with(MAIN);
     ui.add(save, words!("Save"));
-    ui.add(Part::new(Widget::Button, CANCEL, button(scale, foot, 0)), words!("Cancel"));
+    ui.add(
+        Part::new(Widget::Button, CANCEL, toolbar::from_right(scale, foot, 100, 0)),
+        words!("Cancel"),
+    );
 }
 
 /// The last two rows, which depend on the kind of timetable.

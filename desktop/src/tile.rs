@@ -1,10 +1,13 @@
 //! The box of one setting or one fact: a name, a line or two about it, and room for a control
 //! at its right end. Programs that show a page of them use this, so that they all look alike.
 
+use crate::control::{CHOSEN, PASS, Part, Ui, Widget};
 use crate::draw::{Align, Painter};
 use crate::font::Face;
-use crate::geom::Rect;
+use crate::geom::{Rect, Scale, max};
 use crate::theme::Role;
+use crate::toolbar;
+use crate::words::Words;
 
 /// The height of a box, and the gap under it, at 100%.
 pub const HIGH: i32 = 76;
@@ -66,6 +69,56 @@ pub fn wrapped(
         }
     }
     line
+}
+
+/// Writes text in the usual letters, on as many lines as there is room for.
+pub fn paragraph(p: &mut Painter, area: Rect, text: &[u8], colour: u32) {
+    let first = Rect { h: p.px(20), ..area };
+    wrapped(p, Face::Body, first, area.h / first.h, text, colour);
+}
+
+/// Two choices next to each other, of which `now` is the chosen one.
+pub fn pair(id: u32, area: Rect, now: u32, names: [Words; 2], ui: &mut Ui) {
+    let mut i = 0;
+    while i < 2 {
+        let part = Part::new(Widget::Option, id + i, half(area, i));
+        ui.add(part.when(now == i, CHOSEN).when(now != i, PASS), names[i as usize]);
+        i += 1;
+    }
+}
+
+/// The box around them. The choices themselves are drawn over it.
+pub fn pair_back(p: &mut Painter, area: Rect) {
+    p.fill(area, p.px(5), p.colour(Role::Control));
+    p.outline(area, p.px(5), 1.0, p.colour(Role::Outline));
+}
+
+fn half(area: Rect, number: u32) -> Rect {
+    let w = area.w / 2;
+    Rect { x: area.x + number as i32 * w, w, ..area }
+}
+
+/// The place for a control at the right end of a box. `w` is how wide it is at 100%.
+pub fn control(scale: Scale, card: Rect, w: i32) -> Rect {
+    toolbar::from_right(scale, card, w, 0)
+}
+
+/// One of the lines about what is chosen in a list, with a name in front of it.
+pub fn fact(p: &mut Painter, row: Rect, name: Words, text: &[u8]) {
+    let left = p.px(110);
+    p.text(Face::Body, Rect { w: left, ..row }, Align::Left, name, p.colour(Role::Quiet));
+    let rest = Rect { x: row.x + left, w: max(row.w - left, 0), ..row };
+    p.text(Face::Body, rest, Align::Left, text, p.colour(Role::Text));
+}
+
+/// The height of such a line at 100%.
+pub const FACT: i32 = 22;
+
+/// Where one of them is. `facts` is the place for all.
+pub fn fact_row(scale: Scale, facts: Rect, number: u32) -> Rect {
+    let (pad, h) = (scale.px(16), scale.px(FACT));
+    let y = facts.y + scale.px(12) + number as i32 * h;
+    Rect::new(facts.x + pad, y, max(facts.w - 2 * pad, 0), h)
 }
 
 /// How many bytes fit in `room` pixels without breaking a word. A word that is too long on

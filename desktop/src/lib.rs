@@ -34,7 +34,6 @@ pub mod geom;
 pub mod guard;
 pub mod icon;
 pub mod ics;
-pub mod inflate;
 pub mod jobs;
 pub mod layout;
 pub mod list;

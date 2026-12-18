@@ -23,6 +23,7 @@ use crate::place::Action;
 use crate::state::{NONE, State as Desktop};
 use crate::table::{self, Cell, Column, Table};
 use crate::theme::Role;
+use crate::tile;
 use crate::words;
 use crate::words::Words;
 
@@ -747,7 +748,7 @@ fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     let (text, outline) = (p.colour(Role::Text), p.colour(Role::Outline));
     match me.tab {
         ACCOUNTS => {
-            form::paragraph(p, plan.about, STORY.bytes(), text);
+            tile::paragraph(p, plan.about, STORY.bytes(), text);
             table::draw::<People>(state, slot, plan.table, p);
         }
         SETS => {

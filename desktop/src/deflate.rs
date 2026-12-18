@@ -1,10 +1,11 @@
-//! Packs one row of a picture as "deflate" data (RFC 1951).
+//! Packs one row of a picture as "deflate" data (RFC 1951). Files of any kind are packed by
+//! `chos_shell::pack::deflate`, which packs better but is for one thread.
 //!
 //! Each row is packed on its own, by a thread of its own, so that a large picture takes no
 //! longer than a small one. It ends on a whole byte, so the packed rows can follow each other
 //! in a file, and every program can read them.
 
-use crate::inflate::{Bits, Source};
+use chos_shell::pack::inflate::{Bits, Source};
 
 /// More than a packed row can be longer than a plain one.
 pub const EXTRA: usize = 16;

@@ -4,11 +4,13 @@ use super::*;
 use crate::control::{CHOSEN, ON, OWN, PASS, Part};
 use crate::draw::Align;
 use crate::font::Face;
+use crate::form;
 use crate::geom::Scale;
 use crate::guard::YES;
 use crate::icon::WEIGHT;
 use crate::theme::{Role, fade};
 use crate::tile;
+use crate::toolbar;
 
 const PAD: i32 = 16;
 /// The height of a rule in the list, of a line of the log, and of a line of a form.
@@ -80,11 +82,6 @@ fn card(scale: Scale, view: Rect, scroll: i32, number: i32) -> Rect {
     Rect::new(view.x + pad, y, view.w - 2 * pad, scale.px(tile::HIGH))
 }
 
-fn control(scale: Scale, card: Rect, w: i32) -> Rect {
-    let (w, h) = (scale.px(w), scale.px(32));
-    Rect::new(card.right() - scale.px(16) - w, card.y + (card.h - h) / 2, w, h)
-}
-
 /// One line of a form: the place of its name, and that of what can be set.
 fn form_row(scale: Scale, view: Rect, scroll: i32, number: i32) -> [Rect; 2] {
     let y = view.y - scroll + number * scale.px(FORM);
@@ -94,22 +91,10 @@ fn form_row(scale: Scale, view: Rect, scroll: i32, number: i32) -> [Rect; 2] {
     [name, Rect::new(x, y, min(view.right() - pad - x, scale.px(340)), h)]
 }
 
-/// The left or right half of a place for two choices.
-fn half(area: Rect, number: i32) -> Rect {
-    let w = area.w / 2;
-    Rect { x: area.x + number * w, w, ..area }
-}
-
 fn tool(scale: Scale, tools: Rect, number: i32) -> Rect {
     let (w, h) = (scale.px(112), scale.px(32));
     let x = tools.x + scale.px(PAD) + number * (w + scale.px(8));
     Rect::new(x, tools.y + scale.px(8), w, h)
-}
-
-fn foot_button(scale: Scale, foot: Rect, number: i32) -> Rect {
-    let (w, h) = (scale.px(96), scale.px(32));
-    let x = foot.right() - scale.px(PAD) - w - number * (w + scale.px(8));
-    Rect::new(x, foot.bottom() - scale.px(12) - h, w, h)
 }
 
 fn row_place(scale: Scale, view: Rect, scroll: i32, row: u32, high: i32) -> Rect {
@@ -245,16 +230,6 @@ fn choice(id: u32, area: Rect, now: u32, name: Words, ui: &mut Ui) {
     ui.add_with(part, name.bytes(), choice_name(id, now).bytes());
 }
 
-/// Two choices next to each other.
-fn pair(id: u32, area: Rect, now: u32, names: [Words; 2], ui: &mut Ui) {
-    let mut i = 0;
-    while i < 2 {
-        let part = Part::new(Widget::Option, id + i, half(area, i as i32)).with(OWN);
-        ui.add(part.when(now == i, CHOSEN).when(now != i, PASS), names[i as usize]);
-        i += 1;
-    }
-}
-
 const WHAT_OTHERS_DO: Words =
     words!("Blocked, unless a rule allows it or it answers something this PC asked for.");
 
@@ -316,16 +291,16 @@ fn overview_parts(state: &Desktop, view: Rect, scroll: i32, ui: &mut Ui) {
         }
         match number {
             0 => {
-                let switch = Part::new(Widget::Switch, SWITCH, control(scale, place, 84));
+                let switch = Part::new(Widget::Switch, SWITCH, tile::control(scale, place, 84));
                 ui.add(switch.when(guard::is_on(state), ON), name);
             }
             1 => {
                 let now = guard::is_private(state) as u32;
-                choice(KIND, control(scale, place, 180), now, name, ui);
+                choice(KIND, tile::control(scale, place, 180), now, name, ui);
             }
             2 => {
                 let now = guard::is_open(state) as u32;
-                choice(GOING, control(scale, place, 180), now, name, ui);
+                choice(GOING, tile::control(scale, place, 180), now, name, ui);
             }
             _ => {}
         }
@@ -401,8 +376,8 @@ fn form_parts(state: &Desktop, plan: &Plan, scroll: i32, ui: &mut Ui) {
     let draft = &me.draft;
     let old = ui.narrow(plan.view, true);
     let place = |number: i32| form_row(scale, plan.view, scroll, number)[1];
-    pair(BLOCK, place(0), draft.allow, ACTIONS, ui);
-    pair(GOES_OUT, place(1), 1 - draft.out, WAYS, ui);
+    tile::pair(BLOCK, place(0), draft.allow, ACTIONS, ui);
+    tile::pair(GOES_OUT, place(1), 1 - draft.out, WAYS, ui);
     let program = if draft.program == 0 { 0 } else { place_of(draft.program) + 1 };
     choice(PROGRAM, place(2), program, FORM_NAMES[2], ui);
     choice(PROTOCOL, place(3), draft.protocol, FORM_NAMES[3], ui);
@@ -417,9 +392,9 @@ fn form_parts(state: &Desktop, plan: &Plan, scroll: i32, ui: &mut Ui) {
     if ui.reads() && !me.problem.is_empty() {
         ui.add(Part::new(Widget::Note, PROBLEM, plan.foot).with(OWN), me.problem.bytes());
     }
-    let save = Part::new(Widget::Button, SAVE, foot_button(scale, plan.foot, 1));
+    let save = Part::new(Widget::Button, SAVE, toolbar::from_right(scale, plan.foot, 96, 1));
     ui.add(save.with(MAIN), words!("Save"));
-    let cancel = Part::new(Widget::Button, CANCEL, foot_button(scale, plan.foot, 0));
+    let cancel = Part::new(Widget::Button, CANCEL, toolbar::from_right(scale, plan.foot, 96, 0));
     ui.add(cancel, words!("Cancel"));
 }
 
@@ -427,7 +402,7 @@ fn log_parts(state: &Desktop, plan: &Plan, scroll: i32, ui: &mut Ui) {
     let scale = state.scale();
     let me = &state.apps.security;
     let out = me.log_in == 0;
-    pair(LOG_OUT, log_choice(scale, plan), me.log_in, WAYS, ui);
+    tile::pair(LOG_OUT, log_choice(scale, plan), me.log_in, WAYS, ui);
     if ui.open(Part::new(Widget::List, LIST, plan.view).with(OWN), words!("Blocked")) {
         let old = ui.narrow(plan.view, true);
         let count = log_count(state);
@@ -504,7 +479,7 @@ fn try_parts(state: &Desktop, view: Rect, scroll: i32, ui: &mut Ui) {
     let me = &state.apps.security;
     let place = |number: i32| form_row(scale, view, scroll, number)[1];
     choice(T_PROGRAM, place(0), me.program, TRY_NAMES[0], ui);
-    pair(T_OUT, place(1), 1 - me.out, TRY_WAYS, ui);
+    tile::pair(T_OUT, place(1), 1 - me.out, TRY_WAYS, ui);
     choice(T_PROTOCOL, place(2), me.protocol - 1, TRY_NAMES[2], ui);
     let to = Part::new(Widget::Field, T_ADDRESS, place(3)).with(OWN);
     ui.add_with(to, TRY_NAMES[3].bytes(), me.to.bytes());
@@ -537,7 +512,7 @@ pub fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     p.fill(Rect { y: plan.tabs.bottom() - 1, h: 1, ..plan.tabs }, 0, p.colour(Role::Outline));
     let scroll = state.window(slot).scroll;
     if me.tab == LOG {
-        draw_pair(p, log_choice(p.scale, &plan), me.log_in, WAYS);
+        tile::pair_back(p, log_choice(p.scale, &plan));
     }
     let old = p.narrow(plan.view);
     match me.tab {
@@ -567,25 +542,6 @@ fn draw_banner(state: &Desktop, area: Rect, p: &mut Painter) {
     p.text(Face::Strong, line, Align::Left, first, p.colour(Role::Text));
     let line = Rect { y: line.bottom(), h: p.px(18), ..line };
     p.text(Face::Caption, line, Align::Left, second, p.colour(Role::Quiet));
-}
-
-/// The box around two choices, and the choices.
-fn draw_pair(p: &mut Painter, area: Rect, now: u32, names: [Words; 2]) {
-    p.fill(area, p.px(5), p.colour(Role::Control));
-    let mut i = 0;
-    while i < 2 {
-        let place = half(area, i as i32);
-        let on = now == i;
-        if on {
-            p.fill(place, p.px(5), p.look.accent());
-        } else {
-            p.hover(place, p.px(5), false);
-        }
-        let ink = if on { p.look.on_accent() } else { p.colour(Role::Text) };
-        p.text(Face::Body, place, Align::Middle, names[i as usize], ink);
-        i += 1;
-    }
-    p.outline(area, p.px(5), 1.0, p.colour(Role::Outline));
 }
 
 fn draw_overview(state: &Desktop, view: Rect, scroll: i32, p: &mut Painter) {
@@ -623,20 +579,13 @@ fn draw_field(state: &Desktop, slot: u32, id: u32, area: Rect, hint: Words, p: &
         T_ADDRESS => (&me.to, true),
         _ => (&me.port, me.protocol != 3),
     };
-    let typing = used && state.active == slot && state.window(slot).focus == id;
-    let strength = if used { 100 } else { 60 };
-    if typing {
-        field.draw(p, &state.metrics, area, state.caret_on());
-    } else {
-        p.fill(area, p.px(5), fade(p.colour(Role::Control), strength));
-        p.outline(area, p.px(5), 1.0, p.colour(Role::Outline));
+    if used {
+        return form::draw(state, slot, id, field, area, hint, p);
     }
+    p.fill(area, p.px(5), fade(p.colour(Role::Control), 60));
+    p.outline(area, p.px(5), 1.0, p.colour(Role::Outline));
     let inside = Rect { x: area.x + p.px(8), w: area.w - p.px(16), ..area };
-    if !used || field.bytes().is_empty() {
-        p.text(Face::Body, inside, Align::Left, hint, p.colour(Role::Quiet));
-    } else if !typing {
-        p.text(Face::Body, inside, Align::Left, field.bytes(), p.colour(Role::Text));
-    }
+    p.text(Face::Body, inside, Align::Left, hint, p.colour(Role::Quiet));
 }
 
 fn draw_form(state: &Desktop, slot: u32, view: Rect, scroll: i32, p: &mut Painter) {
@@ -644,8 +593,8 @@ fn draw_form(state: &Desktop, slot: u32, view: Rect, scroll: i32, p: &mut Painte
     draw_names(p, view, scroll, &FORM_NAMES);
     let scale = p.scale;
     let place = |number: i32| form_row(scale, view, scroll, number)[1];
-    draw_pair(p, place(0), me.draft.allow, ACTIONS);
-    draw_pair(p, place(1), 1 - me.draft.out, WAYS);
+    tile::pair_back(p, place(0));
+    tile::pair_back(p, place(1));
     let hint = if me.has_ports() { words!("All") } else { words!("Only TCP and UDP have them") };
     draw_field(state, slot, PORTS, place(4), hint, p);
     let some = me.draft.place == 2;
@@ -713,7 +662,7 @@ fn draw_try(state: &Desktop, slot: u32, view: Rect, scroll: i32, p: &mut Painter
     draw_names(p, view, scroll, &TRY_NAMES);
     let scale = p.scale;
     let place = |number: i32| form_row(scale, view, scroll, number)[1];
-    draw_pair(p, place(1), 1 - me.out, TRY_WAYS);
+    tile::pair_back(p, place(1));
     draw_field(state, slot, T_ADDRESS, place(3), words!("Such as 203.0.113.80"), p);
     let has_port = me.protocol != 3;
     let hint = if has_port { words!("Such as 443") } else { words!("A ping has none") };

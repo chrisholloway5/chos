@@ -230,7 +230,7 @@ impl Packer {
             Progress::More => Pull::Again,
             Progress::Broken => Pull::Damaged,
             Progress::Hungry => {
-                let (at, room) = (self.at as usize, &mut self.inflater.input);
+                let (at, room) = (self.at as usize, self.inflater.room());
                 let read = files.read(self.who, self.archive, at, room).unwrap_or(0);
                 self.inflater.filled(read);
                 self.at += read as u32;

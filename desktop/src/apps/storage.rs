@@ -6,7 +6,7 @@ use chos_shell::text::Text;
 
 use crate::apps::{Act, App, Group, Input, ME, Program, folders, paint_parts};
 use crate::ask::Ask;
-use crate::control::{CHOSEN, MAIN, OFF, OWN, PASS, Part, Ui, Widget};
+use crate::control::{CHOSEN, MAIN, OFF, OWN, Part, Ui, Widget};
 use crate::draw::{AWAY, Align, Painter};
 use crate::event::key;
 use crate::font::Face;
@@ -16,6 +16,7 @@ use crate::place::Action;
 use crate::state::{NONE, State as Desktop};
 use crate::theme::{Role, fade};
 use crate::tile;
+use crate::toolbar;
 use crate::words;
 use crate::words::{Words, amount};
 
@@ -471,17 +472,6 @@ fn plan(scale: Scale, body: Rect) -> Plan {
     }
 }
 
-fn foot_button(scale: Scale, foot: Rect, number: i32) -> Rect {
-    let (w, h) = (scale.px(124), scale.px(32));
-    let x = foot.right() - scale.px(PAD) - w - number * (w + scale.px(8));
-    Rect::new(x, foot.y + (foot.h - h) / 2, w, h)
-}
-
-fn half(area: Rect, number: i32) -> Rect {
-    let w = area.w / 2;
-    Rect { x: area.x + number * w, w, ..area }
-}
-
 fn row_place(state: &Desktop, slot: u32, list: Rect, row: u32) -> Rect {
     let h = state.px(ROW);
     Rect { y: list.y - state.window(slot).scroll + row as i32 * h, h, ..list }
@@ -563,12 +553,7 @@ fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
     }
     let empty = Part::new(Widget::Button, EMPTY, plan.empty).when(me.binned == 0, OFF);
     ui.add(empty, words!("Empty the bin"));
-    let mut i = 0;
-    while i < 2 {
-        let part = Part::new(Widget::Option, FOLDERS + i, half(plan.pair, i as i32)).with(OWN);
-        ui.add(part.when(me.largest == i, CHOSEN).when(me.largest != i, PASS), WAYS[i as usize]);
-        i += 1;
-    }
+    tile::pair(FOLDERS, plan.pair, me.largest, WAYS, ui);
     if me.largest == 0 {
         let up = Part::new(Widget::Tool, UP, plan.up).icon(Icon::Up);
         ui.add(up.when(me.folder == Id::TOP, OFF), words!("Up"));
@@ -597,9 +582,14 @@ fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
         ui.close();
     }
     if me.chosen.exists() {
-        let show = Part::new(Widget::Button, SHOW, foot_button(state.scale(), plan.foot, 1));
+        let show =
+            Part::new(Widget::Button, SHOW, toolbar::from_right(state.scale(), plan.foot, 124, 1));
         ui.add(show.with(MAIN), words!("Show in Files"));
-        let delete = Part::new(Widget::Button, DELETE, foot_button(state.scale(), plan.foot, 0));
+        let delete = Part::new(
+            Widget::Button,
+            DELETE,
+            toolbar::from_right(state.scale(), plan.foot, 124, 0),
+        );
         ui.add(delete, words!("Delete"));
     } else if ui.reads() {
         ui.add(Part::new(Widget::Note, HINT, plan.foot).with(OWN), FOOT);
@@ -610,26 +600,11 @@ fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
 
 fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     let plan = plan(p.scale, body);
-    let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
+    let quiet = p.colour(Role::Quiet);
     let me = &state.apps.storage;
     draw_card(state, &plan, p);
 
-    // Which of the two lists it is.
-    let mut i = 0;
-    p.fill(plan.pair, p.px(5), p.colour(Role::Control));
-    while i < 2 {
-        let place = half(plan.pair, i);
-        let on = me.largest == i as u32;
-        if on {
-            p.fill(place, p.px(5), p.look.accent());
-        } else {
-            p.hover(place, p.px(5), false);
-        }
-        let ink = if on { p.look.on_accent() } else { text };
-        p.text(Face::Body, place, Align::Middle, WAYS[i as usize], ink);
-        i += 1;
-    }
-    p.outline(plan.pair, p.px(5), 1.0, p.colour(Role::Outline));
+    tile::pair_back(p, plan.pair);
     if me.largest == 0 {
         let mut path = Text::new();
         let _ = state.apps.files.path(me.folder, Style::Windows, &mut path);
