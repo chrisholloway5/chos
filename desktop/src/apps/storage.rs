@@ -4,7 +4,7 @@
 use chos_shell::files::{BLOCK, BLOCKS, ENTRIES, FILE, Files, Id, READ, Style};
 use chos_shell::text::Text;
 
-use crate::apps::{Act, App, Group, Input, ME, Program, folders, paint_parts};
+use crate::apps::{self, Act, App, Group, Input, ME, Program, folders, paint_parts};
 use crate::ask::Ask;
 use crate::control::{CHOSEN, MAIN, OFF, OWN, Part, Ui, Widget};
 use crate::draw::{AWAY, Align, Painter};
@@ -679,7 +679,7 @@ fn draw_rows(state: &Desktop, slot: u32, list: Rect, p: &mut Painter) {
         let size = p.px(20);
         let mark = Rect::new(back.x + p.px(8), place.y + (place.h - size) / 2, size, size);
         let folder = state.apps.files.is_folder(id);
-        icon::picture(p, if folder { Icon::YellowFolder } else { Icon::Paper }, mark);
+        icon::picture(p, apps::thing_icon(state.apps.files.name(id), folder), mark);
         let left = mark.right() + p.px(10);
         let right = back.right() - p.px(8);
         let room = min((right - left) * 2 / 5, p.px(190));

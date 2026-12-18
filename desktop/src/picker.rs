@@ -4,7 +4,7 @@
 use chos_shell::files::{Files, Id, NAME_MAX, PATH_TEXT, Style};
 use chos_shell::text::{Text, find_byte};
 
-use crate::apps::{Act, Input};
+use crate::apps::{Act, Input, thing_icon};
 use crate::clipboard::Clipboard;
 use crate::control::{CHOSEN, MAIN, OWN, Part, Ui, Widget};
 use crate::draw::{Align, Painter};
@@ -338,11 +338,7 @@ impl Picker {
             p.row(back, self.row == row, true);
             let size = p.px(16);
             let picture = Rect::new(place.x + p.px(16), place.y + (place.h - size) / 2, size, size);
-            if files.is_folder(id) {
-                icon::picture(p, Icon::YellowFolder, picture);
-            } else {
-                icon::picture(p, Icon::Paper, picture);
-            }
+            icon::picture(p, thing_icon(files.name(id), files.is_folder(id)), picture);
             let left = picture.right() + p.px(8);
             let name = Rect { x: left, w: back.right() - left - p.px(8), ..place };
             p.text(Face::Body, name, Align::Left, files.windows_name(id), text);

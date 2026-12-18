@@ -1032,7 +1032,7 @@ fn draw_rows(state: &Desktop, slot: u32, plan: &Plan, p: &mut Painter) {
         p.row(back, me.chosen == row, state.active == slot);
         let [name, size, time] = columns(p.scale, place);
         let picture = Rect::new(name.x, name.y + (h - p.px(16)) / 2, p.px(16), p.px(16));
-        let kind = if entry.folder != 0 { Icon::YellowFolder } else { Icon::Paper };
+        let kind = apps::thing_icon(entry.name.bytes(), entry.folder != 0);
         icon::picture(p, kind, picture);
         let left = name.x + p.px(24);
         let name = Rect { x: left, w: name.right() - left, ..name };

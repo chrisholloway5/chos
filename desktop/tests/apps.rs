@@ -3,8 +3,9 @@
 
 mod common;
 
-use chos_desktop::apps::App;
+use chos_desktop::apps::{App, thing_icon};
 use chos_desktop::event::{Event, Kind, key};
+use chos_desktop::icon::Icon;
 use chos_desktop::state::{NONE, Popup};
 use common::{Desk, Hand, centre};
 
@@ -63,6 +64,16 @@ fn files_opens_folders_and_goes_back_and_forward() {
     d.type_text("nowhere");
     d.key(key::ENTER);
     assert!(d.sees("There is no such file or folder."));
+}
+
+#[test]
+fn the_picture_next_to_a_name_says_what_it_is() {
+    let number = |name: &str, folder| thing_icon(name.as_bytes(), folder) as u32;
+    assert_eq!(number("holiday.png", false), Icon::Photos as u32);
+    assert_eq!(number("holiday.BMP", false), Icon::Photos as u32);
+    assert_eq!(number("holiday.png", true), Icon::YellowFolder as u32);
+    assert_eq!(number("old.tar.gz", false), Icon::Zip as u32);
+    assert_eq!(number("png", false), Icon::Paper as u32);
 }
 
 #[test]

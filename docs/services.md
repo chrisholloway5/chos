@@ -35,6 +35,7 @@ A task begins with `[task]` and has a `when`: `once 2026-12-24 18:00`, `every 15
 | `notifications` | Shows messages from programs | They are not shown, and a short note says so |
 | `alerts` | Tells you when a service or task fails | Failures are only in the log |
 | `search` | Finds your files in the start menu | The start menu finds only programs |
+| `reminders` | Lets alarms, the timer and reminders of the calendar go off | None of them goes off, and Clock and Calendar say so |
 | `log-file` | Copies the log to a text file | The log is only in memory |
 | `start-up` | Opens the programs you chose, once | Nothing opens by itself |
 | `recycle-bin`, a task | Deletes what has been in the Recycle Bin for 30 days | It stays there |

@@ -398,10 +398,10 @@ fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     let picture = Rect::new(plan.about.x + p.px(2), y, size, size);
     match found {
         Found::Program(app) => apps::icon(p, app, picture),
-        Found::Thing(id) if state.apps.files.is_folder(id) => {
-            icon::picture(p, Icon::YellowFolder, picture);
+        Found::Thing(id) => {
+            let files = &state.apps.files;
+            icon::picture(p, apps::thing_icon(files.name(id), files.is_folder(id)), picture);
         }
-        Found::Thing(_) => icon::picture(p, Icon::Paper, picture),
         Found::Command => apps::icon(p, App::Terminal, picture),
         Found::Nothing if me.unknown != 0 => p.icon(Icon::About, picture, WEIGHT, ink),
         Found::Nothing => {}
