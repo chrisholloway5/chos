@@ -123,7 +123,7 @@ pub fn parts(icon: u32) -> &'static [Part] {
 }
 
 /// One more than the highest number of an icon.
-const NUMBERS: usize = 124;
+const NUMBERS: usize = 128;
 const INK: u32 = 0xff8296b2;
 const TOOTH: u32 = 0xff61738c;
 const KEY: u32 = 0xfff4fcf8;
@@ -500,6 +500,40 @@ icons! {
         line(12.5, 11.5, 20.0, 4.0),
         line(20.0, 4.0, 14.5, 4.0),
         line(20.0, 4.0, 20.0, 9.5),
+    ]
+    /// Left becomes right.
+    Across = 124 [
+        line(12.0, 3.5, 12.0, 20.5),
+        line(8.5, 6.5, 8.5, 17.5),
+        line(8.5, 17.5, 3.0, 17.5),
+        line(3.0, 17.5, 8.5, 6.5),
+        line(15.5, 6.5, 15.5, 17.5),
+        line(15.5, 17.5, 21.0, 17.5),
+        line(21.0, 17.5, 15.5, 6.5),
+    ]
+    /// The top becomes the bottom.
+    Over = 125 [
+        line(3.5, 12.0, 20.5, 12.0),
+        line(6.5, 8.5, 17.5, 8.5),
+        line(17.5, 8.5, 17.5, 3.0),
+        line(17.5, 3.0, 6.5, 8.5),
+        line(6.5, 15.5, 17.5, 15.5),
+        line(17.5, 15.5, 17.5, 21.0),
+        line(17.5, 21.0, 6.5, 15.5),
+    ]
+    /// Two arrows that change places.
+    Swap = 126 [
+        line(4.0, 8.0, 19.5, 8.0),
+        line(19.5, 8.0, 15.5, 4.0),
+        line(20.0, 16.0, 4.5, 16.0),
+        line(4.5, 16.0, 8.5, 20.0),
+    ]
+    /// Only a part stays.
+    Crop = 127 [
+        line(7.0, 3.0, 7.0, 17.0),
+        line(7.0, 17.0, 21.0, 17.0),
+        line(3.0, 7.0, 17.0, 7.0),
+        line(17.0, 7.0, 17.0, 21.0),
     ]
     /// The key that takes away the last letter.
     Rubout = 122 [

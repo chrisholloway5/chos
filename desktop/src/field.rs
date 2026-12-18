@@ -30,6 +30,11 @@ impl Field {
         self.text.bytes()
     }
 
+    /// Where typing goes, in bytes.
+    pub fn at(&self) -> usize {
+        self.at as usize
+    }
+
     pub fn set(&mut self, text: &[u8]) {
         self.text.set(text);
         self.select(self.text.len(), self.text.len());
@@ -185,14 +190,20 @@ impl Field {
 
     /// `mark` says whether the typing mark shows just now.
     pub fn draw(&self, p: &mut Painter, metrics: &Metrics, area: Rect, mark: bool) {
+        self.draw_one(p, metrics, area, mark, true);
+    }
+
+    /// One of several. `here` says whether the keyboard is in this one.
+    pub fn draw_one(&self, p: &mut Painter, metrics: &Metrics, area: Rect, mark: bool, here: bool) {
         p.fill(area, p.px(5), p.colour(Role::Control));
-        p.outline(area, p.px(5), p.px(1) as f32, p.look.accent());
+        let edge = if here { p.look.accent() } else { p.colour(Role::Outline) };
+        p.outline(area, p.px(5), p.px(1) as f32, edge);
         let old = p.narrow(area.inset(p.px(2)));
         let left = area.x + p.px(PAD) - self.pushed(metrics, p.scale, area);
         let (from, to) = self.selection();
         let high = min(p.px(20), area.h - p.px(4));
         let line = Rect { y: area.y + (area.h - high) / 2, h: high, ..area };
-        if from != to {
+        if from != to && here {
             let x = left + p.width(Face::Body, &self.bytes()[..from]);
             let right = left + p.width(Face::Body, &self.bytes()[..to]);
             p.fill(Rect { x, w: right - x, ..line }, 0, fade(p.look.accent(), 35));

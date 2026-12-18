@@ -12,6 +12,7 @@ use chos_shell::files::{BLOCK, Files, blocks_for};
 use crate::deflate::{self, EXTRA};
 use crate::geom::{Rect, max};
 use crate::inflate::{END, Inflate, Mode, Sink, Source, WINDOW};
+use crate::pictures::PICTURES;
 use crate::words;
 use crate::words::Words;
 
@@ -220,6 +221,8 @@ pub struct Reader {
 #[repr(C)]
 pub struct Scratch {
     pub reader: Reader,
+    /// 1 for each picture where a colour came further the last time, see `canvas.rs`.
+    pub grew: [u32; PICTURES],
     rows: [Row; SIDE],
     /// Plain rows one after the other, and packed ones.
     plain: [u8; AREA * 3 + SIDE],

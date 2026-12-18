@@ -81,3 +81,8 @@ fn what_programs_share_works() {
 fn photos_works() {
     play("photos");
 }
+
+#[test]
+fn paint_works() {
+    play("paint");
+}
