@@ -19,6 +19,7 @@ const APPS: &[&[u8]] = &[
     b"about",
     b"photos",
     b"paint",
+    b"screenshot",
 ];
 const LINES: &[&[u8]] = &[
     b"ls -la /",
@@ -177,6 +178,9 @@ impl Storm {
         if let Some(event) = self.go_on() {
             return event;
         }
+        if state.pictures.wants_screen != 0 && self.below(3) == 0 {
+            return Event::new(Kind::Captured, 0, 0, 0);
+        }
         let [x, y] = self.place(state);
         let button = (self.below(6) == 0) as u32;
         match self.below(100) {
@@ -186,7 +190,7 @@ impl Storm {
             // Where the pointer already is, so that clicks and double clicks happen.
             60..70 => Event::new(Kind::Up, button, state.pointer_x, state.pointer_y),
             70..75 => Event::new(Kind::Down, 0, state.pointer_x, state.pointer_y),
-            75..84 => Event::new(Kind::KeyDown, key::ESCAPE + self.below(30), 0, 0),
+            75..84 => Event::new(Kind::KeyDown, key::ESCAPE + self.below(31), 0, 0),
             84..88 => Event::new(Kind::KeyUp, key::CTRL + self.below(4), 0, 0),
             88 => Event::new(Kind::KeyDown, self.below(128), 0, 0),
             89 => Event::new(Kind::Char, self.below(0x2_0000), 0, 0),

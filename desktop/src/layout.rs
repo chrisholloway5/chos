@@ -59,6 +59,11 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
     let on = progress.on;
     let mut painter = Painter::new(list, font);
     let p = &mut painter;
+    if matches!(state.popup, Popup::Snip) {
+        // Everything else is under a picture of itself.
+        apps::screenshot::snip::draw(state, p);
+        return true;
+    }
     // After the windows come the things on top, and then each window in the switcher.
     let switching = matches!(state.popup, Popup::Switcher);
     let last = state.count + 1 + if switching { state.count } else { 0 };
@@ -86,7 +91,7 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
             notice(state, &on, p);
         }
         match state.popup {
-            Popup::None => hint(state, &on, p),
+            Popup::None | Popup::Snip => hint(state, &on, p),
             Popup::Bar => {
                 let on = state.bar_stop(state.choice);
                 focus_ring(state.bar_place(&on).inset(p.px(2)), p);

@@ -83,6 +83,11 @@ fn photos_works() {
 }
 
 #[test]
+fn screenshot_works() {
+    play("screenshot");
+}
+
+#[test]
 fn paint_works() {
     play("paint");
 }

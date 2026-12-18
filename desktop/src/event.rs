@@ -34,6 +34,8 @@ pub mod key {
     pub const SUPER: u32 = 284;
     /// The key that opens a menu, next to the right Ctrl key.
     pub const MENU: u32 = 285;
+    /// Print Screen.
+    pub const PRINT: u32 = 286;
 }
 
 macro_rules! kinds {

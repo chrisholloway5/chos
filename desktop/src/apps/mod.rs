@@ -1243,6 +1243,7 @@ pub fn after(state: &mut State) {
             slot += 1;
         }
     }
+    screenshot::settle(state);
     stay_if_left(state);
     tasks::list(state);
 }

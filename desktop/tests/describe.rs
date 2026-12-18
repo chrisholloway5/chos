@@ -69,6 +69,33 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
     all.push(("saving a file".into(), d));
 
     let mut d = desk();
+    d.open_app(App::Photos);
+    d.with(key::CTRL, b'O' as u32);
+    all.push(("choosing a picture".into(), d));
+    let mut d = desk();
+    d.open_app(App::Paint);
+    d.wait(20);
+    d.press("New size");
+    all.push(("another size for a drawing".into(), d));
+    for what in ["Area", "One window"] {
+        let mut d = desk();
+        d.open_app(App::Calculator);
+        d.open_app(App::Screenshot);
+        d.press(what);
+        d.press("New");
+        d.capture();
+        d.by_keyboard = 0;
+        assert_eq!(d.popup, Popup::Snip);
+        all.push((format!("a screenshot, {what}"), d));
+    }
+    let mut d = desk();
+    d.open_app(App::Screenshot);
+    d.press("Whole screen");
+    d.press("New");
+    d.capture();
+    all.push(("a finished screenshot".into(), d));
+
+    let mut d = desk();
     d.key(key::SUPER);
     all.push(("the start menu".into(), d));
     let mut d = desk();
@@ -115,7 +142,9 @@ fn everything_has_a_name() {
     for scale in 0..3 {
         for (what, mut d) in sights(scale) {
             let all = tell(&d);
-            assert!(all.lines().count() > 8, "{what}: {all}");
+            // While choosing what to take a picture of, there is little else.
+            let few = d.popup == Popup::Snip;
+            assert!(all.lines().count() > if few { 7 } else { 8 }, "{what}: {all}");
             d.look_at();
         }
     }
@@ -158,7 +187,8 @@ fn whatever_lights_up_is_in_the_list() {
                 }
             }
         }
-        assert!(lit > 100, "{what}");
+        let few = d.popup == Popup::Snip;
+        assert!(lit > if few { 60 } else { 100 }, "{what}: {lit}");
     }
 }
 

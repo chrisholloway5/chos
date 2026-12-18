@@ -83,6 +83,8 @@ pub enum Popup {
     Notes = 5,
     /// The keyboard is on the taskbar.
     Bar = 6,
+    /// Choosing what to take a picture of, see `apps/screenshot`.
+    Snip = 7,
 }
 
 /// The kinds of thing the pointer can be on.
@@ -132,6 +134,8 @@ pub enum Spot {
     Clock = 31,
     /// The message above the taskbar.
     Toast = 32,
+    /// Something on the screen while [`Popup::Snip`] is open. `edges` is its number.
+    Snip = 33,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -652,11 +656,12 @@ impl State {
             Popup::List => self.list_count(),
             Popup::Notes => self.notes_stops(),
             Popup::Bar => self.bar_stops(),
-            Popup::None => u32::MAX,
+            Popup::None | Popup::Snip => u32::MAX,
         };
         must(self.choice == NONE || self.choice < items, "an unknown item is highlighted")?;
         must(self.menu_count as usize <= MENU, "the menu is too long")?;
         must(self.found_count as usize <= FOUND, "too many files were found")?;
+        apps::screenshot::check(self)?;
         must(self.icon == NONE || self.icon < ICONS, "an unknown icon is selected")?;
         must(self.sent_count as usize <= SENT, "too many keys are waiting")?;
         self.check_shelves()?;

@@ -56,6 +56,9 @@ fn handle_sent(state: &mut State) {
 }
 
 fn handle(state: &mut State, e: &Event) {
+    if matches!(state.popup, Popup::Snip) && apps::screenshot::snip::event(state, e) {
+        return;
+    }
     match e.kind {
         Kind::Tick => tick(state, e),
         Kind::Move => {
@@ -90,7 +93,7 @@ fn handle(state: &mut State, e: &Event) {
         Kind::Captured => state.screen_is_ready(),
         Kind::Screen => {
             state.cancel_drag();
-            if matches!(state.popup, Popup::Bar | Popup::List) {
+            if matches!(state.popup, Popup::Bar | Popup::List | Popup::Snip) {
                 // What these are about may have moved, or have no room any more.
                 state.popup = Popup::None;
             }
@@ -556,6 +559,14 @@ fn key_down(state: &mut State, code: u32) {
         with_super(state, code);
         return;
     }
+    if code == key::PRINT {
+        if held & ALT != 0 {
+            apps::screenshot::take_active(state);
+        } else {
+            apps::screenshot::take(state, apps::screenshot::WHOLE);
+        }
+        return;
+    }
     if code == key::MENU || held & SHIFT != 0 && code == key::F10 {
         menu_by_key(state);
         return;
@@ -572,7 +583,7 @@ fn key_down(state: &mut State, code: u32) {
     match state.popup {
         Popup::Start => start_key(state, code),
         Popup::Menu => menu_key(state, code),
-        Popup::Switcher => {}
+        Popup::Switcher | Popup::Snip => {}
         Popup::List => list_key(state, code),
         Popup::Notes => notes_key(state, code),
         Popup::Bar => bar_key(state, code),
@@ -637,6 +648,7 @@ fn switch(state: &mut State, back: bool) {
 }
 
 fn with_super(state: &mut State, code: u32) {
+    const S: u32 = b'S' as u32;
     const D: u32 = b'D' as u32;
     const E: u32 = b'E' as u32;
     const I: u32 = b'I' as u32;
@@ -644,6 +656,14 @@ fn with_super(state: &mut State, code: u32) {
     const T: u32 = b'T' as u32;
     const ONE: u32 = b'1' as u32;
     const NINE: u32 = b'9' as u32;
+    if code == key::PRINT {
+        state.save_screen();
+        return;
+    }
+    if code == S && state.held & SHIFT != 0 {
+        apps::screenshot::take(state, apps::screenshot::AREA);
+        return;
+    }
     if code == D {
         state.popup = Popup::None;
         state.show_desktop();

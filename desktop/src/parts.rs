@@ -31,6 +31,11 @@ impl State {
             return;
         }
         match self.popup {
+            Popup::Snip => {
+                // Nothing else can be used or seen.
+                apps::screenshot::snip::parts(self, ui);
+                return ui.close();
+            }
             Popup::None | Popup::Bar => {}
             Popup::Start => self.start_parts(ui),
             Popup::Menu => self.menu_parts(ui),

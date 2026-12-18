@@ -15,7 +15,7 @@
 use chos_shell::files::{self, BLOCK, Id, PATH_TEXT, READ, WRITE};
 use chos_shell::text::Text;
 
-use crate::apps::{App, ME};
+use crate::apps::{App, ME, screenshot};
 use crate::canvas;
 use crate::font;
 use crate::geom::{Rect, limit, max};
@@ -38,6 +38,10 @@ const HEAD: usize = 54;
 /// About how many bytes of a file from another program are unpacked at one tick. One thread of
 /// the GPU does this, and the desktop waits for it.
 const READ_EACH: u32 = 16_000;
+
+/// What a picture of the screen can be for: a file at once, or the Screenshot program.
+pub const FOR_FILE: u32 = 1;
+pub const FOR_SHOT: u32 = 2;
 
 /// Belongs to the desktop itself. A window has its position plus two.
 const DESKTOP: u32 = 1;
@@ -165,10 +169,10 @@ pub struct Pictures {
     /// The picture that was copied last, plus one. Zero if there is none.
     copied: u32,
     /// A picture that is only needed until its jobs are done, plus one.
-    passing: u32,
+    pub passing: u32,
     /// What is being written on a canvas.
     pub words: Text<PATH_TEXT>,
-    /// 1 if a picture of the screen was asked for.
+    /// [`FOR_FILE`], [`FOR_SHOT`] or both if a picture of the screen was asked for.
     pub wants_screen: u32,
 }
 
@@ -348,7 +352,7 @@ impl State {
 
     /// Makes a copy of a part of a picture for the desktop itself. Returns [`NONE`] if there
     /// is no room.
-    fn keep_copy(&mut self, number: u32, area: Rect) -> u32 {
+    pub fn keep_copy(&mut self, number: u32, area: Rect) -> u32 {
         let area = area.meet(&self.picture(number));
         if self.pictures.count as usize == JOBS {
             return NONE;
@@ -382,7 +386,7 @@ impl State {
     /// Saves a picture of the whole screen as soon as everything that was just open on top of
     /// it is gone.
     pub fn save_screen(&mut self) {
-        self.pictures.wants_screen = 1;
+        self.pictures.wants_screen |= FOR_FILE;
         self.changed = 1;
     }
 
@@ -391,16 +395,35 @@ impl State {
         if self.pictures.wants_screen == 0 {
             return;
         }
-        self.pictures.wants_screen = 0;
         self.changed = 1;
         let area = Rect::new(0, 0, self.screen_w, self.screen_h);
         let number = self.take_picture(DESKTOP, area.w, area.h);
+        if number != NONE {
+            self.add_job(&Job { kind: Kind::Screen, to: number, area, ..Job::NOTHING });
+        }
+        if self.pictures.wants_screen & FOR_SHOT != 0 {
+            // If a file was asked for too, it gets the next picture.
+            self.pictures.wants_screen &= !FOR_SHOT;
+            return screenshot::screen_is_ready(self, number);
+        }
+        self.pictures.wants_screen = 0;
         if number == NONE {
             return self.notice(b"There is no room for another picture.");
         }
-        self.add_job(&Job { kind: Kind::Screen, to: number, area, ..Job::NOTHING });
+        self.pictures.passing = number + 1;
         let mut name = Text::<64>::new();
-        let saved = match self.new_picture_file(&mut name) {
+        match self.save_new(number, &mut name) {
+            Ok(()) => {
+                name.add(b" saved in Pictures");
+                self.notify(App::Files, name.bytes(), b"In memory only, until chos shuts down.");
+            }
+            Err(error) => self.notice(error),
+        }
+    }
+
+    /// Saves a picture in Pictures, under a new name that it puts in `name`.
+    pub fn save_new(&mut self, number: u32, name: &mut Text<64>) -> Result<(), &'static [u8]> {
+        match self.new_picture_file(name) {
             Ok(file) => {
                 let saved = self.save_picture(number, file);
                 if saved.is_err() {
@@ -409,14 +432,6 @@ impl State {
                 saved
             }
             Err(error) => Err(error.text()),
-        };
-        self.pictures.passing = number + 1;
-        match saved {
-            Ok(()) => {
-                name.add(b" saved in Pictures");
-                self.notify(App::Files, name.bytes(), b"In memory only, until chos shuts down.");
-            }
-            Err(error) => self.notice(error),
         }
     }
 
@@ -953,6 +968,13 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32, f
             let wide = job.from_wide;
             // SAFETY: a job never copies a picture to itself, so nobody writes to this one.
             let pixels = unsafe { &*core::ptr::addr_of!((*state).pixels[from]) };
+            let source = &job.source;
+            if source.w == job.place.w && source.h == job.place.h {
+                // Nothing is stretched, so there is nothing to work out.
+                let (x, y) = (source.x + x - job.place.x, source.y + y - job.place.y);
+                // SAFETY: as at the end of this function.
+                return unsafe { *pixel = pixels[(y * wide + x) as usize] & 0xff_ffff };
+            }
             let place = [(x - job.place.x) as i64, (y - job.place.y) as i64];
             let size = [job.place.w as i64, job.place.h as i64];
             sample(pixels, wide, &job.source, [place[0] * 64, place[1] * 64], size.map(|v| v * 64))

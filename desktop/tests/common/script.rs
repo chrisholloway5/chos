@@ -131,6 +131,7 @@ fn key_code(name: &str) -> Result<u32, Box<dyn Error>> {
         "F10" => key::F10,
         "Menu" => key::MENU,
         "Space" => b' ' as u32,
+        "Print" => key::PRINT,
         "Ctrl" => key::CTRL,
         "Shift" => key::SHIFT,
         "Alt" => key::ALT,
