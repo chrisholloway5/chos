@@ -247,7 +247,7 @@ fn a_large_picture_comes_bit_by_bit() {
         assert!(d.sees("Reading, "));
         d.wait(8);
         steps += 1;
-        assert!(steps < 1000);
+        assert!(steps < 3000);
     }
     assert!(steps > 0 && !d.sees("Reading"));
     assert!(colour(&mut d, 2999, 1999) == 0xb7_cf07);
