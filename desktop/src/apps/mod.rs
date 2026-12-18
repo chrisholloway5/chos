@@ -716,7 +716,7 @@ fn page(state: &State, slot: u32, body: Rect) -> Rect {
 /// Draws the inside of a window, which is at `body`.
 pub fn draw(state: &State, slot: u32, body: Rect, p: &mut Painter) {
     let body = page(state, slot, body);
-    with!(state.window(slot).app, P => P::draw(state, slot, body, p));
+    with!(state.window(slot).app, P => apart::draw::<P>(state, slot, body, p));
 }
 
 /// Draws the parts of a program that look the same everywhere. Its own drawing can call this
@@ -762,7 +762,7 @@ pub fn tick(state: &mut State) {
             with!(state.window(slot).app, P => P::wake(state, slot));
         }
         if state.window(slot).open != 0 && is_working(state, slot) {
-            with!(state.window(slot).app, P => P::work(state, slot));
+            with!(state.window(slot).app, P => apart::work::<P>(state, slot));
         }
         slot += 1;
     }
@@ -785,6 +785,53 @@ pub fn is_busy(state: &State) -> bool {
     false
 }
 
+/// The large jobs of each program, kept apart from those of the others. Without this, the
+/// compiler puts all programs into one function. The graphics driver takes three times as
+/// long to translate a program that is twice as large in that way.
+mod apart {
+    use super::*;
+
+    #[inline(never)]
+    pub fn draw<P: Program>(state: &State, slot: u32, body: Rect, p: &mut Painter) {
+        P::draw(state, slot, body, p);
+    }
+
+    #[inline(never)]
+    pub fn parts<P: Program>(state: &State, slot: u32, body: Rect, ui: &mut Ui) {
+        P::parts(state, slot, body, ui);
+    }
+
+    #[inline(never)]
+    pub fn event<P: Program>(state: &mut State, slot: u32, input: &Input) {
+        P::event(state, slot, input);
+    }
+
+    #[inline(never)]
+    pub fn press<P: Program>(state: &mut State, slot: u32, id: u32) {
+        P::press(state, slot, id);
+    }
+
+    #[inline(never)]
+    pub fn perform<P: Program>(state: &mut State, slot: u32, action: Action) {
+        P::perform(state, slot, action);
+    }
+
+    #[inline(never)]
+    pub fn work<P: Program>(state: &mut State, slot: u32) {
+        P::work(state, slot);
+    }
+
+    #[inline(never)]
+    pub fn refresh<P: Program>(state: &mut State, slot: u32) {
+        P::refresh(state, slot);
+    }
+
+    #[inline(never)]
+    pub fn open_file<P: Program>(state: &mut State, id: Id) {
+        P::open_file(state, id);
+    }
+}
+
 // ---- What is in a window ----
 
 /// Goes through everything inside a window.
@@ -794,7 +841,7 @@ pub fn parts(state: &State, slot: u32, ui: &mut Ui) {
     let page = page(state, slot, body);
     let moves = state.window(slot).app.pages();
     let old = ui.narrow(body, moves);
-    with!(state.window(slot).app, P => P::parts(state, slot, page, ui));
+    with!(state.window(slot).app, P => apart::parts::<P>(state, slot, page, ui));
     ui.widen(old, moves);
 }
 
@@ -874,7 +921,7 @@ fn held_part(state: &State, slot: u32) -> Part {
 }
 
 fn pass_on(state: &mut State, slot: u32, input: &Input) {
-    with!(state.window(slot).app, P => P::event(state, slot, input));
+    with!(state.window(slot).app, P => apart::event::<P>(state, slot, input));
 }
 
 /// Does what a click on this part does.
@@ -888,7 +935,7 @@ fn press(state: &mut State, slot: u32, part: &Part, x: i32) {
         Widget::Choice => state.open_list(part.on, part.area, part.value[0]),
         _ => {
             let id = part.id();
-            with!(state.window(slot).app, P => P::press(state, slot, id));
+            with!(state.window(slot).app, P => apart::press::<P>(state, slot, id));
         }
     }
 }
@@ -1056,7 +1103,7 @@ pub fn can(state: &State, slot: u32, action: Action) -> bool {
 
 pub fn perform(state: &mut State, slot: u32, action: Action) {
     if state.window(slot).open != 0 && can(state, slot, action) {
-        with!(state.window(slot).app, P => P::perform(state, slot, action));
+        with!(state.window(slot).app, P => apart::perform::<P>(state, slot, action));
     }
 }
 
@@ -1113,7 +1160,7 @@ pub fn open_thing(state: &mut State, id: Id) {
             folders::show(state, slot, id);
         }
     } else {
-        with!(opener(state.apps.files.name(id)), P => P::open_file(state, id));
+        with!(opener(state.apps.files.name(id)), P => apart::open_file::<P>(state, id));
     }
 }
 
@@ -1173,7 +1220,7 @@ pub fn after(state: &mut State) {
         let mut slot = 0;
         while slot < WINDOWS as u32 {
             if state.window(slot).open != 0 {
-                with!(state.window(slot).app, P => P::refresh(state, slot));
+                with!(state.window(slot).app, P => apart::refresh::<P>(state, slot));
                 state.settle_scroll(slot);
             }
             slot += 1;

@@ -213,10 +213,22 @@ impl State {
         max(self.start_space().h / self.start_step(), 1) as u32
     }
 
+    /// The mark beside the programs that shows how far they are scrolled. Empty if all fit.
+    pub fn start_mark(&self) -> Rect {
+        let (all, shown) = (self.start_lines() as i32, self.start_rows() as i32);
+        let space = self.start_space();
+        if all <= shown {
+            return Rect::default();
+        }
+        let w = self.px(3);
+        let y = space.y + space.h * self.start_first as i32 / all;
+        Rect::new(self.start_panel().right() - self.px(6) - w, y, w, space.h * shown / all)
+    }
+
     pub fn start_panel(&self) -> Rect {
         let work = self.work();
         let w = min(self.px(540), work.w - self.px(16));
-        let h = min(self.px(60 + 44 + 4 + 64 + 240), work.h - self.px(24));
+        let h = min(self.px(60 + 44 + 4 + 64 + 292), work.h - self.px(24));
         Rect::new((work.w - w) / 2, work.bottom() - self.px(12) - h, w, h)
     }
 

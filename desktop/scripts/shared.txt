@@ -103,7 +103,7 @@ click Personalise
 see Your picture
 shot 13-personalise
 
-# The same at 150% in the dark, on a small screen where the taskbar is full.
+# The same at 150% in the dark, on small screens.
 screen 1280 800
 key Tab
 key Right
@@ -115,4 +115,17 @@ shot 14-large-dark
 open about
 key Super+T
 shot 15-taskbar
+key Escape
+
+# Here the taskbar has no room for all programs. The last button lists the others.
+screen 640 600
+key Super+T
+key Left
+key Left
+key Left
+key Left
+key Left
+key Enter
+see About this PC
+shot 16-no-room
 key Escape

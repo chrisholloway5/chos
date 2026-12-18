@@ -558,6 +558,10 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
         };
         p.text(Face::Body, place, Align::Left, line, quiet);
     }
+    let mark = state.start_mark();
+    if mark.w > 0 {
+        p.fill(mark, mark.w / 2, fade(quiet, 55));
+    }
     p.unclip();
 
     p.fill(Rect { x: foot.x + 1, w: foot.w - 2, h: 1, ..foot }, 0, p.colour(Role::Edge));
@@ -568,8 +572,11 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
     let first = [MY_NAME.bytes()[0].to_ascii_uppercase()];
     p.text(Face::Strong, badge, Align::Middle, first, p.look.on_accent());
     let left = badge.right() + p.px(12);
-    let label = Rect::new(left, foot.y, search.w / 2, foot.h);
+    let label = Rect::new(left, foot.y + p.px(11), search.w / 2, p.px(22));
     p.text(Face::Body, label, Align::Left, MY_NAME, text);
+    // Until there is a drive, nobody should find this out afterwards.
+    let warning = words!("Shutting down erases all files");
+    p.text(Face::Caption, label.moved(0, p.px(21)), Align::Left, warning, quiet);
     let power = state.power();
     highlight(state, on, Target::new(Spot::Power, 0), power, p);
     let size = p.px(18);

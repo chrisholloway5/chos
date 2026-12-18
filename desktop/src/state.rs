@@ -658,6 +658,7 @@ impl State {
         must(self.sent_count as usize <= SENT, "too many keys are waiting")?;
         self.check_shelves()?;
         self.notes.check()?;
+        self.check_pictures()?;
         apps::check(self)
     }
 }

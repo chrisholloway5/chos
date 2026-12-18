@@ -3,7 +3,7 @@
 mod common;
 
 use chos_desktop::apps::{self, App};
-use chos_desktop::control::{Part, Widget};
+use chos_desktop::control::{Part, Ui, Widget};
 use chos_desktop::event::key;
 use chos_desktop::geom::Rect;
 use chos_desktop::list::Form;
@@ -392,6 +392,39 @@ fn programs_without_room_on_the_taskbar_are_in_a_list() {
     d.key(key::DOWN);
     d.key(key::ESCAPE);
     assert_eq!(d.popup, Popup::None);
+}
+
+/// Buttons on the taskbar never cover each other, the clock or the edge of the screen.
+#[test]
+fn the_taskbar_has_room_for_what_it_shows() {
+    for (width, scale) in [(1600, 0), (1280, 2), (900, 1), (800, 2), (640, 0), (640, 2)] {
+        let mut d = Desk::new(width, 600);
+        d.set_scale(scale);
+        d.open_app(App::About);
+        let mut end = 0;
+        for place in 0..d.bar_stops() {
+            let area = d.bar_place(&d.bar_stop(place));
+            assert!(
+                area.x >= end && area.w > 0,
+                "{width} at {scale}: {area:?} starts before {end}"
+            );
+            end = area.right();
+        }
+        assert!(end <= width);
+    }
+}
+
+/// What is scrolled out of sight cannot be hit, even if nothing else is there.
+#[test]
+fn only_what_is_seen_can_be_hit() {
+    let hit = |y: i32| {
+        let mut ui = Ui::find(5, y);
+        let old = ui.narrow(Rect::new(0, 10, 100, 100), true);
+        ui.add(Part::new(Widget::Row, 7, Rect::new(0, 0, 50, 20)), "half of it is above the list");
+        ui.widen(old, true);
+        ui.answer().is_some()
+    };
+    assert_eq!([hit(9), hit(10), hit(19), hit(20)], [false, true, true, false]);
 }
 
 /// A question makes all of its window wait, so all of it is dark.
