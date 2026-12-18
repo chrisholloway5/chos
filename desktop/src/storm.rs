@@ -21,6 +21,7 @@ const APPS: &[&[u8]] = &[
     b"system log",
     b"scheduled",
     b"start-up",
+    b"users",
 ];
 const LINES: &[&[u8]] = &[
     b"ls -la /",

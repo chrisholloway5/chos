@@ -183,21 +183,21 @@ pub fn act(state: &mut State, line: &[u8]) -> bool {
     let told = state.apps.jobs.page.bytes();
     // Windows begins its messages with a number, which is of no use here.
     let mut at = if starts_with(told, b"[SC]") { find_byte(told, b'\n') } else { 0 };
+    let mut space = false;
     while at < told.len() {
-        let space = matches!(told[at], b'\n' | b' ');
-        if !space {
+        if matches!(told[at], b'\n' | b' ') {
+            space = !short.is_empty();
+        } else {
+            if space {
+                short.push(b' ');
+            }
+            space = false;
             short.push(told[at]);
-        } else if !short.is_empty() && !ends_with_space(&short) {
-            short.push(b' ');
         }
         at += 1;
     }
     state.notice(short.bytes());
     false
-}
-
-fn ends_with_space(text: &Text<120>) -> bool {
-    text.bytes()[text.len() - 1] == b' '
 }
 
 /// The commands that are done here. `None` for the others.

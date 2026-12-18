@@ -76,3 +76,8 @@ fn the_limits_work() {
 fn what_programs_share_works() {
     play("shared");
 }
+
+#[test]
+fn the_system_tools_work() {
+    play("services");
+}

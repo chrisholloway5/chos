@@ -498,7 +498,11 @@ fn fact(state: &Desktop, number: u32, out: &mut Text<300>) -> Words {
         }
         _ => {
             out.number(service.starts as u64);
-            out.add(if service.starts == 1 { b" time" } else { b" times" });
+            out.add(if service.starts == 1 {
+                b" time in all".as_slice()
+            } else {
+                b" times in all"
+            });
             words!("Started")
         }
     };
