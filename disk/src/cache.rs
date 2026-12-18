@@ -296,7 +296,9 @@ impl<const F: usize> Disk<F> {
     /// Nothing is going on with this frame any more, so it can be forgotten some time.
     pub(crate) fn at_rest(&mut self, frame: u32) {
         let this = &mut self.frames[frame as usize];
-        this.seen_at = this.used_at;
+        // It gets a second round in the list. What was read ahead would be forgotten before
+        // anyone has used it otherwise.
+        this.seen_at = this.used_at.wrapping_sub(1);
         self.push(list::AGED, frame);
     }
 
@@ -321,7 +323,8 @@ impl<const F: usize> Disk<F> {
                 self.let_go(frame);
                 return Ok(());
             }
-            self.at_rest(frame);
+            self.frames[frame as usize].seen_at = self.frames[frame as usize].used_at;
+            self.push(list::AGED, frame);
         }
         // Saving makes frames clean, so that they can be used again.
         self.want_save = 1;
