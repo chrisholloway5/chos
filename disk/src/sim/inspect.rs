@@ -313,20 +313,20 @@ impl Inspector<'_> {
             level -= 1;
         }
         let mut in_use = 0;
+        let busy: HashSet<u64> = self.users.keys().map(|addr| addr / REGION).collect();
         for (number, entry) in entries.iter().enumerate() {
             let region = number as u64;
             let first = region * REGION;
-            let block = self.map_block(0, region, entry)?;
+            let Some(block) = self.map_block(0, region, entry)? else {
+                ensure!(!busy.contains(&region), "part {region} is in use, but not marked");
+                free += self.shape.free_when_new(0, region);
+                continue;
+            };
             let end = (first + REGION).min(self.shape.blocks);
             let mut here = 0;
             for addr in first..end {
-                let marked = match &block {
-                    Some(block) => {
-                        let word = block.words[(addr % REGION / 32) as usize];
-                        word >> (addr % 32) & 1 != 0
-                    }
-                    None => self.shape.is_fixed(addr),
-                };
+                let word = block.words[(addr % REGION / 32) as usize];
+                let marked = word >> (addr % 32) & 1 != 0;
                 let users = self.users.get(&addr).copied().unwrap_or(0);
                 let fixed = self.shape.is_fixed(addr);
                 ensure!(!(fixed && users > 0), "block {addr} is not for files");
@@ -337,17 +337,11 @@ impl Inspector<'_> {
                 here += !marked as u64;
                 in_use += (users > 0) as u64;
             }
-            if let Some(block) = &block {
-                for addr in end..first + REGION {
-                    let word = block.words[(addr % REGION / 32) as usize];
-                    ensure!(word >> (addr % 32) & 1 != 0, "block {addr} is outside the drive");
-                }
-                ensure!(
-                    here == entry.free as u64,
-                    "part {region}: {here} free, not {}",
-                    entry.free
-                );
+            for addr in end..first + REGION {
+                let word = block.words[(addr % REGION / 32) as usize];
+                ensure!(word >> (addr % 32) & 1 != 0, "block {addr} is outside the drive");
             }
+            ensure!(here == entry.free as u64, "part {region}: {here} free, not {}", entry.free);
             free += here;
         }
         ensure!(in_use == self.users.len() as u64, "blocks outside the drive are in use");
