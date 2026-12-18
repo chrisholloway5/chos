@@ -191,7 +191,7 @@ impl State {
             i += 1;
         }
         let power = Part::at(Target::new(Spot::Power, 0), Widget::Button, self.power());
-        ui.add(power, words!("Shut down"));
+        ui.add_with(power, b"Shut down", b"erases all files");
         ui.close();
     }
 

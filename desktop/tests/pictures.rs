@@ -56,6 +56,13 @@ fn a_picture_can_be_drawn_on() {
     assert_eq!(column(&d, 4), [false, true, true, true, false]);
     assert_eq!(column(&d, 3), [false; 5]);
     assert_eq!(d.pixel(one, 40, 0), 0, "there is nothing outside");
+    // A line that comes from outside on one side and leaves on the other.
+    assert!(d.fill_picture(one, Rect::new(0, 0, 40, 30), BLUE));
+    assert!(d.draw_line(one, [-20, 15], [60, 15], 1, RED));
+    done(&mut d);
+    let row = |d: &Desk, y: i32| (0..40).all(|x| is(d, x, y) == RED);
+    assert_eq!([row(&d, 14), row(&d, 15), row(&d, 16)], [false, true, false]);
+    assert_eq!(d.colours(one).iter().filter(|&&c| c == BLUE).count(), 40 * 29);
     d.set_pixel(one, -1, 3, white);
     d.set_pixel(one, 7, 20, white);
     assert_eq!(d.pixel(one, 7, 20), white);

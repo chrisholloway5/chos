@@ -103,7 +103,7 @@ impl Program for This {
             SEND => state.notify(
                 App::Settings,
                 words!("This is a notification").bytes(),
-                words!("It is also in the list that opens from the clock.").bytes(),
+                words!("Click the clock to find it again.").bytes(),
             ),
             TRY => {
                 if state.apps.settings.tried != TWICE {
