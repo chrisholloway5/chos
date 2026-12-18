@@ -12,10 +12,12 @@
 //!
 //! A picture belongs to a window and goes away with it.
 
-use chos_shell::files::{self, BLOCK, Id, READ, WRITE};
+use chos_shell::files::{self, BLOCK, Id, PATH_TEXT, READ, WRITE};
 use chos_shell::text::Text;
 
 use crate::apps::{App, ME};
+use crate::canvas;
+use crate::font;
 use crate::geom::{Rect, limit, max};
 use crate::png::{self, AREA, Bytes, DAMAGED, PLACES, Places, SIDE, TOO_LARGE};
 use crate::state::{NONE, State};
@@ -63,7 +65,7 @@ impl Picture {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-enum Kind {
+pub enum Kind {
     Fill = 0,
     Line = 1,
     Copy = 2,
@@ -77,8 +79,17 @@ enum Kind {
     Unpack = 8,
     Above = 9,
     Read = 10,
-    /// Copies a whole picture, turned a quarter to the right.
+    /// Copies a whole picture, turned a quarter to the right. With `bits` 1 or 2, it is turned
+    /// over instead: left to right, or top to bottom.
     Turn = 11,
+    // These are for Paint, see `canvas.rs`.
+    Brush = 12,
+    Shape = 13,
+    Words = 14,
+    Spread = 15,
+    Pour = 16,
+    Keep = 17,
+    Swap = 18,
 }
 
 /// What comes next for a `.png` file when the jobs are done.
@@ -93,32 +104,37 @@ enum Task {
 }
 
 /// Something to do for every pixel of an area.
+///
+/// The last few numbers mean something else for some kinds in `canvas.rs`.
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct Job {
-    kind: Kind,
+pub struct Job {
+    pub kind: Kind,
     /// The picture that it changes, or that it saves.
-    to: u32,
+    pub to: u32,
     /// The picture that it copies from.
-    from: u32,
+    pub from: u32,
+    /// One more that it changes, and where in there it starts.
+    pub third: u32,
+    pub start: u32,
     /// The pixels that may change. Always inside the picture.
-    area: Rect,
+    pub area: Rect,
     /// Where the whole copy goes, also the part that falls outside `area`. Or the two ends of
     /// a line.
-    place: Rect,
+    pub place: Rect,
     /// What is copied.
-    source: Rect,
+    pub source: Rect,
     /// The colour, or where the pixels start in the file.
-    colour: u32,
+    pub colour: u32,
     /// How wide the line is, or how many bytes a row takes in the file.
-    width: i32,
+    pub width: i32,
     /// Bits of one pixel in the file.
-    bits: u32,
+    pub bits: u32,
     /// 1 if the file starts with the row at the top.
-    down: u32,
+    pub down: u32,
     /// How wide the two pictures are.
-    to_wide: i32,
-    from_wide: i32,
+    pub to_wide: i32,
+    pub from_wide: i32,
 }
 
 #[repr(C)]
@@ -150,6 +166,8 @@ pub struct Pictures {
     copied: u32,
     /// A picture that is only needed until its jobs are done, plus one.
     passing: u32,
+    /// What is being written on a canvas.
+    pub words: Text<PATH_TEXT>,
     /// 1 if a picture of the screen was asked for.
     pub wants_screen: u32,
 }
@@ -168,7 +186,7 @@ impl State {
     }
 
     /// The contents are still what was there before.
-    fn take_picture(&mut self, owner: u32, width: i32, height: i32) -> u32 {
+    pub fn take_picture(&mut self, owner: u32, width: i32, height: i32) -> u32 {
         if !is_size(width, height) {
             return NONE;
         }
@@ -239,7 +257,7 @@ impl State {
     // ---- Changing them ----
 
     /// Returns false if too much was asked for in this event already.
-    fn add_job(&mut self, job: &Job) -> bool {
+    pub fn add_job(&mut self, job: &Job) -> bool {
         if job.area.w <= 0 || job.area.h <= 0 {
             return true;
         }
@@ -309,6 +327,23 @@ impl State {
             self.close_picture(number);
         }
         to
+    }
+
+    /// Copies a whole picture to another one of the right size, turned as [`Kind::Turn`] says.
+    pub fn copy_turned(&mut self, from: u32, to: u32, how: u32) -> bool {
+        let area = self.picture(to);
+        self.add_job(&Job { kind: Kind::Turn, to, from, area, bits: how, ..Job::NOTHING })
+    }
+
+    /// Gives a picture another size. Its colours stay where they are in memory, so all of it
+    /// must be drawn again. Returns false if it cannot have this size.
+    pub fn reshape_picture(&mut self, number: u32, width: i32, height: i32) -> bool {
+        let fits = is_size(width, height) && self.picture(number).w > 0;
+        if fits {
+            self.pictures.table[number as usize].width = width;
+            self.pictures.table[number as usize].height = height;
+        }
+        fits
     }
 
     /// Makes a copy of a part of a picture for the desktop itself. Returns [`NONE`] if there
@@ -795,10 +830,12 @@ impl State {
 }
 
 impl Job {
-    const NOTHING: Job = Job {
+    pub const NOTHING: Job = Job {
         kind: Kind::Fill,
         to: 0,
         from: 0,
+        third: 0,
+        start: 0,
         area: Rect::new(0, 0, 0, 0),
         place: Rect::new(0, 0, 0, 0),
         source: Rect::new(0, 0, 0, 0),
@@ -875,8 +912,8 @@ fn from_file(job: &Job, byte: impl Fn(usize) -> u32, x: i32, y: i32) -> u32 {
 /// # Safety
 /// `state` must be valid, and no two threads may have the same `i`. Nothing else may use the
 /// state until all are done. `screen` must be the picture of the whole screen if a job copies
-/// it.
-pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
+/// it, and `font` is the font file.
+pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32, font: &[u32]) {
     // SAFETY: while the jobs run, nobody changes `pictures`.
     let pictures = unsafe { &*core::ptr::addr_of!((*state).pictures) };
     if number >= pictures.count {
@@ -892,6 +929,10 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
     if matches!(job.kind, Kind::Pack | Kind::Place | Kind::Unpack | Kind::Above | Kind::Read) {
         // SAFETY: the caller promises the same.
         return unsafe { work_on_file(state, pictures, job, i as usize) };
+    }
+    if job.kind as u32 >= Kind::Brush as u32 {
+        // SAFETY: the caller promises the same.
+        return unsafe { canvas::work(state, pictures, job, i, font) };
     }
     // SAFETY: `area` is inside the picture, and only this thread has this pixel. `pixels` is
     // never borrowed as a whole, because the other threads are writing to it.
@@ -920,7 +961,12 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
             let from = job.from as usize % PICTURES;
             // SAFETY: as for a copy.
             let pixels = unsafe { &*core::ptr::addr_of!((*state).pixels[from]) };
-            pixels[((area.w - 1 - x) * job.from_wide + y) as usize]
+            let [x, y] = match job.bits {
+                1 => [area.w - 1 - x, y],
+                2 => [x, area.h - 1 - y],
+                _ => [y, area.w - 1 - x],
+            };
+            pixels[(y * job.from_wide + x) as usize] & 0xff_ffff
         }
         // SAFETY: the caller gives the whole screen, and it is as large as `area`.
         Kind::Screen => unsafe { *screen.add(i as usize) },
@@ -1058,7 +1104,7 @@ pub fn finish(state: &mut State, screen: &[u32]) {
             let mut i = 0;
             while i < (job.area.w * job.area.h) as u32 {
                 // SAFETY: one thread that does one pixel after the other.
-                unsafe { work(state, number, i, screen.as_ptr()) };
+                unsafe { work(state, number, i, screen.as_ptr(), font::file()) };
                 i += 1;
             }
             number += 1;

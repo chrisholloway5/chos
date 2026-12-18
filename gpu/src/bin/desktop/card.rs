@@ -185,7 +185,7 @@ impl Card {
         // SAFETY: all memory lives as long as `self`, and this waits until the GPU is done.
         unsafe {
             let threads = LaunchConfig::for_num_elems(threads);
-            self.module.work(&self.stream, threads, desk, number, screen)?;
+            self.module.work(&self.stream, threads, desk, number, screen, &self.font)?;
         }
         self.stream.synchronize()?;
         self.slowest = self.slowest.max(start.elapsed());

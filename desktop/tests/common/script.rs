@@ -16,7 +16,8 @@
 //! click New folder    the same, where these words are on the screen. `move` too
 //! wheel -2            turn the wheel by notches; below zero is away from you
 //! wheel 1 30          the same, 30 times
-//! key Enter           press and release a key. `key Ctrl+Shift+Z` works too
+//! key Enter           press and release a key. `key Ctrl+Shift+Z` works too, and
+//!                     `key Right 5` does it five times
 //! hold Alt            press a key; `release Alt` lets go of it
 //! type hello          type text
 //! enter hello         type text, then press Enter
@@ -195,10 +196,16 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
                 (0..times).for_each(|_| event(Kind::Wheel, 0, 0, turns * 120));
             }
             "key" => {
-                let keys: Result<Vec<u32>, _> = rest.split('+').map(key_code).collect();
+                let (keys, times) = match rest.split_once(' ') {
+                    Some((keys, times)) => (keys, times.parse().map_err(|_| wrong())?),
+                    None => (rest, 1),
+                };
+                let keys: Result<Vec<u32>, _> = keys.split('+').map(key_code).collect();
                 let keys = keys?;
-                keys.iter().for_each(|&k| event(Kind::KeyDown, k, 0, 0));
-                keys.iter().rev().for_each(|&k| event(Kind::KeyUp, k, 0, 0));
+                for _ in 0..times {
+                    keys.iter().for_each(|&k| event(Kind::KeyDown, k, 0, 0));
+                    keys.iter().rev().for_each(|&k| event(Kind::KeyUp, k, 0, 0));
+                }
             }
             "hold" => event(Kind::KeyDown, key_code(rest)?, 0, 0),
             "release" => event(Kind::KeyUp, key_code(rest)?, 0, 0),

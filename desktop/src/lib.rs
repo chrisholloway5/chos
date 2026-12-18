@@ -17,6 +17,7 @@ pub mod art;
 pub mod ask;
 pub mod behave;
 pub mod buffer;
+pub mod canvas;
 pub mod clipboard;
 pub mod control;
 pub mod dates;

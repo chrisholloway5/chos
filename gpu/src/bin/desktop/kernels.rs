@@ -147,12 +147,12 @@ pub mod kernels {
 
     /// Does job `number` about whole pictures. One thread for each pixel; more do no harm.
     #[kernel]
-    pub fn work(desk: *mut Desk, number: u32, screen: *const u32) {
+    pub fn work(desk: *mut Desk, number: u32, screen: *const u32, font: &[u32]) {
         let i = thread::index_1d().get() as u32;
         // SAFETY: the launcher keeps both alive and waits for the end. `index_1d` is
         // different for each thread. `screen` has the last picture, which was made just
         // before the event that asks to copy it.
-        unsafe { pictures::work(&raw mut (*desk).state, number, i, screen) };
+        unsafe { pictures::work(&raw mut (*desk).state, number, i, screen, font) };
     }
 
     /// Sorts the shapes into squares. One thread for each square; more do no harm.

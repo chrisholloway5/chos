@@ -1,0 +1,147 @@
+# Paint: every tool, with the mouse and the keyboard, and saving.
+screen 1600 900
+wait 1000
+open paint
+see Untitled - Paint
+see 800 × 450
+# A line with the brush. The canvas starts at 401, 177.
+move 500 300
+down
+move 600 340
+move 700 260
+move 760 380
+up
+see *Untitled - Paint
+shot 01-brush
+
+# Shapes follow the mouse. The colours are at the bottom.
+click 520 660
+type o
+move 850 250
+down
+move 1000 500
+move 960 330
+up
+click 640 684
+type r
+move 520 400
+down
+move 600 500
+up
+type f
+click 560 450
+wait 20
+wait 20
+wait 20
+type x
+type l
+hold Shift
+move 900 450
+down
+move 1100 455
+up
+release Shift
+shot 02-shapes
+
+# Text, and the mark where typing goes on.
+type x
+type t
+click 820 550
+type Hello from the GPU, £5 – ok
+shot 03-text
+key Enter
+type Second line
+key Enter
+key Escape
+key Ctrl+Z
+key Ctrl+Z
+key Ctrl+Y
+
+# A selection that moves, and its buttons.
+type s
+move 490 390
+down
+move 620 520
+up
+move 560 450
+down
+move 760 470
+see of 800 × 450
+shot 04-selected
+up
+click 1100 300
+key Ctrl+Z
+
+# Only with the keyboard, with sliders for the colour.
+click 410 684
+type b
+type ]]]]]]]]
+key Right
+hold Shift
+key Right 12
+key Down 20
+key Space
+key Right 8
+key Up 4
+release Shift
+shot 05-keyboard
+key Space
+key Escape
+
+# Closer.
+move 640 330
+hold Ctrl
+wheel -1 6
+release Ctrl
+shot 06-close
+hold Shift
+wheel 1 3
+release Shift
+wheel 1 2
+hold Ctrl
+wheel 1 9
+release Ctrl
+
+# Another size, and back.
+click New size
+shot 07-size
+type 1000
+key Tab
+type 700
+key Enter
+see 1000 × 700
+key Ctrl+Z
+see 800 × 450
+click Rotate
+
+# Saved, also as another file. Then Photos opens it, and hands it back.
+key Ctrl+S
+shot 08-save
+key Ctrl+A
+type drawing
+key Enter
+wait 200
+see drawing.png - Paint
+see Saved in memory
+key Alt+F4
+open files
+double Pictures
+double drawing.png
+wait 300
+see drawing.png - Photos
+click Edit in Paint
+wait 300
+see drawing.png - Paint
+
+# Dark, and as large as it gets.
+key Super+Up
+click 1480 876
+type e
+move 300 300
+down
+move 900 600
+up
+key Alt+F4
+see Save the changes to drawing.png?
+shot 09-question
+click Don't save
