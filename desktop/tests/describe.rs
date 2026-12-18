@@ -6,6 +6,7 @@ mod common;
 use chos_desktop::apps::{self, App};
 use chos_desktop::control::{Piece, Widget};
 use chos_desktop::event::key;
+use chos_desktop::guard::{self, Change, Draft};
 use chos_desktop::list::Form;
 use chos_desktop::state::{NONE, Popup, Spot};
 use common::{Desk, built, centre};
@@ -64,6 +65,26 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
         d.press(tab);
         all.push((format!("settings, {tab}"), d));
     }
+    for tab in ["Rules", "Log", "Try it"] {
+        let mut d = desk();
+        guard::apply(&mut d, &Change::add(Draft::PLAIN)).unwrap();
+        d.open_app(App::Security);
+        d.press("Try it");
+        d.press("Practise");
+        d.press(tab);
+        all.push((format!("security, {tab}"), d));
+    }
+    let mut d = desk();
+    d.open_app(App::Security);
+    d.press("Rules");
+    d.press("New rule");
+    all.push(("making a rule".into(), d));
+    let mut d = desk();
+    d.open_app(App::Security);
+    d.press("Try it");
+    d.press("Practise");
+    all.push(("a question of the firewall".into(), d));
+
     let mut d = desk();
     d.open_app(App::Editor);
     d.type_text("not saved");

@@ -521,13 +521,13 @@ icons! {
         line(12.0, 13.5, 12.0, 18.8).weight(1.5).colour(0xff7b90ab),
         line(15.4, 13.5, 15.4, 18.8).weight(1.5).colour(0xff7b90ab),
     ]
-    /// A shield with a tick.
+    /// A shield with a keyhole. Not a tick, which would say that all is well.
     Security = 71 [
         block([3.0, 3.0, 21.0, 13.5], 2.4, 0xff3fa9e0, 0xff2b86c8),
         line(7.2, 11.4, 12.0, 18.0).weight(8.4).colour(0xff2678b8),
         line(16.8, 11.4, 12.0, 18.0).weight(8.4).colour(0xff2678b8),
-        line(7.4, 11.2, 10.8, 14.6).weight(2.4).colour(0xffffffff),
-        line(10.8, 14.6, 16.8, 7.8).weight(2.4).colour(0xffffffff),
+        line(12.0, 9.0, 12.0, 9.0).weight(5.0).colour(0xffffffff),
+        line(12.0, 10.0, 12.0, 14.6).weight(2.4).colour(0xffffffff),
     ]
     /// A palette with three colours, and a brush.
     Paint = 72 [

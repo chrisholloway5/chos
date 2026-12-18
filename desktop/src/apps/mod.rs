@@ -65,7 +65,9 @@ pub mod terminal;
 pub mod users;
 
 use chos_shell::files::{ADMIN, Files, Id, Who};
-use chos_shell::system::{ASK_CLOSE, ASK_NOTHING, ASK_STOP, System};
+use chos_shell::system::{
+    ASK_CLOSE, ASK_NOTHING, ASK_STOP, System, TELL_ASKED, TELL_FIREWALL, TELL_READY,
+};
 use chos_shell::text::{Text, same_word};
 
 use crate::clipboard::Clipboard;
@@ -73,6 +75,7 @@ use crate::control::{Label, OFF, ON, Part, Ui, Widget};
 use crate::draw::Painter;
 use crate::event::key;
 use crate::geom::{Rect, limit, max};
+use crate::guard;
 use crate::icon::{self, Icon};
 use crate::place::Action;
 use crate::prefs;
@@ -692,6 +695,7 @@ pub fn power_on(state: &mut State) {
     apps.seen = apps.files.changes;
     apps.system.machine.set(b"nvptx64");
     tasks::list(state);
+    guard::start(state);
 }
 
 /// Called when a window of the program opens, before anything else.
@@ -1251,7 +1255,7 @@ fn answer_kill(state: &mut State) {
     }
 }
 
-/// Does what `notify` and `describe` asked for in a terminal.
+/// Does what `notify`, `describe` and `firewall` asked for in a terminal.
 fn answer_terminal(state: &mut State) {
     if !state.apps.system.notify.is_empty() {
         let mut text = Text::<120>::new();
@@ -1259,10 +1263,15 @@ fn answer_terminal(state: &mut State) {
         state.apps.system.notify.clear();
         state.notify(App::Terminal, words!("Message from Terminal").bytes(), text.bytes());
     }
-    if state.apps.system.tell == chos_shell::system::TELL_ASKED {
-        state.describe();
-        state.apps.system.tell = chos_shell::system::TELL_READY;
+    match state.apps.system.tell {
+        TELL_ASKED => {
+            state.describe();
+            state.apps.system.wrong = 0;
+        }
+        TELL_FIREWALL => guard::command::answer(state),
+        _ => return,
     }
+    state.apps.system.tell = TELL_READY;
 }
 
 /// The time became known. Files made before that get the right date.
@@ -1281,6 +1290,7 @@ pub fn clock_is_known(state: &mut State) {
 /// The programs' part of [`State::check`].
 pub fn check(state: &State) -> Result<(), &'static str> {
     state.apps.clipboard.check()?;
+    guard::check_all(state)?;
     tasks::check_list(state)?;
     let mut slot = 0;
     while slot < WINDOWS as u32 {
