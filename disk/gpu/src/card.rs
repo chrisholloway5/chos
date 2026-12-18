@@ -21,6 +21,7 @@ pub struct Card {
     disk: DeviceBuffer<u64>,
     player: DeviceBuffer<u64>,
     wrong: DeviceBuffer<u32>,
+    answers: DeviceBuffer<u64>,
     mail: PinnedHostBuffer<u64>,
     data: PinnedHostBuffer<u64>,
     pub turns: u64,
@@ -53,6 +54,7 @@ impl Card {
             disk: DeviceBuffer::zeroed(&stream, size_of::<Files>() / 8)?,
             player: DeviceBuffer::zeroed(&stream, size_of::<Player>() / 8)?,
             wrong: DeviceBuffer::zeroed(&stream, 1 << 18)?,
+            answers: DeviceBuffer::zeroed(&stream, OUTBOX)?,
             mail: PinnedHostBuffer::zeroed(&context, size_of::<Mail>() / 8)?,
             data: PinnedHostBuffer::zeroed(&context, OUTBOX * size_of::<Block>() / 8)?,
             stream,
@@ -137,14 +139,17 @@ impl Card {
         let (disk, player) = (self.files(), self.player.cu_deviceptr() as *mut Player);
         let mail: *mut Mail = self.mail.as_mut_ptr().cast();
         let data: *mut Block = self.data.as_mut_ptr().cast();
+        let answers = self.answers.cu_deviceptr();
         let reads = self.mail().request_count;
         // SAFETY: all memory is large enough and outlives the waits. The starts follow each
         // other, so no two use the same memory at once.
         unsafe {
             if reads > 0 {
-                self.module.carry(&self.stream, many(64 * reads), disk, mail, data, reads, 0)?;
+                let to = answers as *mut [u32; 2];
+                let shape = many(64 * reads);
+                self.module.carry(&self.stream, shape, disk, mail, data, to, reads, 0)?;
             }
-            self.module.decide(&self.stream, ONE, disk, player, mail)?;
+            self.module.decide(&self.stream, ONE, disk, player, mail, answers as *const _)?;
             self.stream.synchronize()?;
             self.deciding += started.elapsed();
             let (hashes, writes, jobs) = {
@@ -155,7 +160,9 @@ impl Card {
                 self.module.hash(&self.stream, many(PARTS as u32 * hashes), disk, hashes)?;
             }
             if writes > 0 {
-                self.module.carry(&self.stream, many(64 * writes), disk, mail, data, writes, 1)?;
+                let to = answers as *mut [u32; 2];
+                let shape = many(64 * writes);
+                self.module.carry(&self.stream, shape, disk, mail, data, to, writes, 1)?;
             }
             if jobs > 0 {
                 let (wrong, fill) = (self.wrong.cu_deviceptr() as *mut u32, what == kind::WRITE);

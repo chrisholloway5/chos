@@ -55,10 +55,13 @@ pub(crate) struct Run {
     pub count: u32,
     /// Blocks that still have to be hashed.
     pub left: u32,
+    /// Where they are in memory.
+    pub frames: [u32; RUN],
 }
 
 impl Run {
-    pub const NONE: Run = Run { file: 0, first: 0, addr: 0, unique: 0, count: 0, left: 0 };
+    pub const NONE: Run =
+        Run { file: 0, first: 0, addr: 0, unique: 0, count: 0, left: 0, frames: [NONE; RUN] };
 }
 
 impl<const F: usize> Disk<F> {
@@ -445,13 +448,15 @@ impl<const F: usize> Disk<F> {
         let mut addr = 0;
         let count = self.take_blocks(count as u32, &mut addr)?;
         let unique = self.uniques(count);
-        self.runs[index] = Run { file, first, addr, unique, count, left: count };
-        for i in 0..count as u64 {
-            let frame = self.lookup(Kind::Page, file, first + i);
-            self.unlist(frame);
+        let run = &mut self.runs[index];
+        (run.file, run.first, run.addr, run.unique) = (file, first, addr, unique);
+        (run.count, run.left) = (count, count);
+        for i in 0..count as usize {
+            let frame = self.lookup(Kind::Page, file, first + i as u64);
+            self.runs[index].frames[i] = frame;
             let this = &mut self.frames[frame as usize];
             (this.phase, this.tree) = (Phase::Sealing, index as u32);
-            this.addr = [addr + i, 0];
+            this.addr = [addr + i as u64, 0];
             self.push(list::HASH, frame);
         }
         Ok(())
@@ -488,19 +493,18 @@ impl<const F: usize> Disk<F> {
     /// Writes into the tree where contents went, once they are hashed.
     fn finish_runs(&mut self) -> Result<(), Error> {
         for index in 0..RUNS {
-            let run = self.runs[index];
-            if run.file != 0 && run.left == 0 {
+            if self.runs[index].file != 0 && self.runs[index].left == 0 {
                 if self.is_crowded() {
                     return self.settle(256);
                 }
-                self.finish_run(index, &run)?;
+                self.finish_run(index)?;
             }
         }
         Ok(())
     }
 
-    fn finish_run(&mut self, index: usize, run: &Run) -> Result<(), Error> {
-        let Run { file, first, addr, unique, count, .. } = *run;
+    fn finish_run(&mut self, index: usize) -> Result<(), Error> {
+        let Run { file, first, addr, unique, count, .. } = self.runs[index];
         self.step = self.step.wrapping_add(1);
         self.have_room(NODES)?;
         self.look_at_range(file, first, count)?;
@@ -510,10 +514,10 @@ impl<const F: usize> Disk<F> {
         let (leaf, at) = self.put(FILES, &body_key(file, first), words)?;
         let body = Body { count, addr, birth: self.epoch, unique, salt: self.salt, key: 0 };
         body.store(&mut self.blocks[leaf as usize], at);
-        for i in 0..count {
-            let frame = self.lookup(Kind::Page, file, first + i as u64);
+        for i in 0..count as usize {
+            let frame = self.runs[index].frames[i];
             let check = self.frames[frame as usize].check;
-            let to = at + Body::WORDS + 4 * i as usize;
+            let to = at + Body::WORDS + 4 * i;
             for (j, word) in check.iter().enumerate() {
                 self.blocks[leaf as usize].words[to + j] = *word;
             }
@@ -523,7 +527,7 @@ impl<const F: usize> Disk<F> {
                 self.at_rest(frame);
             }
         }
-        self.runs[index] = Run::NONE;
+        self.runs[index].file = 0;
         self.leave();
         Ok(())
     }
