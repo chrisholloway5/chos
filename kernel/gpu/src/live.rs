@@ -351,6 +351,9 @@ impl Live {
                 return Err(format!("group {group} served {program}, not {next}").into());
             }
             if program < PROGRAMS {
+                if taken > 1 && kernel.running() > 1 {
+                    return Err(format!("{taken} requests in one turn, while others wait").into());
+                }
                 let name = kernel.name_of(program);
                 let side = self.sides.iter_mut().find(|side| side.name == name);
                 let side = side.ok_or("the GPU served a program that nobody started")?;
@@ -492,15 +495,37 @@ impl Live {
         }
     }
 
+    /// Sends one request and does not wait for the reply. Returns its id.
+    pub fn post(
+        &mut self,
+        program: usize,
+        call: Call,
+        handle: u64,
+        args: [u64; 3],
+    ) -> Result<u64, Box<dyn Error>> {
+        let side = &mut self.sides[program];
+        side.next_id += 1;
+        let request = Message { handle, ..Message::new(side.next_id, call as u32, args) };
+        side.sender.send(&request).map_err(|error| format!("{error:?}"))?;
+        Ok(request.id)
+    }
+
+    /// The next reply to whatever this program has posted, if it is there.
+    pub fn next_reply(&mut self, program: usize) -> Result<Option<Message>, Box<dyn Error>> {
+        self.card.keep_running()?;
+        Ok(self.sides[program].receiver.receive())
+    }
+
     pub fn name(&self, program: usize) -> u64 {
         self.sides[program].name
     }
 
-    /// Starts a task whose pieces do nothing, and that never ends.
-    pub fn start_empty_task(&mut self) -> Result<(), Box<dyn Error>> {
+    /// Starts a task that never ends, and whose pieces take up to 7 us each.
+    pub fn start_task(&mut self, program: usize, piece_us: u64) -> Result<(), Box<dyn Error>> {
         let mut handle = 0;
-        for (call, args) in [(Call::PageAlloc, [1, 0, 0]), (Call::TaskStart, [0, FOR_EVER, 0])] {
-            let (reply, _) = self.ask(0, call, handle, args)?;
+        let number = FOR_EVER + piece_us;
+        for (call, args) in [(Call::PageAlloc, [1, 0, 0]), (Call::TaskStart, [0, number, 0])] {
+            let (reply, _) = self.ask(program, call, handle, args)?;
             if reply.code != Status::Ok as u32 {
                 return Err(format!("{call:?} got {reply:?}").into());
             }
@@ -551,7 +576,8 @@ impl Live {
     }
 
     /// The first program sends one request at a time. Returns how long each took, apart
-    /// from those that had to wait for something.
+    /// from those that had to wait for something, and from those outside the time when the
+    /// programs on the GPU work: see `Card::neighbours_work`.
     pub fn one_at_a_time(
         &mut self,
         work: Work,
@@ -560,6 +586,7 @@ impl Live {
         let mut times = Vec::with_capacity(count as usize);
         while (times.len() as u64) < count {
             self.card.keep_running()?;
+            let counts = self.card.neighbours_work();
             let start = Instant::now();
             if !self.send(0, work)? {
                 return Err("no room for a single request".into());
@@ -574,8 +601,9 @@ impl Live {
                 }
                 std::hint::spin_loop();
             }
-            if !waits {
-                times.push(start.elapsed());
+            let took = start.elapsed();
+            if !waits && counts && self.card.neighbours_work() {
+                times.push(took);
             }
         }
         Ok(times)

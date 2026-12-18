@@ -7,7 +7,7 @@ use chos_abi::call::Call;
 use chos_kernel::Limits;
 
 use crate::card::{Card, Setup};
-use crate::layout::StepTimes;
+use crate::layout::{Habit, StepTimes};
 use crate::live::{Live, Work};
 use crate::middle;
 
@@ -20,14 +20,24 @@ pub enum Others {
     Waiting,
     /// Each keeps 8 empty requests open.
     Busy,
+    /// Each asks one thing at a time, without a pause, just like the one we look at. So the
+    /// kernel has no reason to prefer anybody.
+    Alike,
+    /// Each keeps 8 requests open that take a page of memory or give one back.
+    Memory,
 }
 
 impl Others {
-    fn kind(self) -> (u64, u64) {
+    const ALL: [Others; 5] =
+        [Others::Silent, Others::Waiting, Others::Busy, Others::Alike, Others::Memory];
+
+    fn habit(self) -> Habit {
         match self {
-            Others::Silent => (0, 0),
-            Others::Waiting => (8, 1000),
-            Others::Busy => (8, 0),
+            Others::Silent => Habit::asks(0),
+            Others::Waiting => Habit::waits(8, 1000),
+            Others::Busy => Habit::asks(8),
+            Others::Alike => Habit::asks(1),
+            Others::Memory => Habit::takes_memory(8),
         }
     }
 }
@@ -70,7 +80,7 @@ pub fn measure(
     let setup = Setup { groups, pages: 64, callers: programs, events: false };
     let mut live = Live::new(Card::start(setup)?, 7);
     live.add(limits, 1)?;
-    live.card.add_callers(limits, &vec![others.kind(); programs - 1])?;
+    live.card.add_callers(limits, &vec![others.habit(); programs - 1])?;
     let spread = live.card.spread();
     if spread.iter().max() > Some(&(programs.div_ceil(groups))) {
         return Err(format!("badly spread: {spread:?}").into());
@@ -87,9 +97,9 @@ pub fn measure(
     drop(live);
 
     let mut card = Card::start(setup)?;
-    let mut kinds = vec![others.kind(); programs];
-    kinds[0] = (1, 0);
-    card.add_callers(limits, &kinds)?;
+    let mut habits = vec![others.habit(); programs];
+    habits[0] = Habit::asks(1);
+    card.add_callers(limits, &habits)?;
     card.run(4)?;
     card.check_callers()?;
     Ok(Found { pc, gpu: Times::of(card.times()?), rate, decide, far_look })
@@ -107,7 +117,7 @@ pub fn run(limits: &Limits, groups: &[usize], crowds: &[usize]) -> Result<(), Bo
             if programs > groups * 16 {
                 continue;
             }
-            for others in [Others::Silent, Others::Waiting, Others::Busy] {
+            for others in Others::ALL {
                 let Found { pc, gpu, rate, decide, far_look } =
                     measure(&limits, groups, programs, others, 20_000)?;
                 println!(

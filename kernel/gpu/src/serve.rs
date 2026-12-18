@@ -40,21 +40,20 @@ const NOW_AND_THEN: u64 = 20_000;
 const SOON: u64 = 2_000;
 /// How often somebody looks whether to stop. It is a trip to the PC's memory.
 const ASK_STOP: u64 = 20_000;
-/// The most new requests in one turn if there are more programs than this one. Each one takes
-/// almost 1 us, and somebody else may ask for something right after it began.
-const SHARE: usize = 2;
 /// The kernel's other work is done after this many programs at the latest.
 const MOST_IN_A_ROW: u32 = 8;
 /// The most the cleaners get at once: 1 MB.
 const JOB_WORDS: usize = 1 << 17;
 
-/// The number of a pretend task whose pieces do nothing, and that never ends.
+/// The number of a pretend task that never ends, and whose pieces do nothing. Up to seven
+/// more: each piece takes that many us.
 pub const FOR_EVER: u64 = 1 << 63;
 
 /// How a pretend task ends a piece, from the number it was started with. Both halves
 /// must agree on this.
 pub fn outcome(argument: u64, used_us: u64) -> Outcome {
-    if argument != FOR_EVER && (argument ^ used_us).is_multiple_of(8) {
+    let is_endless = argument >> 3 == FOR_EVER >> 3;
+    if !is_endless && (argument ^ used_us).is_multiple_of(8) {
         Outcome::Done(argument >> 32)
     } else {
         Outcome::More
@@ -450,6 +449,8 @@ impl<'a> Chief<'a> {
             // SAFETY: the caller promises this.
             event |= unsafe { self.serve(run, program, others == 0) };
             self.in_a_row += 1;
+            // Somebody may have come meanwhile, who should not wait for a clean-up as well.
+            let others = self.kernel.wanting(get(&self.desk.there) as u32) & !(1 << program);
             if others != 0 && self.in_a_row < MOST_IN_A_ROW {
                 self.write_event(event | MORE, 0, there);
                 return true;
@@ -486,13 +487,10 @@ impl<'a> Chief<'a> {
             }
         }
         let room = if is_broken { 0 } else { (SLOTS - (sent - read) as usize).min(most) };
-        // Do only a little if others wait, so that no request waits for a long queue of
-        // somebody else. An early turn leaves old requests for a regular one.
-        let share = match (others_rest, self.kernel.running()) {
-            (true, 1) => BATCH as usize,
-            (true, _) => SHARE,
-            _ => 1,
-        };
+        // Only a program that is alone in its group gets more than one at a time: each can
+        // take 3 us, and somebody else may ask for something right after it began. An early
+        // turn leaves old requests for a regular one.
+        let share = if self.kernel.running() == 1 { BATCH as usize } else { 1 };
         let looks = if self.kernel.hurries() {
             0
         } else if others_rest {

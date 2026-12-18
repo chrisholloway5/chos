@@ -7,13 +7,16 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use chos_kernel::{Board, Fresh, Home, Kernel, Limits, PROGRAMS, Port, Post, SOURCES};
+use chos_kernel::sim::{Groups, empty_groups};
+use chos_kernel::{
+    Board, Fresh, Home, Kernel, Limits, PROGRAMS, Port, Post, SOURCES, saved_together,
+};
 use cuda_core::{CudaContext, CudaStream, DeviceBuffer, LaunchConfig, PinnedHostBuffer};
 
 use crate::kernels::gpu;
 use crate::layout::{
-    Caller, EVENTS, Event, FRESH_WORDS, MOST_TIMES, Os, RUN_NS, Room, RunEnd, SPARE_NS, STEPS,
-    StepTimes,
+    Caller, EVENTS, Event, FRESH_WORDS, Habit, MOST_TIMES, Os, RUN_NS, Room, RunEnd, SPARE_NS,
+    STEPS, StepTimes,
 };
 use crate::orders::{MOST_ORDERS, Order, START, group_of};
 use crate::serve::{BLOCK, TEAMS};
@@ -63,7 +66,39 @@ pub struct Card {
 }
 
 /// Everything there is in video memory, and the queues in the PC's memory.
+#[derive(Clone)]
 pub struct Saved(Vec<Vec<u8>>);
+
+/// Parts of a [`Saved`] that say after which run they were copied: kernels, boards, mail.
+pub const DATED: usize = 3;
+
+impl Saved {
+    /// Are all groups here as they were after one and the same run?
+    fn fits_together(&self, groups: usize) -> bool {
+        let Groups { mut kernels, mut boards, mut posts } = empty_groups(groups);
+        fill(kernels.as_mut_ptr(), groups, &self.0[0]);
+        fill(boards.as_mut_ptr(), groups, &self.0[1]);
+        fill(posts.as_mut_ptr(), groups * groups, &self.0[2]);
+        saved_together(kernels.iter(), &boards, &posts).is_some()
+    }
+
+    /// For tests: a copy in which one group's share of one of the dated parts comes from
+    /// another copy.
+    pub fn mixed(&self, other: &Saved, part: usize, group: usize, groups: usize) -> Saved {
+        let mut mixture = self.clone();
+        let size = self.0[part].len() / groups;
+        let share = group * size..(group + 1) * size;
+        mixture.0[part][share.clone()].copy_from_slice(&other.0[part][share]);
+        mixture
+    }
+}
+
+/// Copies bytes into an empty list of things that consist only of numbers.
+fn fill<T>(to: *mut T, count: usize, bytes: &[u8]) {
+    assert!(count * size_of::<T>() == bytes.len());
+    // SAFETY: there is exactly this much room, and any numbers are valid.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), to.cast(), bytes.len()) };
+}
 
 /// A number from the processor's own source of randomness.
 fn processor_random() -> Option<u64> {
@@ -230,21 +265,16 @@ impl Card {
         Ok(given)
     }
 
-    /// Starts programs on the GPU: how many requests each keeps open, and for how long it
-    /// waits each time, or zero if it asks for nothing but an answer.
-    pub fn add_callers(
-        &mut self,
-        limits: &Limits,
-        kinds: &[(u64, u64)],
-    ) -> Result<(), Box<dyn Error>> {
+    /// Starts a program on the GPU for each of these habits.
+    pub fn add_callers(&mut self, limits: &Limits, habits: &[Habit]) -> Result<(), Box<dyn Error>> {
         let start = Order { limits: *limits, ..Order::new(START, 0, 0) };
-        let mut orders = vec![start; kinds.len()];
+        let mut orders = vec![start; habits.len()];
         self.command(&mut orders)?;
-        for (order, &(window, waits_us)) in orders.iter().zip(kinds) {
+        for (order, &habit) in orders.iter().zip(habits) {
             if order.answer == 0 {
                 return Err("there is no room for another program".into());
             }
-            let caller = Caller { name: order.answer, window, waits_us, ..Caller::default() };
+            let caller = Caller { name: order.answer, habit, ..Caller::default() };
             self.specs.push(caller);
         }
         if self.specs.len() > self.setup.callers {
@@ -343,7 +373,8 @@ impl Card {
         self.check_run()
     }
 
-    /// Copies everything. Only after `stop`.
+    /// Copies everything. Only straight after a run of all groups: orders change single
+    /// groups, so after those there must be a run first.
     pub fn save(&self) -> Result<Saved, Box<dyn Error>> {
         let mut all = vec![];
         for part in
@@ -353,11 +384,19 @@ impl Card {
         }
         all.push(bytes_of(&self.pool.to_host_vec(&self.stream)?).to_vec());
         all.push(self.far.as_slice().to_vec());
-        Ok(Saved(all))
+        let saved = Saved(all);
+        if !saved.fits_together(self.setup.groups) {
+            return Err("the groups are not all after the same run".into());
+        }
+        Ok(saved)
     }
 
     /// Fills all of it with nonsense first, and then puts the copy back. Only after `stop`.
+    /// A mixture of copies is refused, and then nothing has changed.
     pub fn restore(&mut self, saved: &Saved) -> Result<(), Box<dyn Error>> {
+        if !saved.fits_together(self.setup.groups) {
+            return Err("this copy mixes different runs".into());
+        }
         let Card { kernels, boards, posts, rooms, near, callers, stream, .. } = self;
         for (part, copy) in [kernels, boards, posts, rooms, near, callers].into_iter().zip(&saved.0)
         {
@@ -386,7 +425,7 @@ impl Card {
         self.closings += 1;
         let callers = self.callers()?;
         for caller in &callers {
-            let is_silent = caller.window > 0 && caller.received == 0;
+            let is_silent = caller.habit.window > 0 && caller.received == 0;
             let is_open = caller.sent != caller.received || caller.stalled != 0;
             if caller.wrong != 0 || is_open || is_silent {
                 return Err(format!("wrong answers, or none: {caller:?}").into());
@@ -432,6 +471,16 @@ impl Card {
             unsafe { Kernel::forget_tables(kernel) };
         }
         Ok(bytes)
+    }
+
+    /// Are the programs on the GPU certainly at work now? They start with the run, and the
+    /// last of them stop 6 ms before its end, while the kernels go on. Whoever measures
+    /// beside them must leave that time out, or it finds a quiet kernel. True if there are
+    /// no such programs.
+    pub fn neighbours_work(&self) -> bool {
+        const FROM: Duration = Duration::from_millis(1);
+        const TO: Duration = Duration::from_nanos(RUN_NS - SPARE_NS - 2_000_000);
+        self.specs.is_empty() || (FROM..TO).contains(&self.launched_at.elapsed())
     }
 
     /// How long programs on the GPU worked in all runs, in ns.
