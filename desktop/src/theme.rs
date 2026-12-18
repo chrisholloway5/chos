@@ -18,6 +18,8 @@ pub struct Look {
     pub tint: u32,
     /// A position in [`crate::geom::SCALES`].
     pub scale: u32,
+    /// 1 for strong contrast: black and white, and clear edges.
+    pub contrast: u32,
 }
 
 /// What a colour is for.
@@ -57,6 +59,16 @@ const LIGHT: [u32; 14] = [
 const DARK: [u32; 14] = [
     0xfff5f6f8, 0xffb3b9c3, 0xe61c2028, 0xf51e2126, 0xff22252b, 0xff2b2f36, 0xff3a3f48, 0x40c8d4e6,
     0xff343942, 0x17ffffff, 0x0dffffff, 0xff2a2e35, 0x9e000000, 0x1effffff,
+];
+
+// The same for strong contrast. Glass is solid, and edges are as clear as text.
+const LIGHT_STRONG: [u32; 14] = [
+    0xff000000, 0xff262626, 0xffffffff, 0xffe6e6e6, 0xffffffff, 0xffffffff, 0xff595959, 0xff000000,
+    0xffffffff, 0x24000000, 0x3d000000, 0xffffffff, 0x66000000, 0x2e000000,
+];
+const DARK_STRONG: [u32; 14] = [
+    0xffffffff, 0xffe6e6e6, 0xff000000, 0xff262626, 0xff000000, 0xff000000, 0xffb3b3b3, 0xffffffff,
+    0xff000000, 0x33ffffff, 0x4dffffff, 0xff000000, 0x99000000, 0x40ffffff,
 ];
 
 /// The red of a close button under the pointer.
@@ -125,7 +137,13 @@ pub const TINTS: [Tint; 6] = [
 
 impl Look {
     pub const fn colour(&self, role: Role) -> u32 {
-        if self.dark != 0 { DARK[role as usize] } else { LIGHT[role as usize] }
+        let role = role as usize;
+        match (self.dark != 0, self.contrast != 0) {
+            (false, false) => LIGHT[role],
+            (true, false) => DARK[role],
+            (false, true) => LIGHT_STRONG[role],
+            (true, true) => DARK_STRONG[role],
+        }
     }
 
     pub const fn accent(&self) -> u32 {
@@ -134,7 +152,12 @@ impl Look {
 
     pub const fn accent_number(&self, number: u32) -> u32 {
         let accent = &ACCENTS[number as usize];
-        if self.dark != 0 { accent.dark } else { accent.light }
+        match (self.dark != 0, self.contrast != 0) {
+            (false, false) => accent.light,
+            (true, false) => accent.dark,
+            (false, true) => towards(accent.light, 0, 35),
+            (true, true) => towards(accent.dark, 255, 45),
+        }
     }
 
     /// Behind the chosen rows of a list.
@@ -144,8 +167,25 @@ impl Look {
 
     /// For text and marks on top of the accent colour.
     pub const fn on_accent(&self) -> u32 {
-        if self.dark != 0 { 0xff101418 } else { WHITE }
+        if self.dark == 0 {
+            WHITE
+        } else if self.contrast != 0 {
+            0xff000000
+        } else {
+            0xff101418
+        }
     }
+}
+
+/// A solid colour, `percent` of the way to black (0) or white (255).
+const fn towards(colour: u32, end: u32, percent: u32) -> u32 {
+    let (mut mixed, mut shift) = (0xff, 24);
+    while shift > 0 {
+        shift -= 8;
+        let part = colour >> shift & 0xff;
+        mixed = (mixed << 8) | ((part * (100 - percent) + end * percent) / 100);
+    }
+    mixed
 }
 
 /// The same colour, `percent` as solid.
@@ -174,7 +214,7 @@ mod tests {
     #[test]
     fn text_is_readable_in_both_themes_and_every_accent() {
         for dark in 0..2 {
-            let look = Look { dark, accent: 0, tint: 0, scale: 0 };
+            let look = Look { dark, accent: 0, tint: 0, scale: 0, contrast: 0 };
             for back in [Role::Page, Role::Card, Role::Control, Role::Menu] {
                 for text in [Role::Text, Role::Quiet] {
                     let c = contrast(look.colour(text), look.colour(back));
@@ -187,6 +227,29 @@ mod tests {
                 assert!(c >= 4.5, "on accent {accent}, dark {dark}: {c:.2}");
                 let c = contrast(look.accent(), look.colour(Role::Card));
                 assert!(c >= 3.0, "accent {accent} on a card, dark {dark}: {c:.2}");
+            }
+        }
+    }
+
+    /// The guidelines ask for 7 where contrast matters most, and 4.5 for marks and edges.
+    #[test]
+    fn strong_contrast_is_strong() {
+        for dark in 0..2 {
+            let look = Look { dark, accent: 0, tint: 0, scale: 0, contrast: 1 };
+            for back in [Role::Page, Role::Card, Role::Control, Role::Menu, Role::Glass] {
+                for text in [Role::Text, Role::Quiet] {
+                    let c = contrast(look.colour(text), look.colour(back));
+                    assert!(c >= 12.0, "{text:?} on {back:?}, dark {dark}: {c:.2}");
+                }
+                let c = contrast(look.colour(Role::Outline), look.colour(back));
+                assert!(c >= 4.5, "an edge on {back:?}, dark {dark}: {c:.2}");
+            }
+            for accent in 0..ACCENTS.len() as u32 {
+                let look = Look { accent, ..look };
+                let c = contrast(look.on_accent(), look.accent());
+                assert!(c >= 7.0, "on accent {accent}, dark {dark}: {c:.2}");
+                let c = contrast(look.accent(), look.colour(Role::Card));
+                assert!(c >= 7.0, "accent {accent} on a card, dark {dark}: {c:.2}");
             }
         }
     }

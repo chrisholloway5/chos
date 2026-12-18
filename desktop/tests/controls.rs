@@ -48,12 +48,21 @@ fn tabs_open_with_the_mouse_and_the_arrow_keys() {
     assert!(d.sees("Time on the screen") && !d.sees("Accent colour"));
     // The keyboard is now on the tab.
     d.key(key::RIGHT);
-    assert!(d.sees("Date on the taskbar"));
-    d.key(key::RIGHT);
-    assert!(d.sees("Date on the taskbar"), "there is nothing after the last");
-    d.key(key::LEFT);
-    d.key(key::LEFT);
-    assert!(d.sees("Accent colour"));
+    assert!(d.sees("Your folder"));
+    d.key(key::DOWN);
+    assert!(d.sees("Programs that start by themselves"));
+    for _ in 0..9 {
+        d.key(key::RIGHT);
+    }
+    assert!(d.sees("Version 0.1"), "there is nothing after the last");
+    for page in ["Find files", "Less movement", "When you shut", "Your folder", "Show not"] {
+        d.key(key::LEFT);
+        assert!(d.sees(page), "{page}");
+    }
+    for page in ["Time zone", "Swap the mouse", "points. It is", "Accent colour", "Accent colour"] {
+        d.key(key::UP);
+        assert!(d.sees(page), "{page}");
+    }
 }
 
 #[test]
@@ -73,7 +82,7 @@ fn switches_and_check_boxes_turn_on_and_off() {
     d.drag(at, (at.0, at.1 + 200));
     assert_eq!(d.habits.quiet, 0);
 
-    d.press("Mouse and clock");
+    d.press("Time and language");
     assert!(d.sees("06:10"));
     tab_to(&mut d, slot, Widget::CheckBox);
     d.type_text(" ");
@@ -85,7 +94,7 @@ fn switches_and_check_boxes_turn_on_and_off() {
 
 #[test]
 fn a_slider_follows_the_mouse_and_the_keys() {
-    let (mut d, slot) = settings("Mouse and clock");
+    let (mut d, slot) = settings("Mouse and keyboard");
     let area = part(&d, slot, Widget::Slider).area;
     let middle = area.y + area.h / 2;
     d.go((area.x + 3, middle));
@@ -116,7 +125,7 @@ fn a_slider_follows_the_mouse_and_the_keys() {
 
 #[test]
 fn the_time_for_a_double_click_is_used() {
-    let (mut d, _) = settings("Mouse and clock");
+    let (mut d, _) = settings("Mouse and keyboard");
     for (ms, pause, answer) in [
         (500, 300, "That was a double click"),
         (200, 300, "That was a single click"),
@@ -162,7 +171,7 @@ fn a_number_box_has_two_ends() {
 
 #[test]
 fn a_drop_down_opens_a_list() {
-    let (mut d, slot) = settings("Mouse and clock");
+    let (mut d, slot) = settings("Time and language");
     let before = d.habits.date_form;
     let box_at = d.look_for(Widget::Choice);
     d.click(box_at);
@@ -176,6 +185,8 @@ fn a_drop_down_opens_a_list() {
 
     // With the keyboard: the arrows change it, and Enter opens the list.
     d.click(d.title_middle(slot));
+    // It goes on from here to the time zone, and then round to this one again.
+    tab_to(&mut d, slot, Widget::Choice);
     tab_to(&mut d, slot, Widget::Choice);
     d.key(key::UP);
     assert_eq!(d.habits.date_form, 1);

@@ -48,7 +48,17 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
             all.push((format!("{app:?}, small {small}"), d));
         }
     }
-    for tab in ["Notifications", "Mouse and clock"] {
+    for tab in [
+        "Screen",
+        "Mouse and keyboard",
+        "Time and language",
+        "Notifications",
+        "Accounts",
+        "Start-up",
+        "Accessibility",
+        "Privacy",
+        "About",
+    ] {
         let mut d = desk();
         d.open_app(App::Settings);
         d.press(tab);
@@ -102,7 +112,7 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
     all.push(("the list of notifications".into(), d));
     let mut d = desk();
     d.open_app(App::Settings);
-    d.press("Mouse and clock");
+    d.press("Time and language");
     let choice = d.look_for(Widget::Choice);
     d.click(choice);
     assert_eq!(d.popup, Popup::List);

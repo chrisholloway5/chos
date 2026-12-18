@@ -75,6 +75,7 @@ use crate::event::key;
 use crate::geom::{Rect, limit, max};
 use crate::icon::{self, Icon};
 use crate::place::Action;
+use crate::prefs;
 use crate::state::{ALT, CTRL, NONE, SHIFT, Spot, State, Target, WINDOWS};
 use crate::words;
 use crate::words::Words;
@@ -1212,6 +1213,7 @@ pub fn after(state: &mut State) {
     }
     answer_kill(state);
     answer_terminal(state);
+    prefs::sync(state);
     if state.apps.files.changes != state.apps.seen {
         state.apps.seen = state.apps.files.changes;
         state.changed = 1;
