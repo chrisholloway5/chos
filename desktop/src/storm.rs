@@ -11,7 +11,7 @@ use crate::state::{Popup, State};
 /// the start menu to open an app, or anywhere else.
 const APPS: [&[u8]; 7] =
     [b"files", b"terminal", b"editor", b"calculator", b"task man", b"settings", b"about"];
-const LINES: [&[u8]; 24] = [
+const LINES: [&[u8]; 27] = [
     b"ls -la /",
     b"echo one two three > note.txt",
     b"cat note.txt",
@@ -34,16 +34,21 @@ const LINES: [&[u8]; 24] = [
     b"cat note.txt | sort | wc",
     b"find / -name '*.txt'",
     b"exit",
+    b"describe",
+    b"notify Tea is ready",
+    b"notify '' ; notify A much longer message, which needs more than one line of a small box",
     b"12.5*4=",
     "Grüße, 東京 – ok".as_bytes(),
 ];
 /// Letters that mean something together with Ctrl or the Windows key.
-const COMBINED: &[u8] = b"ACVXZYSNOWLEKDI";
+const COMBINED: &[u8] = b"ACVXZYSNOWLEKDIT19";
 
 /// Always gives the same events for the same seed.
 pub struct Storm {
     seed: u64,
     ms: u32,
+    /// True if the start menu opens before the typing.
+    opening: bool,
     /// What is being typed now, and how far that is.
     line: &'static [u8],
     at: usize,
@@ -53,7 +58,7 @@ pub struct Storm {
 
 impl Storm {
     pub const fn new(seed: u64) -> Self {
-        Storm { seed, ms: 0, line: b"", at: 0, then: [0; 3] }
+        Storm { seed, ms: 0, opening: false, line: b"", at: 0, then: [0; 3] }
     }
 
     /// A number below `end`, from the "splitmix64" recipe.
@@ -72,7 +77,14 @@ impl Storm {
         let close = self.below(5) as i32;
         let popup = match state.popup {
             Popup::Start if self.below(8) == 0 => state.power(),
+            Popup::Start if self.below(6) == 0 => state.start_toggle(),
             Popup::Start => state.start_item(self.below(8)),
+            Popup::List => state.list_row(self.below(8)),
+            Popup::Notes => match self.below(5) {
+                0 => state.notes_clear(),
+                1 => state.notes_quiet(),
+                _ => state.note_row(self.below(3)),
+            },
             Popup::Menu => state.menu_row(self.below(state.menu_count())),
             _ => Rect::default(),
         };
@@ -95,17 +107,26 @@ impl Storm {
         }
         if state.count > 0 && pick >= 10 {
             // Inside a window, often among the buttons at its top.
-            let body = state.body(state.order[state.count as usize - 1]);
+            let slot = state.order[state.count as usize - 1];
+            let body = state.body(slot);
             let high = if pick == 10 { body.h } else { body.h / 4 + 1 };
-            let [x, y] = [self.below(body.w as u32), self.below(high as u32)];
-            return [body.x + x as i32, body.y + y as i32];
+            let mut tries = self.below(6);
+            loop {
+                let x = body.x + self.below(body.w as u32) as i32;
+                let y = body.y + self.below(high as u32) as i32;
+                // Look around for something to press, but not for ever.
+                if tries == 0 || apps::part_at(state, slot, x, y).widget.presses() {
+                    return [x, y];
+                }
+                tries -= 1;
+            }
         }
         match pick {
             0 => [close, anywhere[1]],
             1 => [w - 1 - close, anywhere[1]],
             2 => [anywhere[0], close],
             3 => {
-                let button = state.bar_button(self.below(apps::COUNT + 1));
+                let button = state.bar_place(&state.bar_stop(self.below(state.bar_stops())));
                 [button.x + button.w / 2, button.y + button.h / 2]
             }
             // Sometimes a place that does not exist.
@@ -116,6 +137,10 @@ impl Storm {
 
     /// The next part of a longer thing, if one is going on.
     fn go_on(&mut self) -> Option<Event> {
+        if self.opening {
+            self.opening = false;
+            return Some(Event::new(Kind::KeyUp, key::SUPER, 0, 0));
+        }
         if self.at < self.line.len() {
             let letter = text::decode(&self.line[self.at..]);
             self.at += letter.len as usize;
@@ -149,17 +174,22 @@ impl Storm {
             75..84 => Event::new(Kind::KeyDown, key::ESCAPE + self.below(30), 0, 0),
             84..88 => Event::new(Kind::KeyUp, key::CTRL + self.below(4), 0, 0),
             88 => Event::new(Kind::KeyDown, self.below(128), 0, 0),
-            89..91 => Event::new(Kind::Char, self.below(0x2_0000), 0, 0),
-            91 => Event::new(Kind::Wheel, 0, 0, self.below(1000) as i32 - 500),
-            92 => {
+            89 => Event::new(Kind::Char, self.below(0x2_0000), 0, 0),
+            90 => Event::new(Kind::Wheel, 0, 0, self.below(1000) as i32 - 500),
+            91..93 => {
                 self.at = 0;
                 self.then = [key::ENTER, 0, 0];
-                if matches!(state.popup, Popup::Start) {
+                self.opening = matches!(state.popup, Popup::None) && self.below(3) == 0;
+                if self.opening || matches!(state.popup, Popup::Start) {
                     self.line = APPS[self.below(APPS.len() as u32) as usize];
                 } else {
                     self.line = LINES[self.below(LINES.len() as u32) as usize];
                 }
-                Event::new(Kind::KeyUp, key::CTRL, 0, 0)
+                if self.opening {
+                    Event::new(Kind::KeyDown, key::SUPER, 0, 0)
+                } else {
+                    Event::new(Kind::KeyUp, key::CTRL, 0, 0)
+                }
             }
             93 => {
                 let held = if self.below(8) == 0 { key::SUPER } else { key::CTRL };

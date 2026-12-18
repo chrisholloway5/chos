@@ -3,26 +3,30 @@
 use chos_shell::files::{self, Error, FILE, Id, NAME_MAX, PATH_TEXT, READ};
 use chos_shell::text::{Text, encode, is_separator, same};
 
-use crate::apps::{self, Act, App, Input, ME, Title};
+use crate::apps::{self, Act, App, Group, Input, ME, Program, Title};
 use crate::ask::Ask;
 use crate::buffer::{Buffer, Point};
+use crate::control::{OWN, Part, Ui, Widget};
 use crate::draw::{AWAY, Align, Painter};
 use crate::event::key;
 use crate::font::Face;
 use crate::geom::{Rect, Scale, limit, max};
+use crate::icon::Icon;
 use crate::picker::{Outcome, Picker, with_ending};
-use crate::place::{Action, draw_tools, tool_at};
+use crate::place::{self, Action};
 use crate::state::{CTRL, NONE, SHIFT, State as Desktop, WINDOWS};
 use crate::theme::{Role, fade};
 use crate::words;
+use crate::words::Words;
 
 /// The questions it can ask.
 const CLOSE: u32 = 1;
 const CHANGED: u32 = 2;
 const EXISTS: u32 = 3;
 
-/// What the mouse can press besides the buttons, which come first.
+/// The numbers of the parts besides the buttons, which come first.
 const TEXT: u32 = 20;
+const FOOT: u32 = 21;
 
 /// How far the next tab stop can be, in letters.
 const TAB: i32 = 4;
@@ -57,6 +61,114 @@ pub struct State {
     picker: Picker,
     message: Text<120>,
     buffer: Buffer,
+}
+
+pub type Memory = [State; WINDOWS];
+
+pub struct This;
+
+impl Program for This {
+    const APP: App = App::Editor;
+    const NAME: Words = words!("Text Editor");
+    const WORDS: Words = words!("notepad write notes txt");
+    const GROUP: Group = Group::Everyday;
+    const ICON: Icon = Icon::Editor;
+    const SIZE: [i32; 2] = [760, 540];
+    const SMALLEST: [i32; 2] = [400, 260];
+    const MEMORY: usize = size_of::<State>();
+    const ON_DESKTOP: bool = true;
+    const ON_BAR: bool = true;
+    const ON_START: bool = true;
+    const BLINKS: bool = true;
+    const FIRST: u32 = TEXT;
+    /// It also opens everything that no other program does.
+    const OPENS: Words = words!("txt md csv log ini toml json rs c h py sh bat html css js xml");
+
+    fn start(state: &mut Desktop, slot: u32) {
+        start(state, slot);
+    }
+
+    fn title(state: &Desktop, slot: u32, out: &mut Title) {
+        title(state, slot, out);
+    }
+
+    fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
+        parts(state, slot, body, ui);
+    }
+
+    fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
+        draw(state, slot, body, p);
+    }
+
+    fn press(state: &mut Desktop, slot: u32, id: u32) {
+        pressed(state, slot, id);
+    }
+
+    fn event(state: &mut Desktop, slot: u32, input: &Input) {
+        event(state, slot, input);
+    }
+
+    /// Tab goes into the text.
+    fn takes_tab(_state: &Desktop, _slot: u32) -> bool {
+        true
+    }
+
+    fn view(state: &Desktop, slot: u32, body: Rect) -> Rect {
+        view(state, slot, body)
+    }
+
+    fn height(state: &Desktop, slot: u32) -> i32 {
+        height(state, slot)
+    }
+
+    fn is_text(state: &Desktop, slot: u32, x: i32, y: i32) -> bool {
+        is_text(state, slot, x, y)
+    }
+
+    fn scrolled(state: &mut Desktop, slot: u32) {
+        scrolled(state, slot);
+    }
+
+    fn menu(state: &Desktop, slot: u32) -> &'static [Action] {
+        menu(state, slot)
+    }
+
+    fn can(state: &Desktop, slot: u32, action: Action) -> bool {
+        can(state, slot, action)
+    }
+
+    fn perform(state: &mut Desktop, slot: u32, action: Action) {
+        perform(state, slot, action);
+    }
+
+    fn may_close(state: &mut Desktop, slot: u32) -> bool {
+        may_close(state, slot)
+    }
+
+    fn is_unsaved(state: &Desktop, slot: u32) -> bool {
+        is_unsaved(state, slot)
+    }
+
+    fn is_asking(state: &Desktop, slot: u32) -> bool {
+        is_asking(state, slot)
+    }
+
+    /// The list of files takes the whole window and does not darken it.
+    fn dims(state: &Desktop, slot: u32) -> bool {
+        state.apps.editors[slot as usize].ask.is_open()
+    }
+
+    fn refresh(state: &mut Desktop, slot: u32) {
+        refresh(state, slot);
+    }
+
+    fn open_file(state: &mut Desktop, id: Id) {
+        open_file(state, id);
+    }
+
+    fn check(state: &Desktop, slot: u32) -> Result<(), &'static str> {
+        check(state, slot)
+    }
 }
 
 static TOOLS: [Action; 6] =
@@ -287,6 +399,17 @@ impl State {
         self.message.clear();
     }
 
+    /// Where the typing mark is, and how long the text is.
+    fn place_in_words(&self, out: &mut Text<80>) {
+        out.add(b"Line ");
+        out.number(self.here.line as u64 + 1);
+        out.add(b", column ");
+        out.number(self.mark as u64 + 1);
+        out.add(b"   ");
+        out.grouped(self.buffer.len() as u64, 0);
+        out.add(if self.buffer.len() == 1 { b" byte" } else { b" bytes" });
+    }
+
     fn is_unsaved(&self) -> bool {
         !self.buffer.is_saved()
     }
@@ -473,7 +596,7 @@ fn write(state: &mut Desktop, slot: u32) {
             let id = me.file;
             me.took(&apps.files, id);
             me.buffer.note_saved();
-            me.message.set(b"Saved");
+            me.message.set(b"Saved in memory. Shutting down erases all files.");
         }
         Err(error) => {
             me.message.set(error.text());
@@ -717,17 +840,41 @@ fn show_mark(state: &mut Desktop, slot: u32) {
 
 // ---- Events ----
 
+/// How many answers a question has.
+const fn answers(about: u32) -> u32 {
+    if about == CLOSE { 3 } else { 2 }
+}
+
+/// A button was pressed: in a question, in the list of files, or at the top.
+fn pressed(state: &mut Desktop, slot: u32, id: u32) {
+    let apps = &mut state.apps;
+    let me = &mut apps.editors[slot as usize];
+    if me.ask.is_open() {
+        let about = me.ask.about;
+        let answer = me.ask.answer(id, answers(about));
+        if answer != NONE {
+            answered(state, slot, about, answer);
+        }
+    } else if me.picking != 0 {
+        let outcome = me.picker.press(&apps.files, id);
+        come_out(state, slot, outcome);
+    } else if id > 0 && id <= TOOLS.len() as u32 {
+        apps_perform(state, slot, TOOLS[id as usize - 1]);
+    }
+}
+
 pub fn event(state: &mut Desktop, slot: u32, input: &Input) {
     let scale = state.scale();
     let area = state.body(slot);
     let body = Rect { x: 0, y: 0, ..area };
     let me = &mut state.apps.editors[slot as usize];
     if me.ask.is_open() {
-        let about = me.ask.about;
-        let count = if about == CLOSE { 3 } else { 2 };
-        let answer = me.ask.event(scale, body, count, input);
-        if answer != NONE {
-            answered(state, slot, about, answer);
+        if matches!(input.act, Act::Key) {
+            let about = me.ask.about;
+            let answer = me.ask.key(input.code, answers(about));
+            if answer != NONE {
+                answered(state, slot, about, answer);
+            }
         }
         return;
     }
@@ -738,32 +885,24 @@ pub fn event(state: &mut Desktop, slot: u32, input: &Input) {
     let plan = plan(scale, body);
     match input.act {
         Act::Press => {
-            if plan.page.contains(input.x, input.top) {
-                state.apps.pressed = TEXT;
+            if input.part == TEXT {
                 press(state, slot, &plan, input);
-            } else {
-                state.apps.pressed = tool_at(state, plan.tools, &TOOLS, input.x, input.top);
             }
         }
         Act::Drag => {
-            if state.apps.pressed == TEXT {
+            if input.part == TEXT {
                 let at = place_at(state, slot, &plan, input);
                 state.apps.editors[slot as usize].move_to(at, true);
                 show_mark(state, slot);
             }
         }
-        Act::Release => {
-            let pressed = state.apps.pressed;
-            if pressed != 0 && pressed == tool_at(state, plan.tools, &TOOLS, input.x, input.top) {
-                apps_perform(state, slot, TOOLS[pressed as usize - 1]);
-            }
-        }
+        Act::Release => {}
         Act::Menu => {
             // A click outside the selection moves the typing mark there.
             let at = place_at(state, slot, &plan, input);
             let me = &mut state.apps.editors[slot as usize];
             let (from, to) = me.selection();
-            if plan.page.contains(input.x, input.top) && (at < from || at > to) {
+            if input.part == TEXT && (at < from || at > to) {
                 me.move_to(at, false);
             }
         }
@@ -789,18 +928,24 @@ fn pick_event(state: &mut Desktop, slot: u32, body: Rect, input: &Input) {
     let me = &mut apps.editors[slot as usize];
     let outcome =
         me.picker.event(scale, &state.metrics, body, &apps.files, &mut apps.clipboard, held, input);
+    let by_key = matches!(input.act, Act::Key) && matches!(outcome, Outcome::Nothing);
+    come_out(state, slot, outcome);
+    let me = &state.apps.editors[slot as usize];
+    if by_key && me.picker.has_cursor() {
+        let row = me.picker.cursor(scale);
+        state.scroll_to(slot, row);
+    }
+}
+
+/// Goes on with what came out of the list of files.
+fn come_out(state: &mut Desktop, slot: u32, outcome: Outcome) {
     match outcome {
         Outcome::Cancelled => {
             stop_picking(state, slot);
             stay(state, slot);
         }
         Outcome::Chosen => picked(state, slot, false),
-        Outcome::Nothing => {
-            if matches!(input.act, Act::Key) && me.picker.has_cursor() {
-                let row = me.picker.cursor(scale);
-                state.scroll_to(slot, row);
-            }
-        }
+        Outcome::Nothing => {}
     }
 }
 
@@ -981,35 +1126,79 @@ pub fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     if me.picking != 0 {
         let scroll = state.window(slot).scroll;
         let mark = active && !asking && state.caret_on();
-        me.picker.draw(p, &state.metrics, &state.apps.files, body, scroll, mark);
+        let pressed = state.pressed_in(slot);
+        me.picker.draw(p, &state.metrics, &state.apps.files, body, scroll, mark, pressed);
     } else {
         draw_text(state, slot, me, body, p);
     }
     if asking {
         p.mouse = mouse;
-        draw_question(me, body, p);
+        let asked = question(me);
+        let (title, text) = (asked.title.bytes(), asked.text.bytes());
+        let buttons = &asked.buttons[..asked.count];
+        me.ask.draw(p, body, title, text, buttons, state.pressed_in(slot));
     }
 }
 
-fn draw_question(me: &State, body: Rect, p: &mut Painter) {
+/// Everything that can be used now. A question or the list of files hides the rest.
+fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
+    let me = &state.apps.editors[slot as usize];
+    let scale = state.scale();
+    if me.ask.is_open() {
+        let asked = question(me);
+        let (title, text) = (asked.title.bytes(), asked.text.bytes());
+        let buttons = &asked.buttons[..asked.count];
+        return me.ask.parts(scale, body, title, text, buttons, ui);
+    }
+    if me.picking != 0 {
+        let scroll = state.window(slot).scroll;
+        return me.picker.parts(scale, body, &state.apps.files, scroll, ui);
+    }
+    let plan = plan(scale, body);
+    place::tools(state, slot, plan.tools, &TOOLS, 1, ui);
+    let mut line = Text::<120>::new();
+    if ui.reads() {
+        // The line with the typing mark, as far as it fits.
+        let mut at = me.here.at as usize;
+        while !me.is_end(at) && line.room() > 0 {
+            line.push(me.buffer.byte(at));
+            at += 1;
+        }
+    }
+    let page = Part::new(Widget::Document, TEXT, plan.page).with(OWN);
+    ui.add_with(page, b"Text", line.bytes());
+    let mut about = Text::<80>::new();
+    if ui.reads() {
+        me.place_in_words(&mut about);
+    }
+    let name: &[u8] = if me.message.is_empty() { b"Place" } else { me.message.bytes() };
+    ui.add_with(Part::new(Widget::Note, FOOT, plan.foot).with(OWN), name, about.bytes());
+}
+
+struct Question {
+    title: Text<120>,
+    text: Words,
+    buttons: [Words; 3],
+    count: usize,
+}
+
+fn question(me: &State) -> Question {
     let mut title = Text::<120>::new();
-    let mut name = Text::<PATH_TEXT>::new();
-    match me.ask.about {
+    let (yes, text) = match me.ask.about {
         CLOSE => {
             title.add(b"Save changes to ");
             title.add(me.name.bytes());
             title.add(b"?");
-            let buttons = [words!("Save"), words!("Don't save"), words!("Cancel")];
             let text = words!("If you don't, your changes are lost.");
-            me.ask.draw(p, body, title.bytes(), text.bytes(), &buttons);
+            let buttons = [words!("Save"), words!("Don't save"), words!("Cancel")];
+            return Question { title, text, buttons, count: 3 };
         }
         CHANGED => {
             title.add(b"Replace the newer text?");
-            let buttons = [words!("Replace"), words!("Cancel")];
-            let text = words!("Something else changed this file after it was opened.");
-            me.ask.draw(p, body, title.bytes(), text.bytes(), &buttons);
+            (words!("Replace"), words!("Something else changed this file after it was opened."))
         }
         _ => {
+            let mut name = Text::<PATH_TEXT>::new();
             with_ending(me.picker.name(), &mut name);
             title.add(b"Replace ");
             let mut from = name.len();
@@ -1018,18 +1207,18 @@ fn draw_question(me: &State, body: Rect, p: &mut Painter) {
             }
             title.add(&name.bytes()[from..]);
             title.add(b"?");
-            let buttons = [words!("Replace"), words!("Cancel")];
-            let text = words!("There is already a file with that name.");
-            me.ask.draw(p, body, title.bytes(), text.bytes(), &buttons);
+            (words!("Replace"), words!("There is already a file with that name."))
         }
-    }
+    };
+    Question { title, text, buttons: [yes, words!("Cancel"), words!("")], count: 2 }
 }
 
 fn draw_text(state: &Desktop, slot: u32, me: &State, body: Rect, p: &mut Painter) {
     let plan = plan(p.scale, body);
     let active = state.active == slot;
-    let pressed = if active { state.apps.pressed } else { 0 };
-    let under = draw_tools(state, slot, plan.tools, &TOOLS, pressed, p);
+    let pressed = state.pressed_in(slot);
+    place::tools(state, slot, plan.tools, &TOOLS, 1, &mut Ui::paint(p, pressed));
+    let under = if me.ask.is_open() { Action::None } else { tool_under(state, &plan, p) };
     let (ink, line) = (p.colour(Role::Text), p.colour(Role::Outline));
     p.fill(plan.page, 0, p.colour(Role::Card));
     p.fill(Rect { h: 1, ..plan.page }, 0, line);
@@ -1063,6 +1252,19 @@ fn draw_text(state: &Desktop, slot: u32, me: &State, body: Rect, p: &mut Painter
     }
     p.widen(old);
     draw_foot(state, me, &plan, under, p);
+}
+
+/// The button that the mouse is on. Its name is shown below, because there may only be room
+/// for its icon.
+fn tool_under(state: &Desktop, plan: &Plan, p: &Painter) -> Action {
+    let mut i = 0;
+    while i < TOOLS.len() as u32 {
+        if p.over(&place::tool(state, plan.tools, &TOOLS, i)) {
+            return TOOLS[i as usize];
+        }
+        i += 1;
+    }
+    Action::None
 }
 
 /// Draws one line and returns how far it got: the end of the line, or of what is in view.
@@ -1127,13 +1329,7 @@ fn draw_foot(state: &Desktop, me: &State, plan: &Plan, under: Action, p: &mut Pa
     let pad = p.px(12);
     let inside = Rect { x: foot.x + pad, w: foot.w - 2 * pad, ..foot };
     let mut right = Text::<80>::new();
-    right.add(b"Line ");
-    right.number(me.here.line as u64 + 1);
-    right.add(b", column ");
-    right.number(me.mark as u64 + 1);
-    right.add(b"   ");
-    right.grouped(me.buffer.len() as u64, 0);
-    right.add(if me.buffer.len() == 1 { b" byte" } else { b" bytes" });
+    me.place_in_words(&mut right);
     p.text(Face::Caption, inside, Align::Right, right.bytes(), quiet);
     let left = if me.message.is_empty() { under.name(state).bytes() } else { me.message.bytes() };
     let room = Rect { w: inside.w - p.width(Face::Caption, right.bytes()) - pad, ..inside };

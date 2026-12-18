@@ -1,5 +1,7 @@
 //! About this PC. Every line is something we know, not something we hope for.
 
+use crate::apps::{App, Group, Program};
+use crate::control::{Part, Ui, Widget};
 use crate::draw::{Align, Line, Painter};
 use crate::font::Face;
 use crate::geom::{Rect, Scale};
@@ -13,6 +15,56 @@ const ROWS: u32 = 8;
 const PAD: i32 = 24;
 const TOP: i32 = 112;
 const ROW: i32 = 40;
+
+/// It remembers nothing.
+pub type Memory = [u32; 0];
+
+pub struct This;
+
+impl Program for This {
+    const APP: App = App::About;
+    const NAME: Words = words!("About this PC");
+    const WORDS: Words = words!("system information version graphics card memory");
+    const GROUP: Group = Group::System;
+    const ICON: Icon = Icon::Monitor;
+    const SIZE: [i32; 2] = [560, 528];
+    const SMALLEST: [i32; 2] = [400, 240];
+    const PAGE: bool = true;
+
+    fn parts(state: &State, _slot: u32, page: Rect, ui: &mut Ui) {
+        ui.add(Part::new(Widget::Note, ROWS + 1, title(state.scale(), page)), TITLE);
+        let mut number = 0;
+        while number < ROWS {
+            let mut value = Line::EMPTY;
+            let name = row(state, number, &mut value);
+            let place = line(state.scale(), page, number);
+            ui.add_with(Part::new(Widget::Note, number + 1, place), name.bytes(), value.bytes());
+            number += 1;
+        }
+    }
+
+    fn draw(state: &State, _slot: u32, page: Rect, p: &mut Painter) {
+        draw(state, page, p);
+    }
+
+    fn height(state: &State, _slot: u32) -> i32 {
+        height(state.scale())
+    }
+}
+
+const TITLE: Words = words!("chos, version 0.1, still being built");
+
+fn title(scale: Scale, page: Rect) -> Rect {
+    let pad = scale.px(PAD);
+    Rect::new(page.x + pad, page.y + pad, page.w - 2 * pad, scale.px(64))
+}
+
+/// One line of the table.
+fn line(scale: Scale, page: Rect, number: u32) -> Rect {
+    let (pad, step) = (scale.px(PAD), scale.px(ROW));
+    let y = page.y + scale.px(TOP) + number as i32 * step;
+    Rect::new(page.x + pad, y, page.w - 2 * pad, step)
+}
 
 pub fn height(scale: Scale) -> i32 {
     scale.px(TOP) + ROWS as i32 * scale.px(ROW) + scale.px(PAD)
@@ -96,7 +148,7 @@ pub fn draw(state: &State, page: Rect, p: &mut Painter) {
     p.outline(card, p.px(8), 1.0, p.colour(Role::Outline));
     let mut number = 0;
     while number < ROWS {
-        let line = Rect::new(card.x, top + number as i32 * step, card.w, step);
+        let line = line(p.scale, page, number);
         if number > 0 {
             p.fill(Rect { h: 1, ..line }, 0, p.colour(Role::Outline));
         }

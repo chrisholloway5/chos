@@ -10,7 +10,7 @@
 //!   pixel at once.
 //!
 //! To add an app, see [`apps`].
-#![cfg_attr(not(test), no_std)]
+#![allow(dead_code)]
 
 pub mod apps;
 pub mod art;
@@ -18,6 +18,8 @@ pub mod ask;
 pub mod behave;
 pub mod buffer;
 pub mod clipboard;
+pub mod control;
+pub mod dates;
 pub mod decimal;
 pub mod draw;
 pub mod event;
@@ -28,10 +30,15 @@ pub mod icon;
 pub mod layout;
 pub mod list;
 pub mod listing;
+pub mod lists;
 pub mod metrics;
+pub mod notices;
+pub mod parts;
 pub mod picker;
 pub mod place;
 pub mod shade;
+pub mod shelf;
+pub mod start;
 pub mod state;
 pub mod storm;
 pub mod theme;

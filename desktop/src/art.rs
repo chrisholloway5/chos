@@ -123,7 +123,7 @@ pub fn parts(icon: u32) -> &'static [Part] {
 }
 
 /// One more than the highest number of an icon.
-const NUMBERS: usize = 71;
+const NUMBERS: usize = 94;
 const INK: u32 = 0xff8296b2;
 const TOOTH: u32 = 0xff61738c;
 const KEY: u32 = 0xfff4fcf8;
@@ -382,6 +382,49 @@ icons! {
         line(9.0, 12.0, 15.0, 12.0),
     ]
 
+    Down = 43 [line(5.5, 9.0, 12.0, 15.5), line(12.0, 15.5, 18.5, 9.0),]
+    Higher = 44 [line(5.5, 15.5, 12.0, 9.0), line(12.0, 9.0, 18.5, 15.5),]
+    More = 45 [
+        line(5.0, 12.0, 5.0, 12.0).weight(3.2),
+        line(12.0, 12.0, 12.0, 12.0).weight(3.2),
+        line(19.0, 12.0, 19.0, 12.0).weight(3.2),
+    ]
+    Bell = 46 [
+        arc(12.0, 10.0, 6.0, UP, 1.571),
+        line(6.0, 10.0, 6.0, 14.5),
+        line(18.0, 10.0, 18.0, 14.5),
+        line(6.0, 14.5, 4.2, 17.5),
+        line(18.0, 14.5, 19.8, 17.5),
+        line(4.2, 17.5, 19.8, 17.5),
+        line(10.5, 20.8, 13.5, 20.8),
+    ]
+    /// A drawing pin.
+    Pin = 47 [
+        line(8.5, 3.5, 15.5, 3.5),
+        line(9.5, 3.5, 9.5, 9.5),
+        line(14.5, 3.5, 14.5, 9.5),
+        line(9.5, 9.5, 6.5, 13.5),
+        line(14.5, 9.5, 17.5, 13.5),
+        line(6.5, 13.5, 17.5, 13.5),
+        line(12.0, 13.5, 12.0, 20.5),
+    ]
+    Unpin = 48 [
+        line(8.5, 3.5, 15.5, 3.5),
+        line(9.5, 3.5, 9.5, 7.0),
+        line(14.5, 3.5, 14.5, 9.5),
+        line(14.5, 9.5, 17.5, 13.5),
+        line(6.5, 13.5, 13.5, 13.5),
+        line(12.0, 15.5, 12.0, 20.5),
+        line(4.0, 4.0, 20.0, 20.0),
+    ]
+    Camera = 49 [
+        frame(3.0, 7.0, 21.0, 19.5, 2.2),
+        line(8.0, 7.0, 9.5, 4.5),
+        line(9.5, 4.5, 14.5, 4.5),
+        line(14.5, 4.5, 16.0, 7.0),
+        ring(12.0, 13.0, 3.4),
+    ]
+
     // ---- Pictures in colour ----
 
     YellowFolder = 60 [
@@ -477,6 +520,220 @@ icons! {
         line(8.6, 13.5, 8.6, 18.8).weight(1.5).colour(0xff7b90ab),
         line(12.0, 13.5, 12.0, 18.8).weight(1.5).colour(0xff7b90ab),
         line(15.4, 13.5, 15.4, 18.8).weight(1.5).colour(0xff7b90ab),
+    ]
+    /// A shield with a tick.
+    Security = 71 [
+        block([3.0, 3.0, 21.0, 13.5], 2.4, 0xff3fa9e0, 0xff2b86c8),
+        line(7.2, 11.4, 12.0, 18.0).weight(8.4).colour(0xff2678b8),
+        line(16.8, 11.4, 12.0, 18.0).weight(8.4).colour(0xff2678b8),
+        line(7.4, 11.2, 10.8, 14.6).weight(2.4).colour(0xffffffff),
+        line(10.8, 14.6, 16.8, 7.8).weight(2.4).colour(0xffffffff),
+    ]
+    /// A palette with three colours, and a brush.
+    Paint = 72 [
+        ring(11.0, 13.0, 4.6).weight(9.2).colour(0xfff0e2cf),
+        ring(11.0, 13.0, 8.6).weight(1.6).colour(0xffd6bd9c),
+        line(6.0, 11.6, 6.0, 11.6).weight(3.6).colour(0xffe0526a),
+        line(8.0, 16.8, 8.0, 16.8).weight(3.6).colour(0xff3a9be0),
+        line(13.6, 17.4, 13.6, 17.4).weight(3.6).colour(0xff45b079),
+        line(20.4, 3.6, 13.0, 11.0).weight(2.6).colour(0xff7a5634),
+        line(13.4, 10.6, 11.4, 12.6).weight(4.0).colour(0xfff4a42c),
+    ]
+    /// Hills under a sun, in a frame.
+    Photos = 73 [
+        block([1.5, 3.0, 22.5, 21.0], 2.6, 0xfff5f8fc, 0xffcfdae7),
+        block([3.0, 4.5, 21.0, 19.5], 1.4, 0xff7cc7f2, 0xffc3e6f7),
+        line(16.5, 8.8, 16.5, 8.8).weight(4.2).colour(0xffffc94a),
+        line(8.4, 12.6, 5.6, 17.0).weight(4.6).colour(0xff3f9d6d),
+        line(8.4, 12.6, 12.6, 17.0).weight(4.6).colour(0xff3f9d6d),
+        line(15.4, 14.6, 18.4, 17.0).weight(4.6).colour(0xff2f7f58),
+        block([3.0, 16.5, 21.0, 19.5], 1.2, 0xff2f7f58, 0xff256a49),
+    ]
+    ClockFace = 74 [
+        ring(12.0, 12.0, 5.2).weight(10.4).colour(0xfff6f9fc),
+        ring(12.0, 12.0, 9.4).weight(2.2).colour(0xff3c76c9),
+        line(12.0, 12.0, 12.0, 6.6).weight(1.9).colour(0xff2c3a4e),
+        line(12.0, 12.0, 15.8, 14.2).weight(1.9).colour(0xff2c3a4e),
+        line(12.0, 12.0, 12.0, 12.0).weight(2.8).colour(0xffe2606e),
+    ]
+    Calendar = 75 [
+        block([3.0, 3.0, 21.0, 22.5], 2.6, 0xffe4ebf3, 0xffb5c3d4),
+        block([4.5, 4.5, 19.5, 21.0], 1.2, 0xffffffff, 0xffeef3f8),
+        block([3.0, 3.0, 21.0, 9.0], 2.6, 0xffe8606a, 0xffc94451),
+        line(8.0, 2.6, 8.0, 4.8).weight(1.9).colour(0xff53627a),
+        line(16.0, 2.6, 16.0, 4.8).weight(1.9).colour(0xff53627a),
+        block([6.0, 12.0, 9.0, 14.2], 0.5, INK, INK),
+        block([10.5, 12.0, 13.5, 14.2], 0.5, INK, INK),
+        block([15.0, 12.0, 18.0, 14.2], 0.5, INK, INK),
+        block([6.0, 16.5, 9.0, 18.7], 0.5, INK, INK),
+        block([10.5, 16.5, 13.5, 18.7], 0.5, 0xffe8606a, 0xffc94451),
+    ]
+    StickyNote = 76 [
+        block([3.0, 3.0, 21.0, 21.0], 1.8, 0xffffe27a, 0xfff7c948),
+        block([3.0, 3.0, 21.0, 6.0], 1.6, 0xfff2bd38, 0xfff2bd38),
+        line(6.6, 10.5, 17.0, 10.5).weight(1.5).colour(0xffa67b1c),
+        line(6.6, 14.0, 17.0, 14.0).weight(1.5).colour(0xffa67b1c),
+        line(6.6, 17.5, 12.0, 17.5).weight(1.5).colour(0xffa67b1c),
+    ]
+    /// A camera with a blue lens.
+    Screenshot = 77 [
+        block([7.5, 3.0, 16.5, 9.0], 1.8, 0xff6c7c92, 0xff55657b),
+        block([1.5, 6.0, 22.5, 21.0], 3.0, 0xff6c7c92, 0xff3d4a5d),
+        ring(12.0, 13.5, 3.0).weight(6.0).colour(0xff8fd0f5),
+        ring(12.0, 13.5, 4.9).weight(1.8).colour(0xfff2f6fa),
+        line(18.6, 9.4, 18.6, 9.4).weight(2.0).colour(0xffffc65c),
+    ]
+    /// The letters that are hard to type.
+    Characters = 78 [
+        block([1.5, 3.0, 22.5, 21.0], 3.2, 0xff4db3a8, 0xff20786f),
+        arc(8.2, 11.4, 3.2, UP, 2.5).weight(1.9).colour(0xffffffff),
+        line(4.9, 16.5, 7.2, 16.5).weight(1.9).colour(0xffffffff),
+        line(9.2, 16.5, 11.5, 16.5).weight(1.9).colour(0xffffffff),
+        line(15.0, 8.2, 18.8, 8.2).weight(1.9).colour(0xffffe08a),
+        line(16.9, 8.2, 16.9, 16.5).weight(1.9).colour(0xffffe08a),
+        line(15.0, 16.5, 18.8, 16.5).weight(1.9).colour(0xffffe08a),
+    ]
+    Magnifier = 79 [
+        line(15.6, 15.6, 20.4, 20.4).weight(4.2).colour(0xff8a5a3a),
+        ring(10.2, 10.2, 3.6).weight(7.2).colour(0xffcdebfa),
+        ring(10.2, 10.2, 7.2).weight(2.4).colour(0xff5d6f88),
+        line(10.2, 7.0, 10.2, 13.4).weight(1.9).colour(0xff2b86c8),
+        line(7.0, 10.2, 13.4, 10.2).weight(1.9).colour(0xff2b86c8),
+    ]
+    /// A keyboard.
+    Keys = 80 [
+        block([1.5, 6.0, 22.5, 19.5], 2.6, 0xff78889f, 0xff4b5a6f),
+        block([3.9, 8.4, 6.6, 11.1], 0.6, 0xffffffff, 0xffdfe7f0),
+        block([8.1, 8.4, 10.8, 11.1], 0.6, 0xffffffff, 0xffdfe7f0),
+        block([12.3, 8.4, 15.0, 11.1], 0.6, 0xffffffff, 0xffdfe7f0),
+        block([16.5, 8.4, 20.1, 11.1], 0.6, 0xff7fd0f2, 0xff58b4e0),
+        block([3.9, 13.8, 6.6, 16.8], 0.6, 0xffffffff, 0xffdfe7f0),
+        block([8.1, 13.8, 15.9, 16.8], 0.6, 0xffffffff, 0xffdfe7f0),
+        block([17.4, 13.8, 20.1, 16.8], 0.6, 0xffffffff, 0xffdfe7f0),
+    ]
+    /// Two playing cards, the front one with a diamond.
+    Cards = 81 [
+        block([3.0, 3.0, 15.0, 19.5], 1.8, 0xff4c7fd0, 0xff2c549d),
+        block([8.2, 4.5, 21.0, 22.5], 1.8, 0xff9fb0c6, 0xff8497b1),
+        block([9.0, 5.2, 20.2, 21.8], 1.2, 0xffffffff, 0xffeef2f7),
+        line(14.6, 11.0, 14.6, 16.0).weight(1.6).colour(0xffd83a4e),
+        line(14.6, 10.8, 12.4, 13.5).weight(2.4).colour(0xffd83a4e),
+        line(14.6, 10.8, 16.8, 13.5).weight(2.4).colour(0xffd83a4e),
+        line(14.6, 16.2, 12.4, 13.5).weight(2.4).colour(0xffd83a4e),
+        line(14.6, 16.2, 16.8, 13.5).weight(2.4).colour(0xffd83a4e),
+    ]
+    /// Squares, one of them opened, and a flag.
+    Mines = 82 [
+        block([1.5, 1.5, 22.5, 22.5], 3.0, 0xff7f90a8, 0xff5b6b82),
+        block([3.6, 3.6, 11.4, 11.4], 1.0, 0xffdfe7f0, 0xffbccadb),
+        block([12.6, 3.6, 20.4, 11.4], 1.0, 0xff9cd28a, 0xff73b65e),
+        block([3.6, 12.6, 11.4, 20.4], 1.0, 0xff9cd28a, 0xff73b65e),
+        block([12.6, 12.6, 20.4, 20.4], 1.0, 0xffdfe7f0, 0xffbccadb),
+        line(15.4, 14.4, 15.4, 18.8).weight(1.4).colour(0xff3d4a5d),
+        line(16.2, 15.2, 17.6, 15.9).weight(2.4).colour(0xffd83a4e),
+    ]
+    /// A window with a line to type a command in.
+    RunBox = 83 [
+        block([1.5, 4.5, 22.5, 19.5], 2.6, 0xff5d8fdb, 0xff3560a8),
+        block([3.0, 8.4, 21.0, 18.0], 1.2, 0xffffffff, 0xffe9eff7),
+        block([5.4, 11.1, 18.6, 15.3], 0.8, 0xffcfdbe9, 0xffcfdbe9),
+        line(7.4, 13.2, 11.0, 13.2).weight(1.7).colour(0xff2c3a4e),
+        line(13.2, 12.4, 13.2, 14.0).weight(1.4).colour(0xffe2606e),
+    ]
+    /// Two wheels that turn each other.
+    Services = 84 [
+        line(8.4, 3.6, 8.4, 15.6).weight(3.2).colour(TOOTH),
+        line(2.4, 9.6, 14.4, 9.6).weight(3.2).colour(TOOTH),
+        line(4.2, 5.4, 12.6, 13.8).weight(3.2).colour(TOOTH),
+        line(4.2, 13.8, 12.6, 5.4).weight(3.2).colour(TOOTH),
+        ring(8.4, 9.6, 2.8).weight(5.6).colour(TOOTH),
+        line(8.4, 9.6, 8.4, 9.6).weight(4.2).colour(0xffeaf0f7),
+        line(17.2, 12.0, 17.2, 21.6).weight(2.8).colour(0xff3d8fd6),
+        line(12.4, 16.8, 22.0, 16.8).weight(2.8).colour(0xff3d8fd6),
+        line(13.8, 13.4, 20.6, 20.2).weight(2.8).colour(0xff3d8fd6),
+        line(13.8, 20.2, 20.6, 13.4).weight(2.8).colour(0xff3d8fd6),
+        line(17.2, 16.8, 17.2, 16.8).weight(3.4).colour(0xffeaf0f7),
+    ]
+    /// A book with dots and lines, one for each thing that happened.
+    Journal = 85 [
+        block([3.0, 1.5, 21.0, 22.5], 2.4, 0xff8a6fd0, 0xff58409c),
+        block([6.0, 3.0, 19.5, 21.0], 1.0, 0xffffffff, 0xffece8f7),
+        line(8.6, 7.5, 8.6, 7.5).weight(2.0).colour(0xff45b079),
+        line(11.6, 7.5, 16.8, 7.5).weight(1.4).colour(INK),
+        line(8.6, 12.0, 8.6, 12.0).weight(2.0).colour(0xfff4a42c),
+        line(11.6, 12.0, 16.8, 12.0).weight(1.4).colour(INK),
+        line(8.6, 16.5, 8.6, 16.5).weight(2.0).colour(0xffd83a4e),
+        line(11.6, 16.5, 16.8, 16.5).weight(1.4).colour(INK),
+    ]
+    /// A chip with an i on it.
+    Information = 86 [
+        line(7.5, 2.4, 7.5, 21.6).weight(1.6).colour(0xffc9a44a),
+        line(12.0, 2.4, 12.0, 21.6).weight(1.6).colour(0xffc9a44a),
+        line(16.5, 2.4, 16.5, 21.6).weight(1.6).colour(0xffc9a44a),
+        line(2.4, 7.5, 21.6, 7.5).weight(1.6).colour(0xffc9a44a),
+        line(2.4, 12.0, 21.6, 12.0).weight(1.6).colour(0xffc9a44a),
+        line(2.4, 16.5, 21.6, 16.5).weight(1.6).colour(0xffc9a44a),
+        block([4.5, 4.5, 19.5, 19.5], 2.0, 0xff3f9d8d, 0xff1d675d),
+        line(12.0, 8.4, 12.0, 8.4).weight(2.4).colour(0xffffffff),
+        line(12.0, 11.6, 12.0, 16.0).weight(2.1).colour(0xffffffff),
+    ]
+    /// A line that goes up and down.
+    Curve = 87 [
+        block([1.5, 3.0, 22.5, 21.0], 3.2, 0xff2f4058, 0xff18222f),
+        line(4.5, 12.0, 19.5, 12.0).weight(1.0).colour(0xff47597a),
+        line(4.8, 16.2, 8.4, 11.4).weight(1.9).colour(0xff5fd0f5),
+        line(8.4, 11.4, 11.4, 14.4).weight(1.9).colour(0xff5fd0f5),
+        line(11.4, 14.4, 15.0, 7.2).weight(1.9).colour(0xff5fd0f5),
+        line(15.0, 7.2, 19.2, 12.6).weight(1.9).colour(0xff5fd0f5),
+    ]
+    /// A flag at the start.
+    Startup = 88 [
+        block([1.5, 1.5, 22.5, 22.5], 4.5, 0xff57b98a, 0xff25805a),
+        line(8.0, 6.0, 8.0, 18.6).weight(2.0).colour(0xffffffff),
+        block([8.0, 6.0, 17.4, 12.6], 1.0, 0xffffffff, 0xffd9f2e6),
+    ]
+    /// A clock in front of a calendar.
+    Planned = 89 [
+        block([1.5, 3.0, 18.0, 19.5], 2.4, 0xffe4ebf3, 0xffb5c3d4),
+        block([1.5, 3.0, 18.0, 8.4], 2.4, 0xff4c8fd8, 0xff3570b4),
+        block([4.5, 11.1, 7.5, 13.2], 0.5, INK, INK),
+        block([9.0, 11.1, 12.0, 13.2], 0.5, INK, INK),
+        ring(16.5, 16.5, 3.0).weight(6.0).colour(0xffffffff),
+        ring(16.5, 16.5, 5.2).weight(1.6).colour(0xff3c4b60),
+        line(16.5, 16.5, 16.5, 13.6).weight(1.4).colour(0xff3c4b60),
+        line(16.5, 16.5, 18.6, 17.4).weight(1.4).colour(0xff3c4b60),
+    ]
+    /// Two people.
+    People = 90 [
+        line(16.6, 8.4, 16.6, 8.4).weight(5.6).colour(0xff7fb4e6),
+        block([11.4, 12.0, 22.5, 19.5], 4.0, 0xff7fb4e6, 0xff5a93cb),
+        line(8.8, 7.2, 8.8, 7.2).weight(7.6).colour(0xfff3c49b),
+        block([1.5, 12.6, 16.2, 22.5], 5.0, 0xff3f7fd0, 0xff2a5ca4),
+    ]
+    /// Switches that stand in different places.
+    Toggles = 91 [
+        block([1.5, 3.0, 22.5, 21.0], 3.2, 0xfff4f7fb, 0xffc9d5e3),
+        line(7.5, 8.4, 16.5, 8.4).weight(5.0).colour(0xff3d8fd6),
+        line(16.4, 8.4, 16.4, 8.4).weight(3.4).colour(0xffffffff),
+        line(7.5, 15.6, 16.5, 15.6).weight(5.0).colour(0xff8fa1b8),
+        line(7.6, 15.6, 7.6, 15.6).weight(3.4).colour(0xffffffff),
+    ]
+    /// A drive, partly full.
+    Storage = 92 [
+        block([1.5, 6.0, 22.5, 18.0], 2.8, 0xffe3ebf4, 0xff9db0c7),
+        block([4.5, 9.0, 19.5, 12.0], 1.2, 0xff8fa1b8, 0xff8fa1b8),
+        block([4.5, 9.0, 13.5, 12.0], 1.2, 0xff4aa3ea, 0xff2f80c6),
+        line(18.4, 15.0, 18.4, 15.0).weight(1.8).colour(0xff45b079),
+    ]
+    /// A folder with a zip down the middle.
+    Zip = 93 [
+        block([1.5, 4.5, 10.5, 10.5], 1.8, 0xffe5a83a, 0xffdb9a2c),
+        block([1.5, 6.0, 22.5, 19.5], 1.8, 0xffffda7c, 0xfff2ae33),
+        line(12.0, 7.2, 13.4, 7.2).weight(1.4).colour(0xff6c5320),
+        line(10.6, 9.0, 12.0, 9.0).weight(1.4).colour(0xff6c5320),
+        line(12.0, 10.8, 13.4, 10.8).weight(1.4).colour(0xff6c5320),
+        line(10.6, 12.6, 12.0, 12.6).weight(1.4).colour(0xff6c5320),
+        block([10.5, 13.8, 13.5, 18.0], 0.9, 0xff8a6a2a, 0xff6c5320),
     ]
 }
 

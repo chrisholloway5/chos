@@ -12,7 +12,7 @@ use crate::files::{ADMIN, BLOCK, BLOCKS, ENTRIES, Error, PASS, Style};
 use crate::help::{self};
 use crate::parse::VARIABLES;
 use crate::shell::{NO_WORD, Shell, World};
-use crate::system::{ASK_CLOSE, ASK_STOP};
+use crate::system::{ASK_CLOSE, ASK_STOP, TELL_ASKED, TELL_NOTHING, TELL_READY};
 use crate::text::{find_byte, parse_number, same, same_word};
 
 const VERSION_LEN: usize = env!("CARGO_PKG_VERSION").len();
@@ -102,6 +102,8 @@ impl Shell {
             help::TRASH => self.trash(s, w),
             help::RESTORE => self.restore(s, w),
             help::OPEN => self.open(s, w),
+            help::DESCRIBE => self.describe(s, w),
+            help::NOTIFY => self.notify(s, w),
             help::EXIT => {
                 self.closing = 1;
                 self.finish(s, w, 0);
@@ -329,6 +331,54 @@ impl Shell {
                 self.finish(s, w, 1);
             }
         }
+    }
+
+    /// Shows what the desktop has put in words, line by line.
+    fn describe(&mut self, s: usize, w: &mut World) {
+        /// How often to look before giving up.
+        const PATIENCE: u64 = 100;
+        if self.stages[s].phase == 0 {
+            w.system.tell = TELL_ASKED;
+            return self.phase(s, 1);
+        }
+        if w.system.tell != TELL_READY {
+            // The desktop answers after this step, so end the step here. Another terminal may
+            // have taken the last answer.
+            self.spent = u32::MAX / 2;
+            w.system.tell = TELL_ASKED;
+            self.stages[s].counts[0] += 1;
+            if self.stages[s].counts[0] > PATIENCE {
+                w.system.tell = TELL_NOTHING;
+                self.complain(s, w, NO_WORD, b"There is no screen to describe.");
+                self.finish(s, w, 1);
+            }
+            return;
+        }
+        let from = self.stages[s].counts[1] as usize;
+        let told = w.system.told.bytes();
+        if from >= told.len() {
+            w.system.tell = TELL_NOTHING;
+            return self.finish_as_is(s, w);
+        }
+        let mut end = from + find_byte(&told[from..], b'\n') + 1;
+        end = end.min(told.len()).min(from + PIECE);
+        self.row.add(&told[from..end]);
+        self.stages[s].counts[1] = end as u64;
+        self.send(s, w);
+    }
+
+    fn notify(&mut self, s: usize, w: &mut World) {
+        let word = self.next_operand(s);
+        if word == NO_WORD {
+            return self.finish_as_is(s, w);
+        }
+        if self.stages[s].counts[0] > 0 {
+            w.system.notify.push(b' ');
+        } else {
+            w.system.notify.clear();
+        }
+        self.stages[s].counts[0] += 1;
+        w.system.notify.add(self.words.get(word));
     }
 
     fn date(&mut self, s: usize, w: &mut World) {

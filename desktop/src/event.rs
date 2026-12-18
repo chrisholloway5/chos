@@ -25,11 +25,15 @@ pub mod key {
     pub const F1: u32 = 269;
     pub const F2: u32 = F1 + 1;
     pub const F4: u32 = F1 + 3;
+    pub const F6: u32 = F1 + 5;
+    pub const F10: u32 = F1 + 9;
     pub const CTRL: u32 = 281;
     pub const SHIFT: u32 = 282;
     pub const ALT: u32 = 283;
     /// The Windows key.
     pub const SUPER: u32 = 284;
+    /// The key that opens a menu, next to the right Ctrl key.
+    pub const MENU: u32 = 285;
 }
 
 macro_rules! kinds {
