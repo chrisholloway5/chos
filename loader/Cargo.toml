@@ -1,0 +1,14 @@
+[package]
+name = "chos-loader"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Only builds for UEFI: cargo build -p chos-loader --target x86_64-unknown-uefi
+[[bin]]
+name = "chos-loader"
+test = false
+bench = false
+
+[dependencies]
+chos-abi = { path = "../abi" }
