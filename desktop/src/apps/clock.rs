@@ -230,7 +230,7 @@ impl Program for This {
 
 // ---- What goes on without a window ----
 
-const STOPPED: &[u8] = b"You will not be told, because the service reminders is stopped.";
+const STOPPED: Words = words!("You will not be told, because the service reminders is stopped.");
 
 /// Some time went by: `before` is what the clock said at the last tick, in milliseconds.
 pub fn tick(state: &mut Desktop, before: u32) {
@@ -830,7 +830,7 @@ fn texts(state: &Desktop, page: Rect, each: &mut impl FnMut(u32, Rect, Look, &[u
             let text: &[u8] = if state.apps.jobs.is_on(REMINDERS) {
                 b"A notification says when it is over. chos has no sound yet."
             } else {
-                STOPPED
+                STOPPED.bytes()
             };
             let quiet = look(Face::Caption, Align::Middle, Role::Quiet);
             each(1, strip(scale, page, y, 20), quiet, text);
@@ -929,7 +929,7 @@ fn alarm_texts(state: &Desktop, page: Rect, each: &mut impl FnMut(u32, Rect, Loo
     let (scale, me) = (state.scale(), &state.apps.clock);
     let row = strip(scale, page, TOP, 20);
     let text: &[u8] = if !state.apps.jobs.is_on(REMINDERS) {
-        STOPPED
+        STOPPED.bytes()
     } else if state.habits.quiet != 0 {
         b"Do not disturb is on, so alarms only go to the list behind the clock."
     } else {
