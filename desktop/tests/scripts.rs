@@ -106,3 +106,8 @@ fn the_clock_works() {
 fn sticky_notes_work() {
     play("notes");
 }
+
+#[test]
+fn the_calendar_works() {
+    play("calendar");
+}

@@ -154,6 +154,7 @@ fn tick(state: &mut State, e: &Event) {
     }
     apps::tasks::tick(state, old, e.code);
     apps::clock::tick(state, old);
+    apps::calendar::tick(state);
     apps::tick(state);
 }
 
