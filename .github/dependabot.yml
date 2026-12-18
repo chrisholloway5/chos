@@ -1,0 +1,26 @@
+# Suggests newer versions once a month, all together. Fixes for known holes come at once,
+# because "Dependabot security updates" is on.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories: ["/", "/gpu", "/kernel/gpu", "/kernel/verify", "/disk/gpu", "/devices/net/gpu"]
+    schedule:
+      interval: monthly
+    cooldown: # a version that was tampered with is usually noticed within days
+      default-days: 14
+    groups:
+      cargo:
+        patterns: ["*"]
+    ignore: # alpha software, changed by hand in every place at once
+      - dependency-name: "cuda-*"
+    labels: [dependencies]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [dependencies]

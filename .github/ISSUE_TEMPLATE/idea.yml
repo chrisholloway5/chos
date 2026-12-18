@@ -1,0 +1,16 @@
+name: An idea
+description: Something chos should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to do?
+      description: The goal matters more than how it is built.
+    validations:
+      required: true
+  - type: textarea
+    id: others
+    attributes:
+      label: How do Windows, Linux or other systems do it?
+      description: What is good about it there, and what is not?

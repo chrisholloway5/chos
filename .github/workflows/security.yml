@@ -1,0 +1,48 @@
+name: Security
+# Together with GitHub's own scanners (code scanning, secret scanning and Dependabot),
+# which are switched on in the settings of the project.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "47 2 * * *" # new holes become known without any change of ours
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Passwords, known holes, licences and scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # a password that was deleted later is still in the history
+          persist-credentials: false
+      - name: Get the scanners
+        run: ./tools/check-security.sh get
+      - name: Scan
+        run: ./tools/check-security.sh
+
+  new-code-of-others:
+    name: New code of others
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security hole
+    url: https://github.com/chrisholloway5/chos/security/advisories/new
+    about: Please report it here, where only the owner can read it
+  - name: A question
+    url: https://github.com/chrisholloway5/chos/discussions
+    about: Ask anything about chos
