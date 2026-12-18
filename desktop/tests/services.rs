@@ -189,6 +189,20 @@ fn old_things_are_deleted_and_new_ones_stay() {
 }
 
 #[test]
+fn the_bin_keeps_things_for_thirty_days() {
+    let mut d = desk();
+    d.enter("echo 1 > old.txt");
+    d.enter("trash old.txt");
+    let in_bin = |d: &Desk| d.apps.files.first_in_bin(jobs::ROOT).exists();
+    d.days_later(29);
+    ask(&mut d, "schtasks /run /tn recycle-bin", &["SUCCESS"]);
+    assert!(in_bin(&d));
+    d.days_later(1);
+    ask(&mut d, "schtasks /run /tn recycle-bin", &["SUCCESS"]);
+    assert!(!in_bin(&d));
+}
+
+#[test]
 fn accounts_and_groups() {
     let mut d = desk();
     ask(&mut d, "id", &["uid=1000(me)", "10(admins)"]);
