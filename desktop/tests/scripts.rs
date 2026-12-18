@@ -88,6 +88,11 @@ fn screenshot_works() {
 }
 
 #[test]
+fn characters_works() {
+    play("characters");
+}
+
+#[test]
 fn paint_works() {
     play("paint");
 }

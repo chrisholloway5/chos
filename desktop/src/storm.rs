@@ -20,6 +20,7 @@ const APPS: &[&[u8]] = &[
     b"photos",
     b"paint",
     b"screenshot",
+    b"character",
 ];
 const LINES: &[&[u8]] = &[
     b"ls -la /",
@@ -54,6 +55,8 @@ const LINES: &[&[u8]] = &[
     b"f",
     b"s",
     b"twords",
+    // Something to look for in the Character Map.
+    b"arrow",
     "Grüße, 東京 – ok".as_bytes(),
 ];
 /// Letters that mean something together with Ctrl or the Windows key.
