@@ -376,11 +376,18 @@ impl Player {
 
     /// Asks for the next parts early, so that the drive always has something to do.
     fn read_ahead(&mut self, disk: &mut Files) {
-        let mut calls = 0;
-        while calls < CHUNKS && self.ahead < self.done + AHEAD && self.ahead < self.goal {
-            disk.read_ahead(self.file, self.ahead * CHUNK as u64, CHUNK);
-            self.ahead += 1;
-            calls += 1;
+        let mut at = if self.ahead > self.done { self.ahead } else { self.done };
+        let mut missed = 0;
+        for _ in 0..CHUNKS {
+            if at >= self.done + AHEAD || at >= self.goal {
+                break;
+            }
+            // Also the ones after one that was missed, so that more is on its way at once.
+            missed |= disk.read_ahead(self.file, at * CHUNK as u64, CHUNK).is_err() as u32;
+            at += 1;
+            if missed == 0 {
+                self.ahead = at;
+            }
         }
     }
 
