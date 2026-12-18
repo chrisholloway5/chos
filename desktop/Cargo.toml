@@ -11,6 +11,9 @@ chos-shell = { path = "../shell" }
 # Square roots and sines that work without an operating system.
 libm = "=0.2.15"
 
-# Only for the tool in examples/fonts.rs, which makes assets/font.bin.
 [dev-dependencies]
+# Only for the tool in examples/fonts.rs, which makes assets/font.bin.
 ab_glyph = "=0.2.33"
+# To check that other programs and chos can read each other's pictures.
+png = "=0.18.1"
+flate2 = "=1.1.11"

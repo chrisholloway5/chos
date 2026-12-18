@@ -1,41 +1,48 @@
 //! Pictures: room for a few large ones in video memory, what can be done to them, and reading
-//! and writing them as `.bmp` files.
+//! and writing them as `.png` and `.bmp` files.
 //!
 //! One thread is far too slow for a whole picture. So a program only asks for something, such
 //! as [`State::fill_picture`]. That makes a [`Job`]. Right after the event, before anything
 //! else happens, all threads of the GPU do it together, one pixel each ([`work`]). Single
 //! pixels can be read and changed at once, with [`State::pixel`] and [`State::set_pixel`].
 //!
+//! Packed files take several rounds of jobs, one after the other, see [`Task`]. A packed file
+//! from another program can only be read by one thread, so that goes on for a while, and
+//! [`State::is_reading`] is true until it is done.
+//!
 //! A picture belongs to a window and goes away with it.
 
-use chos_shell::files::{self, BLOCK, Id, READ, WRITE, blocks_for};
+use chos_shell::files::{self, BLOCK, Id, READ, WRITE};
 use chos_shell::text::Text;
 
 use crate::apps::{App, ME};
 use crate::geom::{Rect, limit, max};
+use crate::png::{self, AREA, Bytes, DAMAGED, PLACES, Places, SIDE, TOO_LARGE};
 use crate::state::{NONE, State};
 use crate::words;
 use crate::words::Words;
 
 /// How many pictures there is room for, and how many of them one window can have.
-pub const PICTURES: usize = 8;
-pub const MOST_EACH: u32 = 3;
-/// The largest picture.
+pub const PICTURES: usize = 16;
+pub const MOST_EACH: u32 = 4;
+/// The largest screen. A picture can also stand on its side, as long as it has no more pixels.
 pub const WIDE: i32 = 3840;
 pub const HIGH: i32 = 2160;
 /// How much can be asked for in one event.
 pub const JOBS: usize = 16;
 
-/// Blocks of a file with the largest picture in it.
-const PLACES: usize = blocks_for(WIDE as usize * HIGH as usize * 4 + 4096);
-/// Bytes before the pixels in the files that chos writes.
+/// Bytes before the pixels in the `.bmp` files that chos writes.
 const HEAD: usize = 54;
+/// About how many bytes of a file from another program are unpacked at one tick. One thread of
+/// the GPU does this, and the desktop waits for it.
+const READ_EACH: u32 = 40_000;
 
 /// Belongs to the desktop itself. A window has its position plus two.
 const DESKTOP: u32 = 1;
 
 /// The colours of one picture, row by row, as `0x00RRGGBB`.
-type Pixels = [u32; (WIDE * HIGH) as usize];
+pub type Pixels = [u32; AREA];
+const _: () = assert!(AREA == (WIDE * HIGH) as usize);
 /// All of them. They stand at the very end of [`State`].
 pub type Store = [Pixels; PICTURES];
 
@@ -46,6 +53,12 @@ pub struct Picture {
     owner: u32,
     pub width: i32,
     pub height: i32,
+    /// 1 if some of it was missing or wrong in its file.
+    pub damaged: u32,
+}
+
+impl Picture {
+    const NOTHING: Picture = Picture { owner: 0, width: 0, height: 0, damaged: 0 };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,8 +68,26 @@ enum Kind {
     Line = 1,
     Copy = 2,
     Screen = 3,
+    /// From and to a `.bmp` file.
     Load = 4,
     Save = 5,
+    // The rest are for `.png` files. See `png.rs` for what they do.
+    Pack = 6,
+    Place = 7,
+    Unpack = 8,
+    Above = 9,
+    Read = 10,
+}
+
+/// What comes next for a `.png` file when the jobs are done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum Task {
+    Nothing = 0,
+    /// The rows are being packed. Then they go to the file.
+    Pack = 1,
+    /// The rows are being unpacked. Then they are added up.
+    Unpack = 2,
 }
 
 /// Something to do for every pixel of an area.
@@ -79,10 +110,13 @@ struct Job {
     colour: u32,
     /// How wide the line is, or how many bytes a row takes in the file.
     width: i32,
-    /// Bytes of one pixel in the file.
-    bytes: u32,
+    /// Bits of one pixel in the file.
+    bits: u32,
     /// 1 if the file starts with the row at the top.
     down: u32,
+    /// How wide the two pictures are.
+    to_wide: i32,
+    from_wide: i32,
 }
 
 #[repr(C)]
@@ -93,8 +127,19 @@ pub struct Pictures {
     pub count: u32,
     /// Where the contents of the file are that is read or written, and how many blocks it has.
     /// Zero if none is.
-    places: [u16; PLACES],
+    places: Places,
     blocks: u32,
+    task: Task,
+    /// What the task is about. The file that is read is `file_size` bytes long.
+    file: Id,
+    file_size: u32,
+    picture: u32,
+    /// The picture that is being read bit by bit, plus one, how far it is out of 100, and the
+    /// file it comes from. Zero if there is none.
+    reading: u32,
+    percent: u32,
+    read_file: Id,
+    read_version: u64,
     /// The picture that is the wallpaper, plus one. Zero if it is one of ours.
     wallpaper: u32,
     /// A picture that is only needed until its jobs are done, plus one.
@@ -118,7 +163,7 @@ impl State {
 
     /// The contents are still what was there before.
     fn take_picture(&mut self, owner: u32, width: i32, height: i32) -> u32 {
-        if width < 1 || height < 1 || width > WIDE || height > HIGH {
+        if !is_size(width, height) {
             return NONE;
         }
         let (mut free, mut has, mut i) = (NONE, 0, 0);
@@ -130,16 +175,19 @@ impl State {
             has += (its == owner) as u32;
             i += 1;
         }
-        if free == NONE || has >= MOST_EACH {
+        if free == NONE || has >= MOST_EACH && owner != DESKTOP {
             return NONE;
         }
-        self.pictures.table[free as usize] = Picture { owner, width, height };
+        self.pictures.table[free as usize] = Picture { owner, width, height, damaged: 0 };
         free
     }
 
     pub fn close_picture(&mut self, number: u32) {
         if (number as usize) < PICTURES {
-            self.pictures.table[number as usize] = Picture { owner: 0, width: 0, height: 0 };
+            self.pictures.table[number as usize] = Picture::NOTHING;
+            if self.pictures.reading == number + 1 {
+                self.pictures.reading = 0;
+            }
         }
     }
 
@@ -168,7 +216,7 @@ impl State {
     pub fn pixel(&self, number: u32, x: i32, y: i32) -> u32 {
         let whole = self.picture(number);
         if whole.contains(x, y) {
-            self.pixels[number as usize][(y * whole.w + x) as usize]
+            self.pixels[number as usize][(y * whole.w + x) as usize] & 0xff_ffff
         } else {
             0
         }
@@ -194,6 +242,8 @@ impl State {
             return false;
         }
         self.pictures.jobs[at] = *job;
+        self.pictures.jobs[at].to_wide = self.picture(job.to).w;
+        self.pictures.jobs[at].from_wide = self.picture(job.from).w;
         self.pictures.count += 1;
         self.changed = 1;
         true
@@ -292,7 +342,7 @@ impl State {
         loop {
             name.set(b"Screen ");
             name.number(number);
-            name.add(b".bmp");
+            name.add(b".png");
             match files.create(ME, folder, name.bytes(), files::FILE) {
                 Err(files::Error::Exists) if number < files::ENTRIES as u64 => number += 1,
                 other => return other,
@@ -327,46 +377,145 @@ impl State {
 
     // ---- Files ----
 
-    /// Reads a `.bmp` file into a new picture for a window, and returns its number or what is
-    /// wrong in words.
+    /// Reads a file into a new picture for a window, and returns its number or what is wrong
+    /// in words. The picture may come bit by bit, see [`State::reading`].
     pub fn load_picture(&mut self, slot: u32, file: Id) -> Result<u32, &'static [u8]> {
         self.load(slot + 2, file)
     }
 
-    fn load(&mut self, owner: u32, file: Id) -> Result<u32, &'static [u8]> {
-        const UNKNOWN: Words = words!("chos can only show plain .bmp pictures so far.");
-        if self.pictures.blocks != 0 {
-            return Err(b"Another picture is being read or saved. Try again.");
+    /// How much of a picture has been read, out of 100, if there is more to come.
+    pub fn reading(&self, number: u32) -> Option<u32> {
+        let mine = &self.pictures;
+        if mine.reading != 0 && mine.reading == number.wrapping_add(1) {
+            Some(mine.percent)
+        } else {
+            None
         }
-        let mut head = [0u8; HEAD];
+    }
+
+    pub fn is_reading(&self) -> bool {
+        self.pictures.reading != 0
+    }
+
+    /// True if some of the picture was missing or wrong in its file.
+    pub fn is_damaged(&self, number: u32) -> bool {
+        (number as usize) < PICTURES && self.pictures.table[number as usize].damaged != 0
+    }
+
+    fn load(&mut self, owner: u32, file: Id) -> Result<u32, &'static [u8]> {
+        if self.pictures.blocks != 0 || self.pictures.count as usize == JOBS {
+            return Err(BUSY.bytes());
+        }
+        let mut head = [0u8; HEAD + 12];
         let Ok(len) = self.apps.files.read(ME, file, 0, &mut head) else {
             return Err(b"This file cannot be read.");
         };
+        if png::is_png(&head[..len]) {
+            self.load_png(owner, file)
+        } else {
+            self.load_bmp(owner, file, &head[..len])
+        }
+    }
+
+    fn load_png(&mut self, owner: u32, file: Id) -> Result<u32, &'static [u8]> {
+        if self.pictures.reading != 0 {
+            return Err(b"Another picture is still being read. Try again in a moment.");
+        }
+        let Ok(info) = self.apps.files.info(file) else {
+            return Err(b"This file cannot be read.");
+        };
+        let Ok(blocks) = self.apps.files.places(ME, file, READ, &mut self.pictures.places) else {
+            return Err(b"The file is too large.");
+        };
+        let reader = &mut self.scratch.reader;
+        let [w, h] = reader.open(&self.apps.files, &self.pictures.places, info.size as usize)?;
+        let is_ours = reader.is_ours(&self.apps.files);
+        let number = self.take_picture(owner, w, h);
+        if number == NONE {
+            return Err(NO_ROOM.bytes());
+        }
+        let mine = &mut self.pictures;
+        mine.read_file = file;
+        mine.read_version = info.version;
+        mine.percent = 0;
+        if is_ours {
+            mine.blocks = blocks as u32;
+            mine.file_size = info.size;
+            mine.picture = number;
+            mine.task = Task::Unpack;
+            let rows = Rect::new(0, 0, 1, h);
+            self.add_job(&Job { kind: Kind::Unpack, to: number, area: rows, ..Job::NOTHING });
+        } else {
+            mine.reading = number + 1;
+            let area = Rect::new(0, 0, w, h);
+            self.add_job(&Job { to: number, area, colour: 0xff_ffff, ..Job::NOTHING });
+        }
+        Ok(number)
+    }
+
+    /// Called at every tick: reads a little more.
+    pub fn read_on(&mut self) {
+        if self.pictures.reading == 0 {
+            return;
+        }
+        let version = match self.apps.files.info(self.pictures.read_file) {
+            Ok(info) => info.version,
+            Err(_) => 0,
+        };
+        if version != self.pictures.read_version {
+            // The rest of it is not there any more.
+            return self.end_reading(true);
+        }
+        let (number, area) = (self.pictures.reading - 1, Rect::new(0, 0, 1, 1));
+        self.add_job(&Job { kind: Kind::Read, to: number, area, ..Job::NOTHING });
+    }
+
+    fn end_reading(&mut self, damaged: bool) {
+        let number = self.pictures.reading - 1;
+        self.pictures.reading = 0;
+        self.pictures.table[number as usize].damaged = damaged as u32;
+        self.changed = 1;
+        if damaged && number == self.wallpaper() {
+            self.notice(b"Some of this picture is damaged.");
+        }
+    }
+
+    /// Reads a `.bmp` file that starts with `head`.
+    fn load_bmp(&mut self, owner: u32, file: Id, head: &[u8]) -> Result<u32, &'static [u8]> {
+        const UNKNOWN: Words = words!("chos can show .png and plain .bmp pictures only.");
         let number = |at: usize, bytes: usize| {
             let (mut value, mut i) = (0u32, 0);
-            while i < bytes {
+            while i < bytes && at + i < head.len() {
                 value |= (head[at + i] as u32) << (8 * i);
                 i += 1;
             }
             value
         };
-        if len < HEAD || number(0, 2) != 0x4d42 || number(14, 4) < 40 {
+        if head.len() < HEAD || number(0, 2) != 0x4d42 || number(14, 4) < 40 {
             return Err(UNKNOWN.bytes());
         }
         let (start, bits, packed) = (number(10, 4) as usize, number(28, 2), number(30, 4));
-        // 3 says that the order of the colours is given, and for 32 bits it is nearly always
-        // the usual one.
-        let plain = packed == 0 || packed == 3 && bits == 32;
-        if bits != 24 && bits != 32 || !plain {
-            return Err(UNKNOWN.bytes());
-        }
+        // 3 says that the order of the colours is given.
+        let (red, green) = (number(54, 4), number(58, 4));
+        let bits = match (bits, packed) {
+            (1 | 4 | 8 | 24 | 32, 0) => bits,
+            // With 16 bits, each part has five. Green can have one more.
+            (16, 0) => 15,
+            (16, 3) if red == 0x7c00 && green == 0x3e0 => 15,
+            (16, 3) if red == 0xf800 && green == 0x7e0 => 16,
+            (32, 3) if red == 0xff_0000 && green == 0xff00 => 32,
+            _ => return Err(UNKNOWN.bytes()),
+        };
         let (width, height) = (number(18, 4) as i32, number(22, 4) as i32);
         let down = height < 0;
         let height = height.wrapping_abs();
-        if width < 1 || height < 1 || width > WIDE || height > HIGH {
-            return Err(b"The picture is too large. The most is 3840 by 2160.");
+        if width < 1 || height < 1 {
+            return Err(DAMAGED.bytes());
         }
-        let row = (width * bits as i32 / 8 + 3) & !3;
+        if !is_size(width, height) {
+            return Err(TOO_LARGE.bytes());
+        }
+        let row = (width * bits_in_file(bits) as i32 + 31) / 32 * 4;
         let size = match self.apps.files.info(file) {
             Ok(info) => info.size as usize,
             Err(_) => 0,
@@ -374,33 +523,95 @@ impl State {
         if start > size || size - start < (row * height) as usize {
             return Err(b"The end of the picture is missing.");
         }
+        // Up to 8 bits name one of a few colours, which come before the pixels.
+        let mut list = Rect::default();
+        if bits <= 8 {
+            let given = number(46, 4);
+            let count = if given == 0 || given > 1 << bits { 1 << bits } else { given };
+            let at = number(14, 4) as usize + 14;
+            if at > start || start - at < count as usize * 4 {
+                return Err(DAMAGED.bytes());
+            }
+            list = Rect::new(at as i32, count as i32, 0, 0);
+        }
         let Ok(blocks) = self.apps.files.places(ME, file, READ, &mut self.pictures.places) else {
             return Err(b"The file is too large.");
         };
         let number = self.take_picture(owner, width, height);
         if number == NONE {
-            return Err(b"There is no room for another picture. Close one first.");
+            return Err(NO_ROOM.bytes());
         }
         self.pictures.blocks = blocks as u32;
         let area = Rect::new(0, 0, width, height);
-        let job = Job { kind: Kind::Load, to: number, area, width: row, ..Job::NOTHING };
-        let (colour, bytes) = (start as u32, bits / 8);
-        if self.add_job(&Job { colour, bytes, down: down as u32, ..job }) {
-            Ok(number)
-        } else {
-            self.pictures.blocks = 0;
-            self.close_picture(number);
-            Err(b"Too much is going on. Try again.")
-        }
+        let job = Job { kind: Kind::Load, to: number, area, source: list, ..Job::NOTHING };
+        let job = Job { width: row, colour: start as u32, bits, down: down as u32, ..job };
+        self.add_job(&job);
+        Ok(number)
     }
 
-    /// Writes a picture over a file that is there already.
+    /// Writes a picture over a file that is there already. If its name ends with `.bmp`, it is
+    /// written like that, and as `.png` if not.
     pub fn save_picture(&mut self, number: u32, file: Id) -> Result<(), &'static [u8]> {
         let area = self.picture(number);
         if area.w == 0 || self.pictures.blocks != 0 || self.pictures.count as usize == JOBS {
-            return Err(b"Another picture is being read or saved. Try again.");
+            return Err(BUSY.bytes());
         }
-        self.write_picture(number, file).map_err(files::Error::text)
+        let is_bmp = ends_with(self.apps.files.name(file), b".bmp");
+        let written =
+            if is_bmp { self.write_picture(number, file) } else { self.write_png(number, file) };
+        written.map_err(files::Error::text)
+    }
+
+    /// Makes room for the longest file that can come of this, and has all rows packed.
+    fn write_png(&mut self, number: u32, file: Id) -> Result<(), files::Error> {
+        let area = self.picture(number);
+        let files = &mut self.apps.files;
+        files.set_size(ME, file, png::most(area.w, area.h))?;
+        let blocks = files.places(ME, file, WRITE, &mut self.pictures.places)?;
+        let mine = &mut self.pictures;
+        mine.blocks = blocks as u32;
+        mine.task = Task::Pack;
+        mine.file = file;
+        mine.picture = number;
+        let rows = Rect::new(0, 0, 1, area.h);
+        self.add_job(&Job { kind: Kind::Pack, to: number, area: rows, ..Job::NOTHING });
+        Ok(())
+    }
+
+    /// Adds the jobs that follow those that were just done. Returns false if there are none.
+    fn next_task(&mut self) -> bool {
+        let mine = &mut self.pictures;
+        let task = mine.task;
+        mine.task = Task::Nothing;
+        let number = mine.picture;
+        let size = &mine.table[number as usize % PICTURES];
+        let (w, h) = (size.width, size.height);
+        let job = match task {
+            Task::Nothing => return false,
+            // It was closed in the event that asked for this.
+            _ if w == 0 => return false,
+            Task::Pack => {
+                let (files, places) = (&mut self.apps.files, &mine.places);
+                let put = |at: usize, byte: u8| {
+                    files.contents_mut(places[at / BLOCK % PLACES])[at % BLOCK] = byte;
+                };
+                let len = png::finish(&mut self.scratch, w, h, put);
+                // It had room for more, so this cannot fail.
+                let _ = files.cut_to(ME, mine.file, len);
+                Job { kind: Kind::Place, area: Rect::new(0, 0, 1, h), ..Job::NOTHING }
+            }
+            Task::Unpack if png::all_ready(&self.scratch, h) => {
+                Job { kind: Kind::Above, area: Rect::new(0, 0, w, 1), ..Job::NOTHING }
+            }
+            Task::Unpack => {
+                // Another program must have changed it. It can still be read the slow way.
+                mine.reading = number + 1;
+                let area = Rect::new(0, 0, w, h);
+                Job { area, colour: 0xff_ffff, ..Job::NOTHING }
+            }
+        };
+        self.add_job(&Job { to: number, ..job });
+        true
     }
 
     fn write_picture(&mut self, number: u32, file: Id) -> Result<(), files::Error> {
@@ -435,15 +646,14 @@ impl State {
         let blocks = files.places(ME, file, WRITE, &mut self.pictures.places)?;
         self.pictures.blocks = blocks as u32;
         let job = Job { kind: Kind::Save, to: number, area, width: row, ..Job::NOTHING };
-        self.add_job(&Job { colour: HEAD as u32, bytes: 3, ..job });
+        self.add_job(&Job { colour: HEAD as u32, bits: 24, ..job });
         Ok(())
     }
 
     /// True if this is the name of a file that can be shown as a picture.
     pub fn is_picture(&self, file: Id) -> bool {
         let name = self.apps.files.name(file);
-        let len = name.len();
-        len > 4 && chos_shell::text::same_word(&name[len - 4..], b".bmp")
+        ends_with(name, b".bmp") || ends_with(name, b".png")
     }
 
     // ---- Doing it ----
@@ -459,9 +669,19 @@ impl State {
         most as u32
     }
 
-    /// All jobs have been done.
+    /// All jobs have been done. If there are new ones after this, they must be done before
+    /// anything else happens.
     pub fn jobs_done(&mut self) {
         self.pictures.count = 0;
+        if self.next_task() {
+            return;
+        }
+        if self.pictures.reading != 0 {
+            self.pictures.percent = self.scratch.reader.percent();
+            if self.scratch.reader.over != 0 {
+                self.end_reading(self.scratch.reader.is_damaged());
+            }
+        }
         self.pictures.blocks = 0;
         self.close_picture(self.pictures.passing.wrapping_sub(1));
         self.pictures.passing = 0;
@@ -479,9 +699,12 @@ impl State {
         while i < PICTURES {
             let one = &mine.table[i];
             let empty = one.width == 0 && one.height == 0;
-            let good = (1..=WIDE).contains(&one.width) && (1..=HIGH).contains(&one.height);
+            let good = is_size(one.width, one.height);
             if one.owner == 0 && !empty || one.owner != 0 && !good {
                 return Err("a picture has the wrong size");
+            }
+            if one.owner == 0 && mine.reading == i as u32 + 1 {
+                return Err("a picture that is gone is being read");
             }
             if one.owner >= 2 && self.window(one.owner - 2).open == 0 {
                 return Err("a picture has lost its window");
@@ -505,14 +728,69 @@ impl Job {
         source: Rect::new(0, 0, 0, 0),
         colour: 0,
         width: 0,
-        bytes: 0,
+        bits: 0,
         down: 0,
+        to_wide: 0,
+        from_wide: 0,
     };
 
     /// Where a pixel starts in the file.
     const fn in_file(&self, x: i32, y: i32) -> usize {
         let row = if self.down != 0 { y } else { self.area.h - 1 - y };
-        self.colour as usize + row as usize * self.width as usize + x as usize * self.bytes as usize
+        self.colour as usize
+            + row as usize * self.width as usize
+            + x as usize * bits_in_file(self.bits) as usize / 8
+    }
+}
+
+const BUSY: Words = words!("Another picture is being read or saved. Try again.");
+const NO_ROOM: Words = words!("There is no room for another picture. Close one first.");
+
+/// True if a picture can have this size.
+pub fn is_size(width: i32, height: i32) -> bool {
+    let fits = |side: i32| side >= 1 && side <= SIDE as i32;
+    fits(width) && fits(height) && width * height <= AREA as i32
+}
+
+/// 15 stands for 16 bits of which one is not used.
+const fn bits_in_file(bits: u32) -> u32 {
+    if bits == 15 { 16 } else { bits }
+}
+
+fn ends_with(name: &[u8], ending: &[u8]) -> bool {
+    let (len, end) = (name.len(), ending.len());
+    len > end && chos_shell::text::same_word(&name[len - end..], ending)
+}
+
+/// The colour of a pixel in a `.bmp` file.
+fn from_file(job: &Job, byte: impl Fn(usize) -> u32, x: i32, y: i32) -> u32 {
+    let at = job.in_file(x, y);
+    let two = |at: usize| byte(at) | byte(at + 1) << 8;
+    // Five or six bits become eight: the highest ones are repeated.
+    let wide = |value: u32, bits: u32| {
+        let value = value & ((1 << bits) - 1);
+        value << (8 - bits) | value >> (2 * bits - 8)
+    };
+    match job.bits {
+        15 => {
+            let all = two(at);
+            wide(all >> 10, 5) << 16 | wide(all >> 5, 5) << 8 | wide(all, 5)
+        }
+        16 => {
+            let all = two(at);
+            wide(all >> 11, 5) << 16 | wide(all >> 5, 6) << 8 | wide(all, 5)
+        }
+        24 | 32 => two(at) | byte(at + 2) << 16,
+        bits => {
+            let shift = 8 - bits - x as u32 * bits % 8;
+            let number = byte(at) >> shift & ((1 << bits) - 1);
+            let list = &job.source;
+            if number >= list.y as u32 {
+                return 0;
+            }
+            let at = list.x as usize + 4 * number as usize;
+            two(at) | byte(at + 2) << 16
+        }
     }
 }
 
@@ -535,12 +813,15 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
     }
     let (x, y) = (area.x + i as i32 % area.w, area.y + i as i32 / area.w);
     let to = job.to as usize % PICTURES;
+    if job.kind as u32 >= Kind::Pack as u32 {
+        // SAFETY: the caller promises the same.
+        return unsafe { work_on_file(state, pictures, job, i as usize) };
+    }
     // SAFETY: `area` is inside the picture, and only this thread has this pixel. `pixels` is
     // never borrowed as a whole, because the other threads are writing to it.
     let pixel = unsafe {
         let start = core::ptr::addr_of_mut!((*state).pixels).cast::<u32>();
-        let wide = pictures.table[to].width;
-        start.add(to * (WIDE * HIGH) as usize + (y * wide + x) as usize)
+        start.add(to * AREA + (y * job.to_wide + x) as usize)
     };
     let colour = match job.kind {
         Kind::Fill => job.colour & 0xff_ffff,
@@ -552,7 +833,7 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
         }
         Kind::Copy => {
             let from = job.from as usize % PICTURES;
-            let wide = pictures.table[from].width;
+            let wide = job.from_wide;
             // SAFETY: a job never copies a picture to itself, so nobody writes to this one.
             let pixels = unsafe { &*core::ptr::addr_of!((*state).pixels[from]) };
             let place = [(x - job.place.x) as i64, (y - job.place.y) as i64];
@@ -562,14 +843,13 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
         // SAFETY: the caller gives the whole screen, and it is as large as `area`.
         Kind::Screen => unsafe { *screen.add(i as usize) },
         Kind::Load => {
-            let at = job.in_file(x, y);
             // SAFETY: nobody changes a file while it is read.
             let files = unsafe { &*core::ptr::addr_of!((*state).apps.files) };
             let byte = |at: usize| {
                 let place = pictures.places[at / BLOCK % PLACES];
                 files.contents(place)[at % BLOCK] as u32
             };
-            byte(at) | byte(at + 1) << 8 | byte(at + 2) << 16
+            from_file(job, byte, x, y)
         }
         Kind::Save => {
             let at = job.in_file(x, y);
@@ -579,23 +859,67 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
             let end = if x == area.w - 1 { job.width - area.w * 3 } else { 0 };
             let mut n = 0;
             while n < 3 + end as usize {
-                let place = pictures.places[(at + n) / BLOCK % PLACES] as usize;
                 let byte = if n < 3 { (colour >> (8 * n)) as u8 } else { 0 };
                 // SAFETY: the file has room for every pixel, and each byte belongs to one
                 // pixel only.
-                unsafe {
-                    let contents = core::ptr::addr_of_mut!((*state).apps.files)
-                        .cast::<u8>()
-                        .add(files::CONTENTS);
-                    *contents.add(place * BLOCK + (at + n) % BLOCK) = byte;
-                }
+                unsafe { put(state, &pictures.places, at + n, byte) };
                 n += 1;
             }
             return;
         }
+        // Done above.
+        _ => return,
     };
     // SAFETY: see above.
     unsafe { *pixel = colour };
+}
+
+/// Writes one byte of a file.
+///
+/// # Safety
+/// `places` must say where the file is, and no other thread may use the same byte.
+unsafe fn put(state: *mut State, places: &Places, at: usize, byte: u8) {
+    let place = places[at / BLOCK % PLACES] as usize;
+    // SAFETY: every place is inside the contents.
+    unsafe {
+        let contents =
+            core::ptr::addr_of_mut!((*state).apps.files).cast::<u8>().add(files::CONTENTS);
+        *contents.add(place * BLOCK + at % BLOCK) = byte;
+    }
+}
+
+/// The jobs for `.png` files. They have a thread for each row or column, or only one.
+///
+/// # Safety
+/// As for [`work`].
+unsafe fn work_on_file(state: *mut State, pictures: &Pictures, job: &Job, i: usize) {
+    let to = job.to as usize % PICTURES;
+    let size = [job.to_wide, pictures.table[to].height];
+    // SAFETY: each kind of job keeps its promises: the threads share out the rows or columns,
+    // and the file and the scratch belong to the one task that there is.
+    unsafe {
+        let scratch = core::ptr::addr_of_mut!((*state).scratch);
+        let pixels = core::ptr::addr_of_mut!((*state).pixels).cast::<u32>().add(to * AREA);
+        match job.kind {
+            Kind::Pack => png::pack_row(scratch, pixels, size[0], i),
+            Kind::Place => {
+                let put = |at: usize, byte: u8| put(state, &pictures.places, at, byte);
+                png::place_row(scratch, size[0], i, put);
+            }
+            Kind::Unpack => {
+                let files = &*core::ptr::addr_of!((*state).apps.files);
+                let places = &pictures.places;
+                let bytes = Bytes { files, places, size: pictures.file_size as usize };
+                png::unpack_row(scratch, &bytes, pixels, size, i);
+            }
+            Kind::Above => png::add_above(scratch, pixels, size, i),
+            _ => {
+                let files = &*core::ptr::addr_of!((*state).apps.files);
+                let reader = &mut *core::ptr::addr_of_mut!((*scratch).reader);
+                reader.run(files, scratch, pixels, READ_EACH);
+            }
+        }
+    }
 }
 
 /// In whole numbers, so that the GPU and the processor always agree.
@@ -643,20 +967,20 @@ pub fn sample(pixels: &Pixels, wide: i32, source: &Rect, at: [i64; 2], size: [i6
 
 /// Does all waiting jobs on the processor, for the tests. `screen` is as in [`work`].
 pub fn finish(state: &mut State, screen: &[u32]) {
-    let (count, size) = (state.pictures.count, state.job_size());
-    let mut number = 0;
-    while number < count {
-        let mut i = 0;
-        while i < size {
-            let is_screen = matches!(state.pictures.jobs[number as usize].kind, Kind::Screen);
+    while state.pictures.count > 0 {
+        let mut number = 0;
+        while number < state.pictures.count {
+            let job = state.pictures.jobs[number as usize];
+            let is_screen = matches!(job.kind, Kind::Screen);
             assert!(!is_screen || screen.len() == (state.screen_w * state.screen_h) as usize);
-            // SAFETY: one thread that does one pixel after the other.
-            unsafe { work(state, number, i, screen.as_ptr()) };
-            i += 1;
+            let mut i = 0;
+            while i < (job.area.w * job.area.h) as u32 {
+                // SAFETY: one thread that does one pixel after the other.
+                unsafe { work(state, number, i, screen.as_ptr()) };
+                i += 1;
+            }
+            number += 1;
         }
-        number += 1;
-    }
-    if count > 0 {
         state.jobs_done();
     }
 }

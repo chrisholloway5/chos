@@ -6,6 +6,7 @@ use std::error::Error;
 use std::mem::offset_of;
 use std::time::{Duration, Instant};
 
+use chos_desktop::apps::ME;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
 use chos_desktop::layout::layout;
@@ -13,7 +14,7 @@ use chos_desktop::list::List;
 use chos_desktop::pictures::{PICTURES, Store};
 use chos_desktop::state::{NONE, State, WINDOWS};
 use chos_desktop::storm::Storm;
-use chos_shell::files::{BLOCK, BLOCKS};
+use chos_shell::files::{BLOCK, BLOCKS, Id, READ};
 
 use crate::card::{Card, Times};
 use crate::clicks;
@@ -38,14 +39,12 @@ struct Pair {
     state: Box<State>,
     list: Box<List>,
     ms: u32,
-    /// How far the bytes of files and pictures may be off.
-    close_enough: u8,
 }
 
 impl Pair {
     fn start(width: i32, height: i32) -> Result<Self, Box<dyn Error>> {
         let card = Card::start(width, height)?;
-        let mut pair = Pair { state: zeroed(), list: zeroed(), ms: 0, close_enough: 0, card };
+        let mut pair = Pair { state: zeroed(), list: zeroed(), ms: 0, card };
         pair.state.start(width, height, &Font::new(font::file()));
         for event in pair.card.facts() {
             screen::event(&mut pair.state, &mut pair.list, &event);
@@ -54,14 +53,17 @@ impl Pair {
     }
 
     fn send(&mut self, event: &Event) -> Result<(), Box<dyn Error>> {
+        let mut screen = Vec::new();
         if event.kind == Kind::Captured && self.state.pictures.wants_screen != 0 {
-            // The picture of the screen must be there before it can be copied. From here on,
-            // pictures and files may differ as much as the two screens do.
-            self.card.frame(&mut Times::default())?;
-            self.close_enough = CLOSE_ENOUGH as u8;
+            // The picture of the screen must be there before it can be copied. Once the two
+            // are known to match, both sides go on with the same one. A packed file would be
+            // different in every byte if only one colour were.
+            self.compare_picture()?;
+            let (note, _) = self.card.frame(&mut Times::default())?;
+            screen = self.card.picture(&note).to_vec();
         }
         self.card.send(event)?;
-        screen::event(&mut self.state, &mut self.list, event);
+        screen::event_with(&mut self.state, event, &screen);
         Ok(())
     }
 
@@ -110,8 +112,7 @@ impl Pair {
 
     fn compare_part(&self, what: &str, at: usize, ours: Vec<u8>) -> Result<(), Box<dyn Error>> {
         let theirs = self.card.part(at, ours.len())?;
-        let off = |(a, b): (&u8, &u8)| a.abs_diff(*b) > self.close_enough;
-        match theirs.iter().zip(&ours).position(off) {
+        match theirs.iter().zip(&ours).position(|(a, b)| a != b) {
             Some(i) => {
                 let (a, b) = (theirs[i], ours[i]);
                 Err(format!("byte {i} of {what} is {a} on the GPU, not {b}").into())
@@ -151,6 +152,7 @@ pub fn run(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
         play(script).map_err(|e| format!("{script}: {e}"))?;
     }
     clicks::check()?;
+    pictures()?;
     storm()?;
     events()?;
     speed()
@@ -238,6 +240,82 @@ fn play(script: &str) -> Result<(), Box<dyn Error>> {
         "{script}: {seen} texts as expected on the GPU, and {count} pictures match the processor's.\n  \
          Largest difference {worst} of 255, in {:.3}% of pixels",
         off as f64 * 100.0 / pixels as f64
+    );
+    Ok(())
+}
+
+impl Pair {
+    /// Does what a script says, as long as it only has events and words in it.
+    fn act(&mut self, script: &str) -> Result<(), Box<dyn Error>> {
+        for command in script::read(script)? {
+            match command {
+                Command::Event(event) => self.send(&event)?,
+                Command::Wait(ms) => {
+                    self.ms += ms;
+                    self.send(&tick(self.ms))?;
+                }
+                Command::Words(hand, words) => {
+                    self.compare_state()?;
+                    for event in script::mouse(hand, script::find(&*self.card.list()?, &words)?) {
+                        self.send(&event)?;
+                    }
+                }
+                _ => return Err("this is for events only".into()),
+            }
+        }
+        Ok(())
+    }
+
+    /// The longest run since the last time somebody asked, in milliseconds.
+    fn slowest(&mut self, what: &str) -> Result<f64, Box<dyn Error>> {
+        let ms = std::mem::take(&mut self.card.slowest).as_secs_f64() * 1e3;
+        if ms > LONGEST_MS { Err(format!("{what} took {ms:.0} ms").into()) } else { Ok(ms) }
+    }
+}
+
+/// Packs and unpacks the largest picture there is, in both ways.
+fn pictures() -> Result<(), Box<dyn Error>> {
+    let mut pair = Pair::start(3840, 2160)?;
+    pair.act("wait 1\nopen files\nopen settings\nright 3000 1700\nwait 100")?;
+    pair.slowest("the start")?;
+    pair.act("click Save a picture of the screen\ncaptured")?;
+    let pack = pair.slowest("packing a picture")?;
+    let hang = "key Super+D\nopen files\ndouble Pictures\nright Screen 1.png\n\
+                click Use as wallpaper";
+    pair.act(hang)?;
+    pair.compare_state()?;
+    let unpack = pair.slowest("unpacking a picture")?;
+
+    // Damage the list of rows in the file. Then it has to be read like one from elsewhere.
+    let files = &mut pair.state.apps.files;
+    let mut places = [0u16; BLOCKS];
+    let found = files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.png");
+    found
+        .and_then(|file| files.places(ME, file, READ, &mut places))
+        .map_err(|e| format!("{e:?}"))?;
+    let (place, at) = (places[0], 37);
+    files.contents_mut(place)[at] ^= 0x20;
+    let byte = files.contents(place)[at];
+    pair.card.change(State::CONTENTS + place as usize * BLOCK + at, &[byte])?;
+    pair.act("key Alt+F4")?;
+    pair.slowest("closing Files")?;
+    let start = Instant::now();
+    pair.act(hang)?;
+    let mut ticks = 0;
+    while pair.card.step()?.busy != 0 {
+        pair.ms += 8;
+        pair.card.send(&tick(pair.ms))?;
+        let state = &mut pair.state;
+        screen::event_with(state, &tick(pair.ms), &[]);
+        ticks += 1;
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    let slow = pair.slowest("reading a picture bit by bit")?;
+    pair.compare_picture()?;
+    println!(
+        "pictures: the same files and colours at 3840x2160. The longest run took {pack:.1} ms for \
+         packing one, {unpack:.1} ms for unpacking it, and {slow:.1} ms for each of {ticks} ticks \
+         to read one from elsewhere, {seconds:.1} s in all"
     );
     Ok(())
 }

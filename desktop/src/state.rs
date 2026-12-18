@@ -15,6 +15,7 @@ use crate::metrics::Metrics;
 use crate::notices::Notes;
 use crate::pictures::{self, Pictures};
 use crate::place::{Action, ICONS, MENU};
+use crate::png;
 use crate::shelf::Shelf;
 use crate::start::FOUND;
 use crate::theme::{ACCENTS, Look, TINTS};
@@ -318,8 +319,10 @@ pub struct State {
     pub pictures: Pictures,
     /// Ends with the contents of all files.
     pub apps: apps::Apps,
-    /// The colours of the pictures. Last, because nothing else is this large.
+    /// The colours of the pictures. Nothing else is this large.
     pub pixels: pictures::Store,
+    /// Nothing in here has to last.
+    pub scratch: png::Scratch,
 }
 
 /// The most keys that can wait.

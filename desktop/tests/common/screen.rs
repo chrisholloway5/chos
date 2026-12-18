@@ -42,6 +42,11 @@ pub fn event(state: &mut State, list: &mut List, event: &Event) {
         layout(state, &Font::new(font::file()), list);
         screen = colour(list, &state.pixels);
     }
+    event_with(state, event, &screen);
+}
+
+/// The same, where `screen` is what the screen shows, if the event asks for a copy of it.
+pub fn event_with(state: &mut State, event: &Event, screen: &[u32]) {
     behave::event(state, event);
-    pictures::finish(state, &screen);
+    pictures::finish(state, screen);
 }

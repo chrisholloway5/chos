@@ -96,6 +96,11 @@ pub mod kernels {
         // An unfinished picture comes first, because it must be of one moment.
         let mut left = if desk.drawing != 0 { 0 } else { SLOTS };
         note.more = 0;
+        if desk.state.pictures.count > 0 {
+            // What follows from those must be done before anything else happens.
+            note.more = 1;
+            left = 0;
+        }
         while left > 0 {
             if globaltimer().wrapping_sub(begin) > ENOUGH {
                 note.more = 1;
