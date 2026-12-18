@@ -1,0 +1,14 @@
+[package]
+name = "chos-drivers"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chos-abi = { path = "../abi" }
+# Checks signatures. Also compiles for the GPU, which ed25519-dalek does not.
+ed25519-compact = { version = "=2.6.1", default-features = false }
+
+[dev-dependencies]
+# Only to check our own SHA-256 against a well known one.
+sha2 = { version = "=0.11.3", default-features = false }

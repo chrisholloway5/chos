@@ -1,0 +1,18 @@
+[package]
+name = "chos-sound-vm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A test program for the virtual PC. Builds with --target x86_64-unknown-uefi.
+[[bin]]
+name = "chos-sound-vm"
+test = false
+bench = false
+
+[dependencies]
+chos-bus = { path = "../bus" }
+chos-sound = { path = "../sound" }
+
+[target.'cfg(target_os = "uefi")'.dependencies]
+uefi = "=0.42.0"

@@ -56,6 +56,10 @@ codes! {
         ClockRead = 12,
         /// Write a line to the system log.
         Log = 13,
+        /// Give up a handle of my own. Needs no right. Copies made from it stop too.
+        HandleClose = 14,
+        /// Get 24 bytes nobody can guess. Waits until the kernel has enough to make them.
+        Random = 15,
     }
 }
 

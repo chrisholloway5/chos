@@ -1,0 +1,67 @@
+# How things look in states that the other scripts do not reach: names over the taskbar,
+# a full bin, and small live copies of many windows at two sizes.
+screen 1920 1080
+wait 1000
+open settings
+key Right
+key Alt+F4
+move 850 1056
+wait 1000
+see Files
+shot 01-hint
+open files
+move 900 395
+shot 02-row-under-pointer
+click 900 395
+wait 900
+move 940 299
+down
+shot 03-pressed
+up
+key Escape
+click 900 485
+key Delete
+wait 500
+shot 04-deleted
+click Recycle Bin
+see Came from
+shot 05-bin
+key Alt+F4
+wait 600
+shot 06-full-bin
+open text editor
+open text editor
+open calculator
+open settings
+open files
+open terminal
+open about
+open task manager
+open files
+open terminal
+open calculator
+hold Alt
+key Tab
+key Tab
+see Task Manager
+shot 07-many
+release Alt
+open settings
+key Tab
+shot 08-focus
+
+# The same small copies on a small screen, in the light theme and larger.
+screen 1280 800
+key Super+D
+open settings
+key Left
+key Tab
+key Tab
+key Right
+key Right
+wait 600
+hold Alt
+key Tab
+see Settings
+shot 09-small-screen
+release Alt

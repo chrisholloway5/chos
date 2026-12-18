@@ -16,6 +16,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::message::{Message, WORDS};
 
+pub mod sealed;
+
 /// Number of slots in a queue. Must be a power of two.
 pub const SLOTS: usize = 64;
 const _: () = assert!(SLOTS.is_power_of_two());

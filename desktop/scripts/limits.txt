@@ -1,0 +1,178 @@
+# The largest pictures and the longest line, in as many windows as there can be. No run on
+# the card may take long, and nothing may be missing from a picture.
+screen 3840 2160
+wait 1000
+open terminal
+key Super+Up
+enter echo wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide > a
+enter cat a a a a a a > b
+enter cat b b b b b b > c
+enter cat c c c c c c > d
+finish
+time twelve terminals full of text
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+open terminal
+key Super+Up
+enter cat d
+finish
+time all of them in the window switcher
+hold Alt
+key Tab
+shot full
+key Tab
+release Alt
+time close them
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+key Alt+F4
+time make a line of 256 KB
+open editor
+type xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key End
+key Ctrl+V
+see 262,144 bytes
+time type in it
+key Backspace
+key Home
+type y
+key Ctrl+Left
+key Ctrl+Right
+time click in it
+click 1900 1000
+key Home
+key End
+click 1900 1000
+time replace all of it, and undo that
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+key Ctrl+Z
+key Ctrl+Y
+time eleven more windows with it
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+open editor
+key Ctrl+V
+see 262,144 bytes
+time switch between them
+hold Alt
+key Tab
+key Tab
+release Alt
+move 900 900
+move 1000 1000
+shot long

@@ -1,0 +1,16 @@
+[package]
+name = "chos-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chos-abi = { path = "../abi" }
+# The file tree and the command line.
+chos-shell = { path = "../shell" }
+# Square roots and sines that work without an operating system.
+libm = "=0.2.15"
+
+# Only for the tool in examples/fonts.rs, which makes assets/font.bin.
+[dev-dependencies]
+ab_glyph = "=0.2.33"

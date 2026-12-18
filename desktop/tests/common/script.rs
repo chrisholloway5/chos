@@ -1,0 +1,226 @@
+//! Plays a written list of things a person might do, for tests and pictures. The
+//! tests on the processor and the program for the GPU both use this file.
+//!
+//! One command on each line. Everything after `#` and a space is ignored.
+//!
+//! ```text
+//! screen 1600 900     make the screen this large
+//! wait 600            let this many milliseconds pass
+//! finish              let time pass until no command is running any more
+//! time a large copy   from here on, measure the events under this name
+//! measure 4000 900 2  say that a picture took this long: in all, for the events, and
+//!                     for the colouring, in millionths of a second
+//! move 100 200        move the pointer
+//! down / up           press or release the left button
+//! click 100 200       all three; also: right, double
+//! click New folder    the same, where these words are on the screen. `move` too
+//! wheel -2            turn the wheel by notches; below zero is away from you
+//! key Enter           press and release a key. `key Ctrl+Shift+Z` works too
+//! hold Alt            press a key; `release Alt` lets go of it
+//! type hello          type text
+//! enter hello         type text, then press Enter
+//! open Terminal       open an app with the start menu
+//! see milk            the picture must have this text somewhere
+//! not milk            it must not
+//! shot name           save a picture
+//! end                 the desktop must have shut down by now
+//! ```
+
+use std::error::Error;
+
+use chos_desktop::event::{Event, Kind, key};
+use chos_desktop::font::{ASCII, EXTRA};
+use chos_desktop::list::{Form, List};
+
+/// What to do with the mouse once the place is known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Hand {
+    Move,
+    Click,
+    Double,
+    Right,
+}
+
+pub enum Command {
+    Event(Event),
+    Wait(u32),
+    /// Use the mouse where the words are. See [`find`] and [`mouse`].
+    Words(Hand, String),
+    See(String),
+    Not(String),
+    Finish,
+    Time(String),
+    End,
+    Shot(String),
+}
+
+/// Every piece of text in a picture, and where it is.
+fn texts(list: &List) -> impl Iterator<Item = (String, (i32, i32))> {
+    list.shapes[..list.count as usize]
+        .iter()
+        .filter(|s| matches!(s.form, Form::Text | Form::Mono))
+        .map(|shape| {
+            let codes = &list.codes[shape.first as usize..][..shape.count as usize];
+            let letter = |&code: &u8| match code as usize {
+                code if code < ASCII => (b' ' + code as u8) as char,
+                code => EXTRA[code - ASCII],
+            };
+            let [left, top, right, bottom] = shape.area.map(|v| v as i32);
+            let words = codes.iter().map(letter).collect();
+            (words, ((left + right) / 2, (top + bottom) / 2))
+        })
+}
+
+/// The middle of the frontmost text that says exactly this.
+pub fn find(list: &List, words: &str) -> Result<(i32, i32), Box<dyn Error>> {
+    let found = texts(list).filter(|(text, _)| text.trim() == words).last();
+    Ok(found.ok_or_else(|| format!("{words:?} is not on the screen"))?.1)
+}
+
+/// Everything the picture says, to find out what went wrong.
+pub fn read_out(list: &List) -> String {
+    texts(list).map(|(text, _)| text).collect::<Vec<_>>().join(" | ")
+}
+
+pub fn sees(list: &List, words: &str) -> bool {
+    texts(list).any(|(text, _)| text.contains(words))
+}
+
+/// Uses the mouse like a person. After this, some time should pass, so that the next
+/// click is not a double one.
+pub fn mouse(hand: Hand, (x, y): (i32, i32)) -> Vec<Event> {
+    let mut events = vec![Event::new(Kind::Move, 0, x, y)];
+    let (times, button) = match hand {
+        Hand::Move => (0, 0),
+        Hand::Click => (1, 0),
+        Hand::Double => (2, 0),
+        Hand::Right => (1, 1),
+    };
+    for _ in 0..times {
+        events.push(Event::new(Kind::Down, button, x, y));
+        events.push(Event::new(Kind::Up, button, x, y));
+    }
+    events
+}
+
+fn key_code(name: &str) -> Result<u32, Box<dyn Error>> {
+    Ok(match name {
+        "Escape" => key::ESCAPE,
+        "Enter" => key::ENTER,
+        "Tab" => key::TAB,
+        "Backspace" => key::BACKSPACE,
+        "Delete" => key::DELETE,
+        "Left" => key::LEFT,
+        "Right" => key::RIGHT,
+        "Up" => key::UP,
+        "Down" => key::DOWN,
+        "Home" => key::HOME,
+        "End" => key::END,
+        "PageUp" => key::PAGE_UP,
+        "PageDown" => key::PAGE_DOWN,
+        "F2" => key::F2,
+        "F4" => key::F4,
+        "Ctrl" => key::CTRL,
+        "Shift" => key::SHIFT,
+        "Alt" => key::ALT,
+        "Super" => key::SUPER,
+        one if one.len() == 1 => one.as_bytes()[0].to_ascii_uppercase() as u32,
+        _ => return Err(format!("unknown key {name}").into()),
+    })
+}
+
+/// Exactly `N` numbers with spaces between them.
+fn numbers<const N: usize>(text: &str) -> Option<[i32; N]> {
+    let found: Result<Vec<i32>, _> = text.split_whitespace().map(str::parse).collect();
+    found.ok()?.try_into().ok()
+}
+
+pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
+    let mut commands = Vec::new();
+    // The pointer stays where it was when a command does not say where to go.
+    let mut at = [0, 0];
+    for (number, line) in text.lines().enumerate() {
+        let line = line.split(" # ").next().unwrap_or("").trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let wrong = || format!("line {} of the script makes no sense: {line}", number + 1);
+        let mut event =
+            |kind, code, x, y| commands.push(Command::Event(Event::new(kind, code, x, y)));
+        let hand = match name {
+            "move" => Some(Hand::Move),
+            "click" => Some(Hand::Click),
+            "double" => Some(Hand::Double),
+            "right" => Some(Hand::Right),
+            _ => None,
+        };
+        if let Some(hand) = hand {
+            if let Some([x, y]) = numbers(rest) {
+                at = [x, y];
+                commands.extend(mouse(hand, (x, y)).into_iter().map(Command::Event));
+            } else if !rest.is_empty() {
+                commands.push(Command::Words(hand, rest.into()));
+            } else {
+                return Err(wrong().into());
+            }
+            if hand != Hand::Move {
+                // Long enough that the next click is not a double one.
+                commands.push(Command::Wait(600));
+            }
+            continue;
+        }
+        let [x, y] = at;
+        match name {
+            "" => {}
+            "screen" => {
+                let [w, h] = numbers(rest).ok_or_else(wrong)?;
+                event(Kind::Screen, 0, w, h);
+            }
+            "down" => event(Kind::Down, 0, x, y),
+            "up" => event(Kind::Up, 0, x, y),
+            "wheel" => {
+                let [turns] = numbers(rest).ok_or_else(wrong)?;
+                event(Kind::Wheel, 0, 0, turns * 120);
+            }
+            "key" => {
+                let keys: Result<Vec<u32>, _> = rest.split('+').map(key_code).collect();
+                let keys = keys?;
+                keys.iter().for_each(|&k| event(Kind::KeyDown, k, 0, 0));
+                keys.iter().rev().for_each(|&k| event(Kind::KeyUp, k, 0, 0));
+            }
+            "hold" => event(Kind::KeyDown, key_code(rest)?, 0, 0),
+            "release" => event(Kind::KeyUp, key_code(rest)?, 0, 0),
+            "type" | "enter" | "open" => {
+                if name == "open" {
+                    event(Kind::KeyDown, key::SUPER, 0, 0);
+                    event(Kind::KeyUp, key::SUPER, 0, 0);
+                }
+                rest.chars().for_each(|c| event(Kind::Char, c as u32, 0, 0));
+                if name != "type" {
+                    event(Kind::KeyDown, key::ENTER, 0, 0);
+                    event(Kind::KeyUp, key::ENTER, 0, 0);
+                }
+            }
+            "measure" => {
+                let [all, step, colour] = numbers(rest).ok_or_else(wrong)?;
+                event(Kind::Frame, all as u32, step, colour);
+            }
+            "see" => commands.push(Command::See(rest.into())),
+            "not" => commands.push(Command::Not(rest.into())),
+            "finish" => commands.push(Command::Finish),
+            "time" => commands.push(Command::Time(rest.into())),
+            "end" => commands.push(Command::End),
+            "wait" => {
+                let [ms] = numbers(rest).ok_or_else(wrong)?;
+                // In small steps, because commands in a terminal go on at each one.
+                for start in (0..ms as u32).step_by(20) {
+                    commands.push(Command::Wait((ms as u32 - start).min(20)));
+                }
+            }
+            "shot" => commands.push(Command::Shot(rest.into())),
+            _ => return Err(wrong().into()),
+        }
+    }
+    Ok(commands)
+}

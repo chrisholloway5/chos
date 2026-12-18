@@ -4,7 +4,13 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# Only builds for UEFI: cargo build -p chos-loader --target x86_64-unknown-uefi
+# The decisions, as plain code that is tested like any other:
+# cargo test -p chos-loader --lib
+[lib]
+name = "chos_loader"
+doctest = false
+
+# The program. Only builds for UEFI, with `build_efi` from `flags.sh`.
 [[bin]]
 name = "chos-loader"
 test = false
@@ -12,3 +18,14 @@ bench = false
 
 [dependencies]
 chos-abi = { path = "../abi" }
+# Ed25519. For UEFI it needs the setting in `flags.sh`.
+ed25519-dalek = { version = "=3.0.0", default-features = false }
+# ML-DSA-65. `alloc` keeps its large values off the small stack that UEFI gives us.
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc"] }
+sha2 = { version = "=0.11.3", default-features = false }
+uguid = "=2.2.1"
+
+# Kept away from the tests, because its memory allocator only works under UEFI.
+[target.'cfg(target_os = "uefi")'.dependencies]
+uefi = { version = "=0.42.0", features = ["alloc", "global_allocator"] }
+uefi-raw = "=0.18.0"

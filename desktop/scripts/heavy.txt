@@ -1,0 +1,74 @@
+# The most work we know how to give the desktop in one event. The GPU check measures
+# each of these. `see` proves that the work was really done.
+screen 2560 1440
+wait 1000
+open terminal
+key Super+Up
+# Ten times ten times ten lines, and so on.
+enter echo 9999 > a
+enter cat a a a a a a a a a a > b
+finish
+enter cat b b b b b b b b b b > c
+finish
+enter cat c c c c c c c c c c > d
+finish
+enter cat d d d d d d d d d d > big.txt
+finish
+enter cat big.txt big.txt big.txt > huge.txt
+finish
+time open a text of 150 KB
+enter start huge.txt
+finish
+see 150,000 bytes
+time select it all
+key Ctrl+A
+time copy it
+key Ctrl+C
+time paste it over itself
+key Ctrl+V
+see 150,000 bytes
+time undo that
+key Ctrl+Z
+see 150,000 bytes
+time go to the end
+key Ctrl+End
+see Line 30001
+time type there
+type x
+see 150,001 bytes
+time go to the start
+key Ctrl+Home
+see Line 1,
+time type there
+type x
+see 150,002 bytes
+time save it
+key Ctrl+S
+not *huge.txt
+time a terminal full of text
+open terminal
+key Super+Up
+enter cat big.txt
+finish
+see 9999
+time sort 10,000 lines
+enter cls
+enter sort -r big.txt | head -1
+finish
+see 9999
+time search for files
+key Super
+type h
+see huge.txt
+key Escape
+time paste everything in Home
+key Super+E
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+see The disk is full
+time delete it all
+key Ctrl+A
+key Delete
+see This folder is empty
+shot end

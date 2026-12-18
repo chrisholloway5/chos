@@ -1,0 +1,8 @@
+[package]
+name = "chos-firewall"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chos-abi = { path = "../abi" }
