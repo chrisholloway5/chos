@@ -25,17 +25,8 @@ use std::error::Error;
 use std::path::Path;
 
 use card::{Card, Times};
-use chos_desktop::event::{Event, Kind};
-use script::Command;
-
-/// The clock in scripts: 09:41:00 on 18 December 2026, one hour ahead of UTC.
-const SCRIPT_SECONDS: i32 = (20_805 * 24 * 60 + 8 * 60 + 41) * 60;
-const SCRIPT_ZONE: i32 = 60;
-
-/// Time passing in a script, `ms` after its start.
-fn tick(ms: u32) -> Event {
-    Event::new(Kind::Tick, ms, SCRIPT_SECONDS + (ms / 1000) as i32, SCRIPT_ZONE)
-}
+use chos_desktop::event::Kind;
+use script::{Command, tick};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();

@@ -24,6 +24,28 @@ pub fn date(days: u32) -> [u32; 3] {
     [day, month, year]
 }
 
+/// How many days a month has, from 1 to 12.
+pub const fn length(month: u32, year: u32) -> u32 {
+    let leap = year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400);
+    match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// The day counted from 1 January 1970: [`date`] the other way round. The year must not be
+/// before 1970.
+pub fn days(day: u32, month: u32, year: u32) -> u32 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let from_march = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * from_march + 2) / 5 + day - 1;
+    let (era, year_of_era) = (year / 400, year % 400);
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
 /// The name of a weekday. The first day of 1970 was a Thursday, which is day 0 here.
 pub const fn day_name(days: u32) -> Words {
     match days % 7 {
@@ -131,6 +153,10 @@ mod tests {
             let next_month = now == [1, last[1] + 1, last[2]] && last[0] >= 28;
             let next_year = now == [1, 1, last[2] + 1] && last[..2] == [31, 12];
             assert!(next_day || next_month || next_year, "{last:?} then {now:?}");
+            assert_eq!(days(now[0], now[1], now[2]), day);
+            if next_month || next_year {
+                assert_eq!(last[0], length(last[1], last[2]));
+            }
             last = now;
         }
     }

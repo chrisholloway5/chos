@@ -13,11 +13,16 @@ fn play(name: &str) {
     let mut d = Desk::new(1600, 900);
     // The card reports this at the start.
     d.send(Event::new(Kind::CardMemory, 24_000, 3_000, 0));
-    let mut checks = 0;
+    let (mut checks, mut ms) = (0, 0);
+    // The same clock as on the GPU, because what a game deals depends on it too.
+    let mut wait = |d: &mut Desk, by| {
+        ms += by;
+        d.send(script::tick(ms));
+    };
     for command in script::read(&std::fs::read_to_string(path).unwrap()).unwrap() {
         match command {
             Command::Event(event) => d.send(event),
-            Command::Wait(ms) => d.wait(ms),
+            Command::Wait(by) => wait(&mut d, by),
             Command::Words(hand, words) => {
                 let place = script::find(d.look_at(), &words).unwrap();
                 script::mouse(hand, place).into_iter().for_each(|event| d.send(event));
@@ -30,7 +35,7 @@ fn play(name: &str) {
             Command::Not(words) => assert!(!d.sees(&words), "{words:?} is on the screen"),
             Command::Finish => {
                 while apps::is_busy(&d) {
-                    d.wait(8);
+                    wait(&mut d, 8);
                 }
             }
             Command::Time(_) => {}
@@ -90,4 +95,14 @@ fn the_run_box_works() {
 #[test]
 fn patience_works() {
     play("patience");
+}
+
+#[test]
+fn the_clock_works() {
+    play("clock");
+}
+
+#[test]
+fn sticky_notes_work() {
+    play("notes");
 }

@@ -1,0 +1,69 @@
+# Sticky Notes: writing, colours, files, and staying on top.
+wait 20
+open Sticky Notes
+wait 20
+see New note
+shot 01-empty
+type Milk, bread and something nice for dinner on Friday
+key Enter
+type Tea
+wait 700
+shot 02-written
+# It is a file, and the colour is its first line.
+open Terminal
+wait 20
+enter type Notes\Note*
+finish
+see Colour: Yellow
+see Milk, bread and something nice for dinner on Friday
+shot 03-on-top
+# Another program changes the file, and the note shows it.
+enter echo Colour: Blue > "Notes/Note 1.txt"
+enter echo Call the dentist >> "Notes/Note 1.txt"
+finish
+see Call the dentist
+shot 04-changed-outside
+key Alt+F4
+wait 20
+# A second note with the keyboard alone, in another colour.
+click Call the dentist
+key F6
+key Enter
+wait 20
+see New note
+key Shift+F6
+key Shift+F6
+key Right
+key Right
+key Escape
+type Flowers
+key Ctrl+A
+key Ctrl+C
+key End
+key Enter
+key Ctrl+V
+wait 700
+shot 05-two
+key Alt+F4
+wait 20
+# The list has both, and opens the closed one.
+click Call the dentist
+key F6
+key F6
+key Enter
+wait 20
+see Flowers
+shot 06-list
+key Down
+key Down
+key Enter
+wait 20
+# Dark and large.
+click 1480 876
+wait 20
+open Settings
+wait 20
+click 150%
+key Alt+F4
+wait 20
+shot 07-dark
