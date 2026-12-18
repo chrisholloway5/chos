@@ -6,13 +6,18 @@ use chos_shell::console::{
 };
 use chos_shell::files::Id;
 use chos_shell::shell::State as Progress;
+use chos_shell::terminal::Terminal;
 
-use crate::apps::{Act, Input, ME, MY_NAME};
+use crate::apps::{Act, App, Group, Input, ME, MY_NAME, Program};
+use crate::control::{Part, Ui, Widget};
 use crate::draw::Painter;
 use crate::event::key;
 use crate::geom::{Rect, limit, max};
+use crate::icon::Icon;
 use crate::place::Action;
-use crate::state::{CTRL, SHIFT, State as Desktop};
+use crate::state::{CTRL, SHIFT, State as Desktop, WINDOWS};
+use crate::words;
+use crate::words::Words;
 
 /// Space around the text, at 100%.
 const PAD: i32 = 8;
@@ -28,6 +33,90 @@ const INK: u32 = 0xffe4e7ec;
 const SELECTED: u32 = 0xff34517c;
 
 pub static MENU: [Action; 4] = [Action::Copy, Action::Paste, Action::SelectAll, Action::Clear];
+
+pub type Memory = [Terminal; WINDOWS];
+
+pub struct This;
+
+const TEXT: u32 = 1;
+
+impl Program for This {
+    const APP: App = App::Terminal;
+    const NAME: Words = words!("Terminal");
+    const WORDS: Words = words!("command line prompt cmd powershell bash shell console");
+    const GROUP: Group = Group::System;
+    const ICON: Icon = Icon::Terminal;
+    const SIZE: [i32; 2] = [820, 480];
+    const SMALLEST: [i32; 2] = [320, 160];
+    const MEMORY: usize = size_of::<Terminal>();
+    const ON_DESKTOP: bool = true;
+    const ON_BAR: bool = true;
+    const ON_START: bool = true;
+    const BLINKS: bool = true;
+    const FIRST: u32 = TEXT;
+
+    fn start(state: &mut Desktop, slot: u32) {
+        start(state, slot);
+    }
+
+    fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
+        let line = state.apps.terminals[slot as usize].console.line();
+        ui.add_with(Part::new(Widget::Document, TEXT, body), b"Command line", line);
+    }
+
+    fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
+        draw(state, slot, body, p);
+    }
+
+    fn event(state: &mut Desktop, slot: u32, input: &Input) {
+        event(state, slot, input);
+    }
+
+    /// Tab completes names.
+    fn takes_tab(_state: &Desktop, _slot: u32) -> bool {
+        true
+    }
+
+    fn height(state: &Desktop, slot: u32) -> i32 {
+        height(state, slot)
+    }
+
+    fn is_text(_state: &Desktop, _slot: u32, _x: i32, _y: i32) -> bool {
+        true
+    }
+
+    fn sized(state: &mut Desktop, slot: u32) {
+        sized(state, slot);
+    }
+
+    fn scrolled(state: &mut Desktop, slot: u32) {
+        scrolled(state, slot);
+    }
+
+    fn is_busy(state: &Desktop, slot: u32) -> bool {
+        state.apps.terminals[slot as usize].is_busy()
+    }
+
+    fn work(state: &mut Desktop, slot: u32) {
+        work(state, slot);
+    }
+
+    fn menu(_state: &Desktop, _slot: u32) -> &'static [Action] {
+        &MENU
+    }
+
+    fn can(state: &Desktop, slot: u32, action: Action) -> bool {
+        can(state, slot, action)
+    }
+
+    fn perform(state: &mut Desktop, slot: u32, action: Action) {
+        perform(state, slot, action);
+    }
+
+    fn check(state: &Desktop, slot: u32) -> Result<(), &'static str> {
+        check(state, slot)
+    }
+}
 
 /// The size of the window in letters: columns and rows.
 fn size(state: &Desktop, slot: u32) -> [usize; 2] {

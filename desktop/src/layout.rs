@@ -2,10 +2,12 @@
 //! the same state always gives the same picture.
 
 use crate::apps::{self, App, ME, MY_NAME, Title};
+use crate::control::{self, Label};
+use crate::dates;
 use chos_shell::files::{PATH_TEXT, Style};
 use chos_shell::text::Text;
 
-use crate::draw::{AWAY, Align, Line, Painter};
+use crate::draw::{AWAY, Align, Painter};
 use crate::font::{Face, Font};
 use crate::geom::{Rect, max, min};
 use crate::icon::{self, Control, Icon, WEIGHT};
@@ -16,7 +18,6 @@ use crate::state::{
 };
 use crate::theme::{CLOSE, Role, WHITE, fade};
 use crate::words;
-use crate::words::Words;
 
 /// How far a picture has got. One picture can be more work than fits in one start of the
 /// GPU, so it is made in parts. All zero bytes means that the next one is still to begin.
@@ -66,9 +67,18 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
         }
     } else if part == state.count + 1 {
         bar(state, &on, p);
-        notice(state, p);
+        if !matches!(state.popup, Popup::Notes) {
+            notice(state, &on, p);
+        }
         match state.popup {
             Popup::None => hint(state, &on, p),
+            Popup::Bar => {
+                let on = state.bar_stop(state.choice);
+                focus_ring(state.bar_place(&on).inset(p.px(2)), p);
+                hint(state, &on, p);
+            }
+            Popup::List => choices(state, p),
+            Popup::Notes => notes(state, &on, p),
             Popup::Start => start(state, &on, p),
             Popup::Menu => menu(state, p),
             Popup::Switcher => panel(state.switcher(), p.px(10), p),
@@ -162,8 +172,11 @@ fn focus_ring(area: Rect, p: &mut Painter) {
 fn icons(state: &State, on: &Target, p: &mut Painter) {
     let mut i = 0;
     while i < ICONS {
-        let name =
-            if i < apps::COUNT { App::ALL[i as usize].name() } else { words!("Recycle Bin") };
+        let app = state.icon_app(i);
+        let name = match app {
+            Some(app) => app.name(),
+            None => words!("Recycle Bin"),
+        };
         let cell = state.icon_cell(i);
         let selected = state.icon == i;
         if selected {
@@ -174,8 +187,8 @@ fn icons(state: &State, on: &Target, p: &mut Painter) {
         }
         let size = p.px(48);
         let picture = Rect::new(cell.x + (cell.w - size) / 2, cell.y + p.px(8), size, size);
-        if i < apps::COUNT {
-            apps::icon(p, App::ALL[i as usize], picture);
+        if let Some(app) = app {
+            apps::icon(p, app, picture);
         } else if state.apps.files.first_in_bin(ME).exists() {
             icon::picture(p, Icon::FullBin, picture);
         } else {
@@ -264,7 +277,19 @@ fn window(state: &State, slot: u32, on: &Target, p: &mut Painter) {
     }
     apps::draw(state, slot, body, p);
     p.mouse = AWAY;
+    if active && state.by_keyboard != 0 && matches!(state.popup, Popup::None) {
+        let part = apps::focused(state, slot);
+        if part.id() != 0 && !part.widget.takes_typing() {
+            focus_ring(part.area.inset(-p.px(2)), p);
+        }
+    }
     p.unclip();
+    if apps::dims(state, slot) {
+        // The rest of the window waits for the answer, and looks like it.
+        p.clip(area, round);
+        p.fill(title, 0, 0x4d000000);
+        p.unclip();
+    }
 
     let thumb = state.scroll_thumb(slot);
     if thumb.h > 0 {
@@ -321,9 +346,16 @@ fn bar(state: &State, on: &Target, p: &mut Painter) {
     p.icon(Icon::Mark, button.middle(size, size), 3.4, p.look.accent());
 
     let mut i = 0;
-    while i < apps::COUNT {
+    while i < state.bar_shown() {
         task(state, i, on, p);
         i += 1;
+    }
+    let more = state.overflow();
+    if more.w > 0 {
+        let button = more.middle(p.px(40), p.px(40));
+        highlight(state, on, Target::new(Spot::Overflow, 0), button, p);
+        let size = p.px(18);
+        p.icon(Icon::More, button.middle(size, size), WEIGHT, p.colour(Role::Text));
     }
 
     let theme = state.theme_button();
@@ -331,7 +363,7 @@ fn bar(state: &State, on: &Target, p: &mut Painter) {
     let picture = if state.look.dark != 0 { Icon::Sun } else { Icon::Moon };
     let size = p.px(18);
     p.icon(picture, theme.middle(size, size), WEIGHT, p.colour(Role::Text));
-    clock(state, p);
+    clock(state, on, p);
 
     let corner = state.corner();
     if on.is(Spot::ShowDesktop, 0) {
@@ -341,7 +373,7 @@ fn bar(state: &State, on: &Target, p: &mut Painter) {
 }
 
 fn task(state: &State, number: u32, on: &Target, p: &mut Painter) {
-    let app = App::ALL[number as usize];
+    let Some(app) = state.bar_apps.app(number) else { return };
     let place = state.bar_button(number + 1);
     let button = place.middle(min(p.px(40), place.w), p.px(40));
     let count = state.windows_of(app);
@@ -349,7 +381,7 @@ fn task(state: &State, number: u32, on: &Target, p: &mut Painter) {
     if active {
         p.fill(button, p.px(5), p.colour(Role::Hover));
     }
-    highlight(state, on, Target::new(Spot::Task, number), button, p);
+    highlight(state, on, Target::new(Spot::Task, app as u32), button, p);
     let size = p.px(26);
     apps::icon(p, app, button.middle(size, size));
     // The mark that shows an app is running: long for the one in use.
@@ -365,7 +397,9 @@ fn task(state: &State, number: u32, on: &Target, p: &mut Painter) {
 fn hint(state: &State, on: &Target, p: &mut Painter) {
     let (button, name) = match on.spot {
         Spot::Start => (state.bar_button(0), words!("Start")),
-        Spot::Task => (state.bar_button(on.index + 1), App::ALL[on.index as usize].name()),
+        Spot::Task => (state.bar_place(on), App::ALL[on.index as usize].name()),
+        Spot::Overflow => (state.overflow(), words!("More programs")),
+        Spot::Clock => (state.clock(), words!("Notifications")),
         Spot::Theme => (state.theme_button(), Action::SwitchTheme.name(state)),
         Spot::ShowDesktop => (state.corner(), Action::ShowDesktop.name(state)),
         _ => return,
@@ -378,52 +412,35 @@ fn hint(state: &State, on: &Target, p: &mut Painter) {
     p.text(Face::Caption, area, Align::Middle, name, p.colour(Role::Text));
 }
 
-fn clock(state: &State, p: &mut Painter) {
-    if state.minutes == 0 {
-        return; // Better no time than a wrong one.
-    }
-    let mut time = Line::EMPTY;
-    time.number(state.minutes / 60 % 24, 2);
-    time.add(words!(":"));
-    time.number(state.minutes % 60, 2);
-
-    // Three letters each, starting with the day of 1 January 1970.
-    let names = |all: Words, number: u32| &all.bytes()[number as usize * 3..][..3];
-    const DAYS: Words = Words::new("ThuFriSatSunMonTueWed");
-    const MONTHS: Words = Words::new("JanFebMarAprMayJunJulAugSepOctNovDec");
-    let days = state.minutes / (24 * 60);
-    let [day, month, _] = date(days);
-    let mut line = Line::EMPTY;
-    line.add(names(DAYS, days % 7));
-    line.add(words!(" "));
-    line.number(day, 1);
-    line.add(words!(" "));
-    line.add(names(MONTHS, month - 1));
-
+fn clock(state: &State, on: &Target, p: &mut Painter) {
     let place = state.clock();
+    let back = Rect { h: p.px(40), y: place.y + (place.h - p.px(40)) / 2, ..place };
+    if matches!(state.popup, Popup::Notes) {
+        p.fill(back, p.px(5), p.colour(Role::Hover));
+    }
+    highlight(state, on, Target::new(Spot::Clock, 0), back, p);
+    if state.notes.unread > 0 {
+        let size = p.px(7);
+        let dot = Rect::new(place.x + p.px(4), place.y + p.px(12), size, size);
+        p.fill(dot, size / 2, p.look.accent());
+    }
+    if state.minutes == 0 {
+        // Better no time than a wrong one.
+        let size = p.px(18);
+        p.icon(Icon::Bell, place.middle(size, size), WEIGHT, p.colour(Role::Text));
+        return;
+    }
+    let mut time = Label::new();
+    dates::time(state.minutes, state.habits.half_days != 0, &mut time);
+    let mut date = Label::new();
+    dates::short(state.minutes, state.habits.date_form, &mut date);
+
     let place = Rect { w: place.w - p.px(8), ..place };
     let half = p.px(17);
     let top = Rect::new(place.x, place.y + p.px(7), place.w, half);
     let ink = p.colour(Role::Text);
     p.text(Face::Caption, top, Align::Right, time.bytes(), ink);
-    p.text(Face::Caption, top.moved(0, half), Align::Right, line.bytes(), ink);
-}
-
-/// Day, month and year of a day counted from 1 January 1970.
-pub fn date(days: u32) -> [u32; 3] {
-    // Years are counted from March, so that the leap day comes last. 719,468 days
-    // lie between 1 March of the year 0 and 1 January 1970.
-    let days = days + 719_468;
-    let era = days / 146_097;
-    let day_of_era = days % 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let from_march = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * from_march + 2) / 5 + 1;
-    let month = if from_march < 10 { from_march + 3 } else { from_march - 9 };
-    let year = era * 400 + year_of_era + (month <= 2) as u32;
-    [day, month, year]
+    p.text(Face::Caption, top.moved(0, half), Align::Right, date.bytes(), ink);
 }
 
 // ---- Things on top of the windows ----
@@ -471,9 +488,19 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
         p.fill(Rect::new(x, search.y + p.px(9), max(p.px(1), 1), p.px(18)), 0, text);
     }
 
-    let heading = Rect::new(search.x, search.bottom() + p.px(14), search.w, p.px(24));
-    let name = if wanted.is_empty() { words!("Apps") } else { words!("Results") };
-    p.text(Face::Strong, heading, Align::Left, name, text);
+    let name = if !wanted.is_empty() {
+        words!("Results")
+    } else if state.start_all != 0 {
+        words!("All programs")
+    } else {
+        words!("Pinned")
+    };
+    p.text(Face::Strong, state.start_heading(), Align::Left, name, text);
+    let toggle = state.start_toggle();
+    if toggle.w > 0 {
+        highlight(state, on, Target::new(Spot::StartAll, 0), toggle, p);
+        p.text(Face::Body, toggle, Align::Middle, state.start_toggle_name(), p.look.accent());
+    }
 
     let foot = state.start_foot();
     p.clip(Rect { h: whole.h - foot.h, ..whole }, 0);
@@ -481,6 +508,11 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
     let mut i = 0;
     while i < count {
         let cell = state.start_item(i);
+        if let Some(group) = state.start_group(i) {
+            let row = state.start_group_row(i);
+            let row = Rect { x: row.x + p.px(12), ..row };
+            p.text(Face::Caption, row, Align::Left, group.name(), quiet);
+        }
         if cell.w > 0 {
             if state.choice == i {
                 // The pointer moves this highlight as well as the keyboard.
@@ -494,7 +526,7 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
                     focus_ring(cell, p);
                 }
             }
-            if wanted.is_empty() {
+            if state.start_tiles() {
                 start_tile(state, i, cell, p);
             } else {
                 start_row(state, i, cell, p);
@@ -504,7 +536,12 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
     }
     if count == 0 {
         let place = Rect { h: p.px(40), ..state.start_space() }.moved(p.px(4), 0);
-        p.text(Face::Body, place, Align::Left, words!("Nothing found. Try another word."), quiet);
+        let line = if wanted.is_empty() {
+            words!("Nothing is pinned. Right-click a program to pin it.")
+        } else {
+            words!("Nothing found. Try another word.")
+        };
+        p.text(Face::Body, place, Align::Left, line, quiet);
     }
     p.unclip();
 
@@ -526,6 +563,11 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
     let left = mark.right() + p.px(8);
     let name = Rect::new(left, power.y, power.right() - left, power.h);
     p.text(Face::Body, name, Align::Left, words!("Shut down"), text);
+    if state.by_keyboard != 0 && state.choice != NONE && state.choice >= count {
+        let at = state.start_stop(state.choice);
+        let place = if matches!(at.spot, Spot::StartAll) { toggle } else { power };
+        focus_ring(place, p);
+    }
 }
 
 /// An app in the start menu.
@@ -550,7 +592,9 @@ fn start_row(state: &State, number: u32, cell: Rect, p: &mut Painter) {
     let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
     let name = if let Some(app) = state.start_app(number) {
         apps::icon(p, app, picture);
-        about.add(b"App");
+        if state.search_len > 0 {
+            about.add(b"App");
+        }
         app.name().bytes()
     } else {
         let id = state.start_file(number);
@@ -570,18 +614,127 @@ fn start_row(state: &State, number: u32, cell: Rect, p: &mut Painter) {
     p.text(Face::Caption, rest, Align::Right, about.bytes(), quiet);
 }
 
-/// A short message above the taskbar.
-fn notice(state: &State, p: &mut Painter) {
-    if state.notice.is_empty() {
+/// A short message above the taskbar, or a notification that just came in.
+fn notice(state: &State, on: &Target, p: &mut Painter) {
+    let area = state.toast();
+    if area.w == 0 {
         return;
     }
-    let work = state.work();
-    let wide = p.width(Face::Body, state.notice.bytes()) + p.px(32);
-    let (w, h) = (min(wide, work.w - p.px(32)), p.px(44));
-    let area = Rect::new(work.right() - p.px(16) - w, work.bottom() - p.px(16) - h, w, h);
     panel(area, p.px(8), p);
-    let inside = Rect { x: area.x + p.px(16), w: w - p.px(30), ..area };
-    p.text(Face::Body, inside, Align::Left, state.notice.bytes(), p.colour(Role::Text));
+    let text = p.colour(Role::Text);
+    let pad = p.px(16);
+    if state.notice_app == 0 {
+        let inside = Rect { x: area.x + pad, w: area.w - p.px(30), ..area };
+        p.text(Face::Body, inside, Align::Left, state.notice.bytes(), text);
+        return;
+    }
+    highlight(state, on, Target::new(Spot::Toast, 0), area, p);
+    let app = App::ALL[state.notice_app as usize - 1];
+    note(app, state.notice_title.bytes(), state.notice.bytes(), &[], area, p);
+}
+
+/// What a notification says, next to the icon of its program.
+fn note(app: App, title: &[u8], text: &[u8], time: &[u8], area: Rect, p: &mut Painter) {
+    let pad = p.px(14);
+    let size = p.px(32);
+    apps::icon(p, app, Rect::new(area.x + pad, area.y + (area.h - size) / 2, size, size));
+    let x = area.x + pad + size + p.px(12);
+    let w = area.right() - x - pad;
+    let half = p.px(22);
+    let top = Rect::new(x, area.y + (area.h - 2 * half) / 2, w, half);
+    let (ink, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
+    let side = if time.is_empty() { 0 } else { p.width(Face::Caption, time) + p.px(10) };
+    p.text(Face::Strong, Rect { w: w - side, ..top }, Align::Left, title, ink);
+    p.text(Face::Caption, top, Align::Right, time, quiet);
+    p.text(Face::Body, top.moved(0, half), Align::Left, text, quiet);
+}
+
+fn notes(state: &State, on: &Target, p: &mut Painter) {
+    let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
+    panel(state.notes_panel(), p.px(10), p);
+    let mut date = Label::new();
+    if state.minutes > 0 {
+        dates::long(state.minutes, &mut date);
+    } else {
+        date.add(b"The date is not known");
+    }
+    p.text(Face::Strong, state.notes_date(), Align::Left, date.bytes(), text);
+    p.text(Face::Body, state.notes_heading(), Align::Left, words!("Notifications"), quiet);
+    let clear = state.notes_clear();
+    if clear.w > 0 {
+        highlight(state, on, Target::new(Spot::NotesClear, 0), clear, p);
+        p.text(Face::Body, clear, Align::Middle, words!("Clear all"), p.look.accent());
+    }
+    let mut i = 0;
+    while let Some(item) = state.notes.get(i) {
+        let row = state.note_row(i);
+        if row.w > 0 {
+            p.fill(row, p.px(8), p.colour(Role::Card));
+            if state.choice == i {
+                p.fill(row, p.px(8), p.colour(Role::Hover));
+            }
+            p.outline(row, p.px(8), 1.0, p.colour(Role::Outline));
+            let mut time = Label::new();
+            if item.minutes > 0 {
+                dates::time(item.minutes, state.habits.half_days != 0, &mut time);
+            }
+            note(item.app, item.title.bytes(), item.text.bytes(), time.bytes(), row, p);
+        }
+        i += 1;
+    }
+    if i == 0 {
+        let space = state.notes_space();
+        let place = Rect { h: p.px(60), y: space.y + space.h / 3, ..space };
+        p.text(Face::Body, place, Align::Middle, words!("No notifications"), quiet);
+    }
+    let foot = state.notes_quiet();
+    p.fill(Rect { x: foot.x + 1, w: foot.w - 2, h: 1, ..foot }, 0, p.colour(Role::Edge));
+    let inside = Rect { x: foot.x + p.px(20), w: foot.w - p.px(40), ..foot };
+    p.text(Face::Body, inside, Align::Left, words!("Do not disturb"), text);
+    let (w, h) = (p.px(40), p.px(20));
+    let pill = Rect::new(inside.right() - w, foot.y + (foot.h - h) / 2, w, h);
+    let lit = on.is(Spot::NotesQuiet, 0);
+    control::switch(p, pill, state.habits.quiet != 0, lit, 100);
+    if state.by_keyboard != 0 && state.choice != NONE {
+        let at = state.notes_stop(state.choice);
+        focus_ring(
+            match at.spot {
+                Spot::Note => state.note_row(at.index),
+                Spot::NotesClear => clear,
+                _ => pill.inset(-p.px(4)),
+            },
+            p,
+        );
+    }
+}
+
+/// The list of a drop-down, or the programs that have no room on the taskbar.
+fn choices(state: &State, p: &mut Painter) {
+    panel(state.list_panel(), p.px(8), p);
+    let text = p.colour(Role::Text);
+    let mut i = 0;
+    while i < state.list_count() {
+        let row = state.list_row(i);
+        if row.w > 0 {
+            if state.choice == i {
+                p.fill(row.inset(1), p.px(5), p.colour(Role::Hover));
+            }
+            let mut left = row.x + p.px(12);
+            if let Some(app) = state.list_app(i) {
+                let size = p.px(20);
+                apps::icon(p, app, Rect::new(left, row.y + (row.h - size) / 2, size, size));
+                left += size + p.px(10);
+            } else if state.list_now == i {
+                let mark = Rect { x: row.x, w: p.px(3), ..row.middle(p.px(3), p.px(16)) };
+                p.fill(mark, p.px(1), p.look.accent());
+            }
+            let mut name = Label::new();
+            state.list_text(i, &mut name);
+            let place = Rect { x: left, w: row.right() - left - p.px(8), ..row };
+            p.text(Face::Body, place, Align::Left, name.bytes(), text);
+        }
+        i += 1;
+    }
 }
 
 fn menu(state: &State, p: &mut Painter) {
@@ -724,29 +877,5 @@ fn resize_pointer(state: &State, edges: u32, p: &mut Painter) {
         line(at(9.0, 0.0), at(5.0, 4.0));
         line(at(9.0, 0.0), at(5.0, -4.0));
         pass += 1;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates_are_right() {
-        assert_eq!(date(0), [1, 1, 1970]);
-        assert_eq!(date(59), [1, 3, 1970]);
-        assert_eq!(date(11_016), [29, 2, 2000]);
-        assert_eq!(date(11_017), [1, 3, 2000]);
-        assert_eq!(date(20_805), [18, 12, 2026]);
-        // Every day follows the one before it, for 100 years.
-        let mut last = date(0);
-        for day in 1..36_525 {
-            let now = date(day);
-            let next_day = now == [last[0] + 1, last[1], last[2]] && now[0] <= 31;
-            let next_month = now == [1, last[1] + 1, last[2]] && last[0] >= 28;
-            let next_year = now == [1, 1, last[2] + 1] && last[..2] == [31, 12];
-            assert!(next_day || next_month || next_year, "{last:?} then {now:?}");
-            last = now;
-        }
     }
 }

@@ -11,7 +11,7 @@ use chos_desktop::list::{Bin, CROWDED, Form, List, Shape};
 use chos_desktop::shade::shade;
 use chos_desktop::state::{NONE, Popup, Spot, WINDOWS};
 use chos_desktop::theme::{ACCENTS, TINTS};
-use common::{Desk, centre, zeroed};
+use common::{Desk, built, centre, zeroed};
 
 /// Colours single pixels of a picture, by going through every shape.
 struct Eye {
@@ -218,7 +218,7 @@ fn small_copies_of_all_windows_fit_in_the_switcher() {
     for (width, height) in [(1920, 1080), (2560, 1440), (1280, 800)] {
         let mut d = Desk::new(width, height);
         for i in 0..WINDOWS {
-            d.open_app(App::ALL[i % App::ALL.len()]);
+            d.open_app(built()[i % built().len()]);
         }
         let count = d.count;
         assert!(count >= 10);
@@ -280,11 +280,13 @@ fn names_appear_over_the_taskbar() {
         let place = common::script::find(d.look_at(), words);
         place.is_ok_and(|(_, y)| y > bar.y - 60 && y < bar.y)
     };
-    for app in App::ALL {
+    // A program that is not pinned has a button while it is open.
+    d.open_app(App::About);
+    for app in built() {
         let name = String::from_utf8(app.name().bytes().to_vec()).unwrap();
         d.go((800, 300));
         assert!(!hint(&mut d, &name), "{name} is there without the pointer");
-        d.go(centre(d.bar_button(app as u32 + 1)));
+        d.go(centre(d.task_button(app)));
         assert!(hint(&mut d, &name), "{name} is missing");
     }
     // Not on top of an open menu.

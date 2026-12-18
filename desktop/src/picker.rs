@@ -6,6 +6,7 @@ use chos_shell::text::{Text, find_byte};
 
 use crate::apps::{Act, Input};
 use crate::clipboard::Clipboard;
+use crate::control::{CHOSEN, MAIN, OWN, Part, Ui, Widget};
 use crate::draw::{Align, Painter};
 use crate::event::key;
 use crate::field::Field;
@@ -14,17 +15,16 @@ use crate::geom::{Rect, Scale, max, min};
 use crate::icon::{self, Icon};
 use crate::listing::Listing;
 use crate::metrics::Metrics;
-use crate::state::{NONE, SHIFT};
+use crate::state::{ALT, NONE, SHIFT};
 use crate::theme::Role;
 use crate::words;
+use crate::words::Words;
 
 #[repr(C)]
 pub struct Picker {
     list: Listing,
     /// The highlighted row, or [`NONE`].
     row: u32,
-    /// What the left button went down on.
-    pressed: u32,
     /// 1 to choose a name to save under.
     saving: u32,
     field: Field,
@@ -41,10 +41,15 @@ pub enum Outcome {
     Chosen = 2,
 }
 
-const UP: u32 = 1;
-const YES: u32 = 2;
-const NO: u32 = 3;
-const FIELD: u32 = 4;
+// The numbers of its parts.
+const UP: u32 = 0xb001;
+const YES: u32 = 0xb002;
+const NO: u32 = 0xb003;
+const FIELD: u32 = 0xb004;
+const PATH: u32 = 0xb005;
+const LIST: u32 = 0xb006;
+/// The rows of the list come after this.
+const FILES: u32 = 0x1_0000;
 
 const ROW: i32 = 30;
 
@@ -94,7 +99,6 @@ impl Picker {
     /// Starts in a folder. `name` is the first suggestion.
     pub fn open(&mut self, files: &Files, folder: Id, home: Id, saving: bool, name: &[u8]) {
         self.saving = saving as u32;
-        self.pressed = 0;
         self.message.clear();
         self.field.set(name);
         // Select the part before the dot, which is what people want to change.
@@ -175,7 +179,18 @@ impl Picker {
         Outcome::Chosen
     }
 
-    /// `body` is the inside of the window, starting at 0, 0.
+    /// One of its buttons was pressed.
+    pub fn press(&mut self, files: &Files, id: u32) -> Outcome {
+        match id {
+            UP => self.go_up(files),
+            YES => return self.agree(files),
+            NO => return Outcome::Cancelled,
+            _ => {}
+        }
+        Outcome::Nothing
+    }
+
+    /// Everything else. `body` is the inside of the window, starting at 0, 0.
     #[allow(clippy::too_many_arguments)]
     pub fn event(
         &mut self,
@@ -187,49 +202,23 @@ impl Picker {
         held: u32,
         input: &Input,
     ) -> Outcome {
-        let plan = plan(scale, body);
-        let (x, y) = (input.x, input.top);
-        let mut under = 0;
-        let spots = [(plan.up, UP), (plan.yes, YES), (plan.no, NO), (plan.field, FIELD)];
-        let mut i = 0;
-        while i < spots.len() {
-            if spots[i].0.contains(x, y) {
-                under = spots[i].1;
-            }
-            i += 1;
-        }
+        let field = plan(scale, body).field;
         match input.act {
-            Act::Press => {
-                self.pressed = under;
-                if under == FIELD {
-                    self.row = NONE;
-                    self.field.press(metrics, scale, plan.field, x, held & SHIFT != 0);
-                } else if plan.list.contains(x, y) {
-                    let row = (input.y - plan.list.y) / scale.px(ROW);
-                    let row = if row < self.list.count as i32 { row as u32 } else { NONE };
-                    self.choose(files, row);
-                    if input.code == 1 && row != NONE {
-                        return self.agree(files);
-                    }
+            Act::Press if input.part == FIELD => {
+                self.row = NONE;
+                self.field.press(metrics, scale, field, input.x, held & SHIFT != 0);
+            }
+            Act::Press if input.part == LIST => self.choose(files, NONE),
+            Act::Press if input.part >= FILES => {
+                self.choose(files, input.part - FILES);
+                if input.code == 1 {
+                    return self.agree(files);
                 }
             }
-            Act::Drag => {
-                if self.pressed == FIELD {
-                    self.field.press(metrics, scale, plan.field, x, true);
-                }
+            Act::Drag if input.part == FIELD => {
+                self.field.press(metrics, scale, field, input.x, true);
             }
-            Act::Release => {
-                let pressed = self.pressed;
-                self.pressed = 0;
-                if pressed == under {
-                    match pressed {
-                        UP => self.go_up(files),
-                        YES => return self.agree(files),
-                        NO => return Outcome::Cancelled,
-                        _ => {}
-                    }
-                }
-            }
+            Act::Press | Act::Drag | Act::Release | Act::Menu => {}
             Act::Char => {
                 self.row = NONE;
                 self.field.typed(input.code);
@@ -237,6 +226,7 @@ impl Picker {
             Act::Key => match input.code {
                 key::ENTER => return self.agree(files),
                 key::ESCAPE => return Outcome::Cancelled,
+                key::UP if held & ALT != 0 => self.go_up(files),
                 key::UP | key::DOWN if self.list.count > 0 => {
                     let last = self.list.count - 1;
                     let row = match self.row {
@@ -249,9 +239,53 @@ impl Picker {
                 }
                 code => self.field.key(code, held, clipboard),
             },
-            Act::Menu => {}
         }
         Outcome::Nothing
+    }
+
+    /// The name of the button that agrees.
+    fn yes(&self) -> Words {
+        if self.saving != 0 { words!("Save") } else { words!("Open") }
+    }
+
+    fn row_place(list: Rect, scale: Scale, scroll: i32, row: u32) -> Rect {
+        let h = scale.px(ROW);
+        let y = list.y - scroll + row as i32 * h;
+        Rect::new(list.x + scale.px(6), y, list.w - scale.px(22), h).inset(1)
+    }
+
+    /// While it is open, these are the only parts of the window.
+    pub fn parts(&self, scale: Scale, body: Rect, files: &Files, scroll: i32, ui: &mut Ui) {
+        let plan = plan(scale, body);
+        ui.add(Part::new(Widget::Tool, UP, plan.up).icon(Icon::Up), words!("Up one folder"));
+        let mut path = Text::<PATH_TEXT>::new();
+        if ui.reads() && files.path(self.list.folder, Style::Windows, &mut path).is_err() {
+            path.clear();
+        }
+        ui.add_with(Part::new(Widget::Note, PATH, plan.path).with(OWN), b"Folder", path.bytes());
+        if ui.open(Part::new(Widget::List, LIST, plan.list), words!("Files")) {
+            let old = ui.narrow(plan.list, true);
+            let mut row = (scroll / scale.px(ROW)) as u32;
+            while row < self.list.count && !ui.is_done() {
+                let place = Picker::row_place(plan.list, scale, scroll, row);
+                if place.y >= plan.list.bottom() {
+                    break;
+                }
+                let id = self.list.row(row);
+                let kind: &[u8] = if files.is_folder(id) { b"folder" } else { b"file" };
+                let part = Part::new(Widget::Row, FILES + row, place)
+                    .when(self.row == row, CHOSEN)
+                    .with(OWN);
+                ui.add_with(part, files.windows_name(id), kind);
+                row += 1;
+            }
+            ui.widen(old, true);
+            ui.close();
+        }
+        let field = Part::new(Widget::Field, FIELD, plan.field).with(OWN);
+        ui.add_with(field, b"Name", self.field.bytes());
+        ui.add(Part::new(Widget::Button, YES, plan.yes).with(MAIN), self.yes());
+        ui.add(Part::new(Widget::Button, NO, plan.no), words!("Cancel"));
     }
 
     fn go_up(&mut self, files: &Files) {
@@ -259,6 +293,7 @@ impl Picker {
         self.look(files, up);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
         p: &mut Painter,
@@ -267,12 +302,11 @@ impl Picker {
         body: Rect,
         scroll: i32,
         mark: bool,
+        pressed: u32,
     ) {
         p.fill(body, 0, p.colour(Role::Page));
         let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
         let plan = plan(p.scale, body);
-        p.hover(plan.up, p.px(5), self.pressed == UP);
-        p.labelled(plan.up, Icon::Up, &[], text);
         let mut path = Text::<PATH_TEXT>::new();
         if files.path(self.list.folder, Style::Windows, &mut path).is_err() {
             path.clear();
@@ -283,15 +317,14 @@ impl Picker {
         p.fill(Rect { y: plan.list.bottom(), h: 1, ..plan.list }, 0, line);
 
         let old = p.narrow(plan.list);
-        let h = p.px(ROW);
-        let mut row = (scroll / h) as u32;
+        let mut row = (scroll / p.px(ROW)) as u32;
         while row < self.list.count {
-            let place = Rect { y: plan.list.y - scroll + row as i32 * h, h, ..plan.list }.inset(1);
+            let back = Picker::row_place(plan.list, p.scale, scroll, row);
+            let place = Rect { x: plan.list.x + 1, w: plan.list.w - 2, ..back };
             if place.y >= plan.list.bottom() {
                 break;
             }
             let id = self.list.row(row);
-            let back = Rect { x: place.x + p.px(6), w: place.w - p.px(22), ..place };
             p.row(back, self.row == row, true);
             let size = p.px(16);
             let picture = Rect::new(place.x + p.px(16), place.y + (place.h - size) / 2, size, size);
@@ -319,9 +352,8 @@ impl Picker {
         p.widen(old);
 
         self.field.draw(p, metrics, plan.field, mark);
-        let yes = if self.saving != 0 { words!("Save") } else { words!("Open") };
-        p.button(plan.yes, yes, true, self.pressed == YES);
-        p.button(plan.no, words!("Cancel"), false, self.pressed == NO);
+        let scale = p.scale;
+        self.parts(scale, body, files, scroll, &mut Ui::paint(p, pressed));
     }
 
     pub fn check(&self) -> Result<(), &'static str> {

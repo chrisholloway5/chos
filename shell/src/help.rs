@@ -56,6 +56,8 @@ pub const EXIT: u32 = 37;
 pub const TRUE: u32 = 38;
 pub const FALSE: u32 = 39;
 pub const OPEN: u32 = 40;
+pub const DESCRIBE: u32 = 41;
+pub const NOTIFY: u32 = 42;
 
 /// A name that can be typed.
 #[derive(Clone, Copy)]
@@ -75,7 +77,7 @@ const fn windows(name: &[u8], command: u32) -> Name {
     Name { packed: pack(name), command, windows: 1 }
 }
 
-pub const NAMES: usize = 59;
+pub const NAMES: usize = 61;
 
 /// Every name, in alphabetical order for Tab completion.
 static TABLE: [Name; NAMES] = [
@@ -90,6 +92,7 @@ static TABLE: [Name; NAMES] = [
     linux(b"date", DATE),
     windows(b"del", RM),
     linux(b"df", DF),
+    linux(b"describe", DESCRIBE),
     windows(b"dir", DIR),
     linux(b"echo", ECHO),
     linux(b"env", SET),
@@ -111,6 +114,7 @@ static TABLE: [Name; NAMES] = [
     linux(b"mkdir", MKDIR),
     windows(b"move", MV),
     linux(b"mv", MV),
+    linux(b"notify", NOTIFY),
     linux(b"open", OPEN),
     linux(b"ps", PS),
     linux(b"pwd", PWD),
@@ -261,14 +265,14 @@ pub fn slash_option(command: u32, windows: bool, text: &[u8]) -> u32 {
 /// How many names a command needs at least.
 pub fn least_names(command: u32) -> u32 {
     match command {
-        MKDIR | RM | RMDIR | TOUCH | GREP | KILL | UNSET | RESTORE => 1,
+        MKDIR | RM | RMDIR | TOUCH | GREP | KILL | UNSET | RESTORE | NOTIFY => 1,
         CP | MV | REN | CHMOD => 2,
         _ => 0,
     }
 }
 
 /// The lines that `help` shows.
-pub const LIST_LINES: usize = 32;
+pub const LIST_LINES: usize = 33;
 
 pub fn list_line(line: usize) -> &'static [u8] {
     match line {
@@ -284,25 +288,26 @@ pub fn list_line(line: usize) -> &'static [u8] {
         9 => b"  rm, del, rmdir, rd   Delete for good\n",
         10 => b"  trash, restore       Use the Recycle Bin\n",
         11 => b"  open, start          Open a file or folder in a window\n",
-        12 => b"  find                 Find files by name\n",
-        13 => b"  grep, findstr        Find text in files\n",
-        14 => b"  head, tail           Show the first or last lines\n",
-        15 => b"  sort, wc             Sort lines, count lines and words\n",
-        16 => b"  chmod                Change permissions\n",
-        17 => b"  ps, tasklist         List running programs\n",
-        18 => b"  kill, taskkill       End a program\n",
-        19 => b"  free, df             Show free memory and free disk space\n",
-        20 => b"  date, whoami         Show the date, show your name\n",
-        21 => b"  uname, ver           Show the version of the system\n",
-        22 => b"  set, export, unset   Change variables\n",
-        23 => b"  history              List the commands you typed\n",
-        24 => b"  clear, cls           Clear the screen\n",
-        25 => b"  exit                 Close the command line\n",
-        26 => b"\nJoining commands:\n",
-        27 => b"  a | b        give the output of a to b\n",
-        28 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
-        29 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
-        30 => b"  *.txt        all names that fit (? is one letter)\n",
+        12 => b"  describe, notify     Put the screen in words, show a notification\n",
+        13 => b"  find                 Find files by name\n",
+        14 => b"  grep, findstr        Find text in files\n",
+        15 => b"  head, tail           Show the first or last lines\n",
+        16 => b"  sort, wc             Sort lines, count lines and words\n",
+        17 => b"  chmod                Change permissions\n",
+        18 => b"  ps, tasklist         List running programs\n",
+        19 => b"  kill, taskkill       End a program\n",
+        20 => b"  free, df             Show free memory and free disk space\n",
+        21 => b"  date, whoami         Show the date, show your name\n",
+        22 => b"  uname, ver           Show the version of the system\n",
+        23 => b"  set, export, unset   Change variables\n",
+        24 => b"  history              List the commands you typed\n",
+        25 => b"  clear, cls           Clear the screen\n",
+        26 => b"  exit                 Close the command line\n",
+        27 => b"\nJoining commands:\n",
+        28 => b"  a | b        give the output of a to b\n",
+        29 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
+        30 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
+        31 => b"  *.txt        all names that fit (? is one letter)\n",
         _ => b"  $HOME        the value of a variable (%HOME% is the same)\n",
     }
 }
@@ -414,6 +419,11 @@ Ask a program to close. -9 and /f stop it at once, and unsaved work is lost.\n"
             b"open [name]    start [name]\n\
 Open a file or folder in a window. Without a name, open this folder.\n"
         }
+        DESCRIBE => {
+            b"describe\n\
+Show everything on the screen in words: what it is, its name and how it is set.\n"
+        }
+        NOTIFY => b"notify text ...\nShow a notification. It stays in the list behind the clock.\n",
         FREE => b"free [-h] [-m]\nShow how much memory is in use, in KiB. -m uses MiB.\n",
         DF => b"df [-h]\nShow how full the drive is, in KiB.\n",
         HISTORY => b"history [-c]\nList the commands you typed. -c forgets them.\n",

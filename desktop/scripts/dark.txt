@@ -43,6 +43,8 @@ click Cancel
 open settings
 key Tab
 key Tab
+key Tab
+key Tab
 key Right
 key Right
 shot 09-small-settings

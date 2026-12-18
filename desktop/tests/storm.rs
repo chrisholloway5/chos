@@ -1,4 +1,4 @@
-//! A million random events, and proof that sorting shapes into squares does not
+//! Five million random events, and proof that sorting shapes into squares does not
 //! change the picture.
 
 mod common;
@@ -12,12 +12,12 @@ use chos_desktop::font::{self, Font};
 use chos_desktop::layout::layout;
 use chos_desktop::list::{Bin, CROWDED, List, SHAPES, TEXT, tiles};
 use chos_desktop::shade::shade;
-use chos_desktop::state::{Hold, State, WINDOWS};
+use chos_desktop::state::{Hold, NONE, State, WINDOWS};
 use chos_desktop::storm::Storm;
-use common::zeroed;
+use common::{built, zeroed};
 
 const SEEDS: u64 = 10;
-const EVENTS: u32 = 100_000;
+const EVENTS: u32 = 500_000;
 
 /// Draws the state and checks that everything fits and makes sense.
 fn check_list(state: &State, list: &mut List) {
@@ -55,7 +55,7 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
         seen.insert(format!("preview {:?}", state.drag.preview));
         seen.insert(format!("scale {}", state.look.scale));
         seen.insert(format!("{} windows", state.count));
-        if state.active != chos_desktop::state::NONE {
+        if state.active != NONE {
             seen.insert(format!("app {:?}", state.window(state.active).app));
             seen.insert(format!("snap {:?}", state.window(state.active).snap));
             if state.window(state.active).scroll > 0 {
@@ -67,6 +67,13 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
             ("notice", !state.notice.is_empty()),
             ("file found", state.found_count > 0),
             ("leaving", state.leaving != 0),
+            ("noted", state.notes.count > 1),
+            ("pinned", state.is_pinned(App::About)),
+            ("all programs", state.start_all != 0),
+            ("on top", (0..WINDOWS).any(|w| state.shows(w as u32) && state.windows[w].top != 0)),
+            ("overflow", state.bar_is_full()),
+            ("told", !state.apps.system.told.is_empty()),
+            ("focus", state.active != NONE && state.window(state.active).focus != 0),
         ] {
             if happened {
                 seen.insert(name.into());
@@ -88,7 +95,7 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
 }
 
 #[test]
-fn a_million_random_events_leave_the_desktop_in_order() {
+fn millions_of_random_events_leave_the_desktop_in_order() {
     let runs: Vec<_> = std::thread::scope(|s| {
         let threads: Vec<_> = (1..=SEEDS).map(|seed| s.spawn(move || storm(seed))).collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
@@ -96,10 +103,15 @@ fn a_million_random_events_leave_the_desktop_in_order() {
     let seen: HashSet<_> = runs.iter().flat_map(|r| r.0.iter().cloned()).collect();
     // A storm that never gets anywhere would prove nothing.
     let mut expected: Vec<String> = Vec::new();
-    for name in ["Start", "Menu", "Switcher", "Move", "Resize", "Scroll", "App", "scrolled"] {
+    let popups = ["Start", "Menu", "Switcher", "List", "Notes", "Bar"];
+    expected.extend(popups.map(String::from));
+    for name in ["Move", "Resize", "Scroll", "App", "scrolled"] {
         expected.push(name.into());
     }
-    for name in ["busy", "notice", "file found", "leaving", "unsaved"] {
+    for name in ["busy", "notice", "file found", "leaving", "unsaved", "noted", "pinned"] {
+        expected.push(name.into());
+    }
+    for name in ["all programs", "on top", "overflow", "told", "focus"] {
         expected.push(name.into());
     }
     for snap in
@@ -109,7 +121,7 @@ fn a_million_random_events_leave_the_desktop_in_order() {
         expected.push(format!("preview {snap}"));
     }
     expected.extend([1, 2, 4, 5, 6, 8, 9, 10].map(|e| format!("edges {e}")));
-    expected.extend(App::ALL.map(|a| format!("app {a:?}")));
+    expected.extend(built().into_iter().map(|a| format!("app {a:?}")));
     expected.extend((0..3).map(|s| format!("scale {s}")));
     expected.extend((0..=WINDOWS).map(|n| format!("{n} windows")));
     for what in expected {

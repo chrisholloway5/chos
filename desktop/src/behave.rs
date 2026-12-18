@@ -6,17 +6,13 @@ use crate::event::{Event, Kind, key};
 use crate::geom::limit;
 use crate::place::{Action, ICONS};
 use crate::state::{
-    ALT, CTRL, Click, Hold, NAME, NONE, Popup, SCREEN_MAX, SCREEN_MIN, SEARCH, SHIFT, SUPER, Snap,
-    Spot, State, Target, WINDOWS,
+    ALT, CTRL, Click, Hold, NAME, NONE, Popup, SCREEN_MAX, SCREEN_MIN, SEARCH, SENT, SHIFT, SUPER,
+    Sent, Snap, Spot, State, Target, WINDOWS,
 };
 use crate::theme::TINTS;
 
-/// How soon a second press must follow to count as a double click.
-const DOUBLE_MS: u32 = 500;
 /// How long the typing mark stays on, and then off.
 const BLINK_MS: u32 = 530;
-/// How long a short message stays.
-const NOTICE_MS: u32 = 5000;
 
 /// Changes the desktop in answer to one event. Any event is safe, in any order.
 pub fn event(state: &mut State, e: &Event) {
@@ -26,9 +22,31 @@ pub fn event(state: &mut State, e: &Event) {
         Kind::Tick | Kind::Frame | Kind::CardMemory | Kind::OurMemory | Kind::CardName
     );
     handle(state, e);
+    handle_sent(state);
     apps::after(state);
     if !quiet {
         state.changed = 1;
+    }
+}
+
+/// Handles what a program typed, as if it came from the keyboard.
+fn handle_sent(state: &mut State) {
+    let mut i = 0;
+    // What these keys do may send more, but only so much at a time.
+    while i < state.sent_count && i < SENT as u32 {
+        let sent = state.sent[i as usize];
+        i += 1;
+        if sent.kind == 1 {
+            typed(state, sent.code);
+        } else {
+            key_down(state, sent.code);
+            key_up(state, sent.code);
+        }
+        state.changed = 1;
+    }
+    while state.sent_count > 0 {
+        state.sent_count -= 1;
+        state.sent[state.sent_count as usize] = Sent { kind: 0, code: 0 };
     }
 }
 
@@ -100,7 +118,7 @@ fn tick(state: &mut State, e: &Event) {
     let local = (seconds / 60) as i64 + zone as i64;
     let minutes = if seconds > 0 && local > 0 { local as u32 } else { 0 };
     let blinks = matches!(state.popup, Popup::Start)
-        || state.active != NONE && apps::blinks(state.window(state.active).app);
+        || state.active != NONE && state.window(state.active).app.blinks();
     let blinked = old / BLINK_MS != e.code / BLINK_MS && blinks;
     if minutes != state.minutes || old / 60_000 != e.code / 60_000 || blinked {
         state.changed = 1;
@@ -114,8 +132,9 @@ fn tick(state: &mut State, e: &Event) {
     if !known && seconds != 0 {
         apps::clock_is_known(state);
     }
-    if !state.notice.is_empty() && e.code.wrapping_sub(state.notice_ms) > NOTICE_MS {
-        state.notice.clear();
+    let shown = e.code.wrapping_sub(state.notice_ms);
+    if !state.notice.is_empty() && shown > state.notice_time() {
+        state.hide_notice();
         state.changed = 1;
     }
     apps::tasks::tick(state, old, e.code);
@@ -126,6 +145,24 @@ impl State {
     /// True while the blinking typing mark is visible.
     pub fn caret_on(&self) -> bool {
         (self.ms / BLINK_MS) & 1 == 0
+    }
+
+    /// Types a character in the window that has the keyboard, for an on-screen keyboard.
+    pub fn send_char(&mut self, code: u32) {
+        self.send(Sent { kind: 1, code });
+    }
+
+    /// Presses a key from [`key`] there. Ctrl, Shift, Alt and the Windows key are held down by
+    /// changing `held`.
+    pub fn send_key(&mut self, code: u32) {
+        self.send(Sent { kind: 2, code });
+    }
+
+    fn send(&mut self, sent: Sent) {
+        if (self.sent_count as usize) < SENT {
+            self.sent[self.sent_count as usize] = sent;
+            self.sent_count += 1;
+        }
     }
 }
 
@@ -147,9 +184,9 @@ fn card_name(state: &mut State, e: &Event) {
 fn move_to(state: &mut State, x: i32, y: i32) {
     state.pointer_x = limit(x, 0, state.screen_w - 1);
     state.pointer_y = limit(y, 0, state.screen_h - 1);
-    if matches!(state.popup, Popup::Menu | Popup::Start) {
+    if matches!(state.popup, Popup::Menu | Popup::Start | Popup::List | Popup::Notes) {
         let on = state.hit(state.pointer_x, state.pointer_y);
-        if matches!(on.spot, Spot::MenuItem | Spot::StartItem) {
+        if matches!(on.spot, Spot::MenuItem | Spot::StartItem | Spot::ListItem | Spot::Note) {
             state.choice = on.index;
             // The highlight now follows the mouse, so it needs no frame.
             state.by_keyboard = 0;
@@ -162,7 +199,7 @@ fn tell_app(state: &mut State, slot: u32, act: Act, code: u32) {
     let x = state.pointer_x - body.x;
     let top = state.pointer_y - body.y;
     let y = top + state.window(slot).scroll;
-    apps::event(state, slot, &Input { act, code, x, y, top });
+    apps::event(state, slot, &Input { act, code, x, y, top, part: 0 });
     // The app may have changed how tall it is, or closed the window.
     if state.window(slot).open != 0 {
         state.settle_scroll(slot);
@@ -184,9 +221,23 @@ fn left_down(state: &mut State) {
             | Spot::MenuItem
             | Spot::SwitcherPanel
             | Spot::SwitcherItem
+            | Spot::StartAll
+            | Spot::ListPanel
+            | Spot::ListItem
+            | Spot::NotesPanel
+            | Spot::Note
+            | Spot::NotesClear
+            | Spot::NotesQuiet
     );
-    // The start button closes the start menu itself, when the button comes up.
-    let toggles = matches!(on.spot, Spot::Start) && matches!(state.popup, Popup::Start);
+    // These close what they opened themselves, when the button comes up.
+    let toggles = match state.popup {
+        Popup::Start => matches!(on.spot, Spot::Start),
+        Popup::Notes => matches!(on.spot, Spot::Clock),
+        Popup::List => {
+            matches!(on.spot, Spot::Overflow) && matches!(state.menu_for.spot, Spot::Overflow)
+        }
+        _ => false,
+    };
     if !in_popup && !toggles {
         state.popup = Popup::None;
     }
@@ -195,7 +246,7 @@ fn left_down(state: &mut State) {
     let last = state.click;
     let near = state.px(4);
     let double = last.target.same(&on)
-        && state.ms.wrapping_sub(last.ms) < DOUBLE_MS
+        && state.ms.wrapping_sub(last.ms) < state.habits.double_ms
         && (state.pointer_x - last.x).abs() <= near
         && (state.pointer_y - last.y).abs() <= near;
     state.click = Click { target: on, ms: state.ms, x: state.pointer_x, y: state.pointer_y };
@@ -269,6 +320,28 @@ fn activate(state: &mut State, on: &Target) {
     match on.spot {
         Spot::Start => toggle_start(state),
         Spot::Task => state.press_task(App::ALL[on.index as usize]),
+        Spot::Overflow => {
+            if matches!(state.popup, Popup::List) {
+                state.popup = Popup::None;
+            } else {
+                let area = state.overflow();
+                state.open_list(Target::new(Spot::Overflow, 0), area, -1);
+            }
+        }
+        Spot::Clock => state.toggle_notes(),
+        Spot::Toast => {
+            let app = state.notice_app;
+            state.hide_notice();
+            if app != 0 {
+                // The newest is the one that was shown.
+                state.open_note(0);
+            }
+        }
+        Spot::StartAll => state.show_start(state.start_all == 0),
+        Spot::ListItem => state.choose(on.index),
+        Spot::Note => state.open_note(on.index),
+        Spot::NotesClear => state.clear_notes(),
+        Spot::NotesQuiet => state.habits.quiet ^= 1,
         Spot::Theme => state.look.dark ^= 1,
         Spot::ShowDesktop => state.show_desktop(),
         Spot::StartItem => {
@@ -305,10 +378,9 @@ fn activate(state: &mut State, on: &Target) {
 
 /// Opens what an icon on the desktop stands for.
 fn open_icon(state: &mut State, number: u32) {
-    if number < apps::COUNT {
-        state.open(App::ALL[number as usize]);
-    } else {
-        apps::open_bin(state);
+    match state.icon_app(number) {
+        Some(app) => state.open(app),
+        None => apps::open_bin(state),
     }
 }
 
@@ -319,6 +391,12 @@ fn perform(state: &mut State, action: Action) {
         Action::OpenIcon => open_icon(state, about),
         Action::NewWindow => state.open(App::ALL[about as usize]),
         Action::CloseWindows => state.close_app(App::ALL[about as usize]),
+        Action::PinToBar => state.pin(App::ALL[about as usize], true),
+        Action::UnpinFromBar => state.pin(App::ALL[about as usize], false),
+        Action::PinToStart => state.start_pins.add(App::ALL[about as usize]),
+        Action::UnpinFromStart => state.start_pins.remove(App::ALL[about as usize]),
+        Action::KeepOnTop => state.keep_on_top(about, true),
+        Action::StopOnTop => state.keep_on_top(about, false),
         Action::Restore => state.snap(about, Snap::Free),
         Action::Minimise => state.minimise(about),
         Action::Maximise => state.snap(about, Snap::Full),
@@ -353,12 +431,7 @@ fn toggle_start(state: &mut State) {
     if matches!(state.popup, Popup::Start) {
         state.popup = Popup::None;
     } else {
-        state.cancel_drag();
-        state.popup = Popup::Start;
-        state.search_len = 0;
-        state.found_count = 0;
-        state.start_first = 0;
-        state.choice = NONE;
+        state.open_start();
     }
 }
 
@@ -379,10 +452,20 @@ fn right_up(state: &mut State) {
                 state.active = NONE;
                 state.icon = on.index;
             }
-            state.open_menu(on);
+            state.open_menu(on, state.pointer_x, state.pointer_y);
         }
+        Spot::StartItem => start_item_menu(state, on.index, state.pointer_x, state.pointer_y),
         Spot::MenuPanel | Spot::MenuItem => {}
+        Spot::StartPanel | Spot::ListPanel | Spot::ListItem | Spot::NotesPanel | Spot::Note => {}
         _ => state.popup = Popup::None,
+    }
+}
+
+/// The menu of a program in the start menu.
+fn start_item_menu(state: &mut State, place: u32, x: i32, y: i32) {
+    if let Some(app) = state.start_app(place) {
+        // The start menu closes, so the menu remembers the program instead of the place.
+        state.open_menu(Target::new(Spot::StartItem, app as u32), x, y);
     }
 }
 
@@ -395,6 +478,12 @@ fn wheel(state: &mut State, turn: i32) {
     } else if matches!(on.spot, Spot::StartPanel | Spot::StartItem) {
         state.scroll_start(turn.signum());
         // The mouse is on another item now.
+        move_to(state, state.pointer_x, state.pointer_y);
+    } else if matches!(on.spot, Spot::ListPanel | Spot::ListItem) {
+        state.scroll_list(turn.signum());
+        move_to(state, state.pointer_x, state.pointer_y);
+    } else if matches!(on.spot, Spot::NotesPanel | Spot::Note) {
+        state.scroll_notes(turn.signum());
         move_to(state, state.pointer_x, state.pointer_y);
     }
 }
@@ -444,10 +533,26 @@ fn key_down(state: &mut State, code: u32) {
         with_super(state, code);
         return;
     }
+    if code == key::MENU || held & SHIFT != 0 && code == key::F10 {
+        menu_by_key(state);
+        return;
+    }
+    if held & ALT != 0 && code == b' ' as u32 {
+        let slot = state.active;
+        if slot != NONE && matches!(state.popup, Popup::None) {
+            let title = state.title(slot);
+            state.open_menu(Target::new(Spot::Title, slot), title.x + state.px(8), title.bottom());
+            state.choice = 0;
+        }
+        return;
+    }
     match state.popup {
         Popup::Start => start_key(state, code),
         Popup::Menu => menu_key(state, code),
         Popup::Switcher => {}
+        Popup::List => list_key(state, code),
+        Popup::Notes => notes_key(state, code),
+        Popup::Bar => bar_key(state, code),
         Popup::None => {
             if state.active != NONE {
                 window_key(state, code);
@@ -499,6 +604,10 @@ fn switch(state: &mut State, back: bool) {
         // The first step leaves the window in use. If there is none, it arrives at
         // the one used last.
         state.choice = if state.active == NONE && !back { last } else { 0 };
+        // Windows that stay on top come before the one in use.
+        while state.active != NONE && state.switch_window(state.choice) != state.active {
+            state.choice += 1;
+        }
     }
     let step = if back { last } else { 1 };
     state.choice = (state.choice + step) % state.count;
@@ -508,6 +617,10 @@ fn with_super(state: &mut State, code: u32) {
     const D: u32 = b'D' as u32;
     const E: u32 = b'E' as u32;
     const I: u32 = b'I' as u32;
+    const N: u32 = b'N' as u32;
+    const T: u32 = b'T' as u32;
+    const ONE: u32 = b'1' as u32;
+    const NINE: u32 = b'9' as u32;
     if code == D {
         state.popup = Popup::None;
         state.show_desktop();
@@ -519,6 +632,28 @@ fn with_super(state: &mut State, code: u32) {
     }
     if code == I {
         state.open(App::Settings);
+        return;
+    }
+    if code == N {
+        state.toggle_notes();
+        return;
+    }
+    if code == T {
+        if matches!(state.popup, Popup::Bar) {
+            state.choice = (state.choice + 1) % state.bar_stops();
+        } else {
+            state.cancel_drag();
+            state.popup = Popup::Bar;
+            // The first program, after the start button.
+            state.choice = 1;
+        }
+        return;
+    }
+    if (ONE..=NINE).contains(&code) {
+        if let Some(app) = state.bar_apps.app(code - ONE) {
+            state.popup = Popup::None;
+            state.press_task(app);
+        }
         return;
     }
     let slot = state.active;
@@ -566,19 +701,21 @@ fn step_choice(choice: u32, count: u32, by: i32) -> u32 {
 }
 
 fn start_key(state: &mut State, code: u32) {
-    let count = state.start_count();
+    let count = state.start_stops();
     let columns = state.start_columns() as i32;
     let by = match code {
         key::LEFT => -1,
-        key::RIGHT | key::TAB => 1,
+        key::RIGHT => 1,
         key::UP => -columns,
         key::DOWN => columns,
         key::ENTER => {
             if state.choice != NONE {
-                activate(state, &Target::new(Spot::StartItem, state.choice));
+                let on = state.start_stop(state.choice);
+                activate(state, &on);
             }
             return;
         }
+        key::TAB if state.held & SHIFT != 0 => -1,
         key::BACKSPACE => {
             // Take away a whole character, however many bytes it has.
             while state.search_len > 0 {
@@ -587,33 +724,123 @@ fn start_key(state: &mut State, code: u32) {
                     break;
                 }
             }
-            search_changed(state);
+            state.search_changed();
             return;
         }
+        key::TAB => 1,
         _ => return,
     };
     state.choice = step_choice(state.choice, count, by);
     state.show_choice();
 }
 
-/// Looks for what was typed, and highlights what Enter will open.
-fn search_changed(state: &mut State) {
-    state.search_files();
-    state.start_first = 0;
-    state.choice = if state.search_len > 0 && state.start_count() > 0 { 0 } else { NONE };
+/// Goes through a list that comes round at the end.
+fn turn_choice(choice: u32, count: u32, back: bool) -> u32 {
+    let last = count - 1;
+    if back {
+        if choice == 0 || choice > last { last } else { choice - 1 }
+    } else if choice >= last {
+        0
+    } else {
+        choice + 1
+    }
+}
+
+fn list_key(state: &mut State, code: u32) {
+    let count = state.list_count();
+    if count == 0 {
+        state.popup = Popup::None;
+        return;
+    }
+    match code {
+        key::UP | key::DOWN => state.choice = turn_choice(state.choice, count, code == key::UP),
+        key::HOME => state.choice = 0,
+        key::END => state.choice = count - 1,
+        key::ENTER if state.choice != NONE => {
+            activate(state, &Target::new(Spot::ListItem, state.choice));
+            return;
+        }
+        key::TAB => state.popup = Popup::None,
+        _ => return,
+    }
+    state.show_list_choice();
+}
+
+fn notes_key(state: &mut State, code: u32) {
+    let back = code == key::UP || code == key::TAB && state.held & SHIFT != 0;
+    match code {
+        key::UP | key::DOWN | key::TAB => {
+            state.choice = turn_choice(state.choice, state.notes_stops(), back);
+            state.show_note();
+        }
+        key::ENTER if state.choice != NONE => {
+            let on = state.notes_stop(state.choice);
+            activate(state, &on);
+        }
+        _ => {}
+    }
+}
+
+/// The keyboard is on the taskbar.
+fn bar_key(state: &mut State, code: u32) {
+    let back = code == key::LEFT || code == key::TAB && state.held & SHIFT != 0;
+    match code {
+        key::LEFT | key::RIGHT | key::TAB => {
+            state.choice = turn_choice(state.choice, state.bar_stops(), back);
+        }
+        key::ENTER => {
+            let on = state.bar_stop(state.choice);
+            state.popup = Popup::None;
+            activate(state, &on);
+        }
+        _ => {}
+    }
+}
+
+/// Opens the menu of what the keyboard is on.
+fn menu_by_key(state: &mut State) {
+    match state.popup {
+        Popup::Start => {
+            if state.choice < state.start_count() {
+                let cell = state.start_item(state.choice);
+                start_item_menu(state, state.choice, cell.x + cell.w / 2, cell.y + cell.h / 2);
+            }
+        }
+        Popup::Bar => {
+            let on = state.bar_stop(state.choice);
+            if matches!(on.spot, Spot::Task) {
+                let place = state.bar_place(&on);
+                state.open_menu(on, place.x, place.y);
+            }
+        }
+        Popup::None if state.active != NONE => {
+            let slot = state.active;
+            let part = apps::focused(state, slot);
+            let area = if part.id() == 0 { state.body(slot) } else { part.area };
+            let (x, y) = (area.x + state.px(24), area.y + state.px(24));
+            state.open_menu(Target::new(Spot::Body, slot), x, y);
+        }
+        Popup::None if state.icon != NONE => {
+            let cell = state.icon_cell(state.icon);
+            let (x, y) = (cell.x + cell.w / 2, cell.y + cell.h / 2);
+            state.open_menu(Target::new(Spot::Icon, state.icon), x, y);
+        }
+        Popup::None => {
+            let (x, y) = (state.screen_w / 2, state.screen_h / 2);
+            state.open_menu(Target::new(Spot::Desktop, 0), x, y);
+        }
+        _ => {}
+    }
+    if matches!(state.popup, Popup::Menu) {
+        state.choice = 0;
+    }
 }
 
 fn menu_key(state: &mut State, code: u32) {
-    let last = state.menu_count() - 1;
     match code {
         // Going past either end comes out at the other.
-        key::UP => {
-            state.choice =
-                if state.choice == 0 || state.choice == NONE { last } else { state.choice - 1 };
-        }
-        key::DOWN | key::TAB => {
-            state.choice =
-                if state.choice == last || state.choice == NONE { 0 } else { state.choice + 1 };
+        key::UP | key::DOWN | key::TAB => {
+            state.choice = turn_choice(state.choice, state.menu_count(), code == key::UP);
         }
         key::ENTER if state.choice != NONE => {
             activate(state, &Target::new(Spot::MenuItem, state.choice));
@@ -625,7 +852,7 @@ fn menu_key(state: &mut State, code: u32) {
 fn window_key(state: &mut State, code: u32) {
     let slot = state.active;
     tell_app(state, slot, Act::Key, code);
-    if state.window(slot).open == 0 || !apps::pages(state.window(slot).app) {
+    if state.window(slot).open == 0 || !state.window(slot).app.pages() {
         return;
     }
     // Contents that do not fit can always be read with these keys.
@@ -677,7 +904,16 @@ fn typed(state: &mut State, code: u32) {
                 i += 1;
             }
             state.search_len += len as u32;
-            search_changed(state);
+            state.search_changed();
+        }
+    } else if code == ' ' as u32 && state.choice != NONE && !matches!(state.popup, Popup::None) {
+        // A space presses what the keyboard is on, like Enter.
+        match state.popup {
+            Popup::List => list_key(state, key::ENTER),
+            Popup::Notes => notes_key(state, key::ENTER),
+            Popup::Bar => bar_key(state, key::ENTER),
+            Popup::Menu => menu_key(state, key::ENTER),
+            _ => {}
         }
     } else if matches!(state.popup, Popup::None) && state.active != NONE {
         tell_app(state, state.active, Act::Char, code);

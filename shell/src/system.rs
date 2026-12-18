@@ -5,6 +5,13 @@ use crate::files::Id;
 use crate::text::Text;
 
 pub const TASKS: usize = 64;
+/// Room for the screen in words.
+pub const TOLD: usize = 16 * 1024;
+
+/// What `describe` waits for. The desktop writes `told` and sets [`TELL_READY`].
+pub const TELL_NOTHING: u32 = 0;
+pub const TELL_ASKED: u32 = 1;
+pub const TELL_READY: u32 = 2;
 
 /// What `kill` has asked for. The desktop does it and then removes the task, so a
 /// task that is still in the list is still running.
@@ -42,6 +49,12 @@ pub struct System {
     pub memory_used_kib: u64,
     /// What `open` has asked for, or [`Id::NONE`]. The desktop opens it and clears this.
     pub open: Id,
+    /// What `notify` wants to say. The desktop shows it and clears this.
+    pub notify: Text<120>,
+    /// One of the `TELL_` values.
+    pub tell: u32,
+    /// Everything on the screen in words, one thing on each line.
+    pub told: Text<TOLD>,
     /// The kind of processor the OS runs on, for `uname -m`. Such as `nvptx64`.
     pub machine: Text<32>,
     pub tasks: [Task; TASKS],

@@ -6,8 +6,9 @@ pub mod script;
 use std::alloc::{Layout, alloc_zeroed};
 use std::ops::{Deref, DerefMut};
 
-use chos_desktop::apps::{App, ME};
+use chos_desktop::apps::{self, App, ME};
 use chos_desktop::behave;
+use chos_desktop::control::Widget;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
 use chos_desktop::geom::Rect;
@@ -169,7 +170,21 @@ impl Desk {
 
     /// Clicks an app's button on the taskbar.
     pub fn task_click(&mut self, app: App) {
-        self.click(centre(self.bar_button(app as u32 + 1)));
+        self.click(centre(self.task_button(app)));
+    }
+
+    /// The middle of the first part of this kind in the window in use.
+    pub fn look_for(&self, kind: Widget) -> (i32, i32) {
+        let body = self.body(self.active);
+        for y in (body.y..body.bottom()).step_by(4) {
+            for x in (body.x..body.right()).step_by(4) {
+                let part = apps::part_at(&self.state, self.active, x, y);
+                if part.widget == kind {
+                    return centre(part.area);
+                }
+            }
+        }
+        panic!("there is no {kind:?}");
     }
 
     /// What the screen shows now.
@@ -228,6 +243,11 @@ impl Desk {
     pub fn spot(&self) -> Spot {
         self.hit(self.pointer_x, self.pointer_y).spot
     }
+}
+
+/// The programs that are ready. Nobody can see the others.
+pub fn built() -> Vec<App> {
+    App::ALL.into_iter().filter(|app| app.is_built()).collect()
 }
 
 pub const ALT: u32 = key::ALT;
