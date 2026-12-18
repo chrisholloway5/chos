@@ -1,5 +1,6 @@
 //! Tests for the whole crate. The random ones always use the same seeds.
 
+mod bulk;
 mod commands;
 mod console;
 mod files;

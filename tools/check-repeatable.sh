@@ -60,10 +60,14 @@ build() { # project folder, build folder, Cargo folder
         export CARGO_TARGET_DIR="$2/gpu" RUSTFLAGS="$chos_flags"
         export CHOS_FOLDER="$1" RUSTC_WRAPPER="$work/rustc"
         cargo oxide build -- --release --locked
+        # The same way as tools/build-desktop.sh.
+        export CUDA_OXIDE_NO_OPT=1 CUDA_OXIDE_LLC="$1/tools/gpu-llc.sh" CUDA_OXIDE_BACKEND="$backend"
         cargo oxide build -- --release --locked --bin desktop
     ) > "$1.log" 2>&1 || { tail -40 "$1.log"; return 1; }
 }
 
+backend=""
+[ "$which" != all ] || backend="$(bash tools/gpu-backend.sh)"
 build "$one" "$work/build-one" "$cargo_home" &
 first=$!
 sleep 2 # so that a build time in a file would show

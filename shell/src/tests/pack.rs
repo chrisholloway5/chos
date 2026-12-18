@@ -660,6 +660,35 @@ fn nothing_lands_outside_the_folder() {
 }
 
 #[test]
+fn folders_that_are_there_keep_their_rights() {
+    let place = Place::new("rights");
+    place.python(
+        "import zipfile, tarfile
+with zipfile.ZipFile('a.zip', 'w') as zip, tarfile.open('a.tar', 'w') as tar:
+    for name in ['mine/', 'mine/new/']:
+        info = zipfile.ZipInfo(name)
+        info.external_attr = 0o40755 << 16
+        zip.writestr(info, '')
+        info = tarfile.TarInfo(name)
+        info.type, info.mode = tarfile.DIRTYPE, 0o755
+        tar.addfile(info)",
+    );
+    for name in ["a.zip", "a.tar"] {
+        let mut desk = Desk::new();
+        desk.put("/home/me/out/mine/secret", b"");
+        let mine = desk.find("/home/me/out/mine");
+        desk.files.set_mode(ME, mine, 0o700).unwrap();
+        let (id, into) =
+            (desk.put("/home/me/archive", &place.get(name)), desk.find("/home/me/out"));
+        desk.packer.open(&desk.files, ME, ZONE, id, into, Aim::All, false).unwrap();
+        assert!(desk.go(true), "{name}: {:?}", desk.said);
+        let mode = |path| desk.files.info(desk.find(path)).unwrap().mode;
+        assert_eq!(mode("/home/me/out/mine"), 0o700, "{name}");
+        assert_eq!(mode("/home/me/out/mine/new"), 0o755, "{name}");
+    }
+}
+
+#[test]
 fn things_that_are_there_are_safe() {
     let place = Place::new("there");
     place.python(

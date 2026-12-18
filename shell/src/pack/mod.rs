@@ -146,6 +146,8 @@ pub struct Packer {
     /// Unpacking: the folder everything goes into, and the one for this file.
     into: Id,
     here: Id,
+    /// 1 if we made that folder.
+    made: u32,
     /// How much of the name has been dealt with.
     name_at: u32,
     /// The file being written, until it is complete.
@@ -313,6 +315,7 @@ impl Packer {
     pub fn accept(&mut self) {
         if self.phase == WAITING {
             self.here = self.into;
+            self.made = 0;
             self.name_at = 0;
             self.phase = FOLDERS;
         }
@@ -363,7 +366,8 @@ impl Packer {
                 self.phase = CREATING;
                 return just(What::Busy);
             }
-            if self.here != self.into {
+            // A folder that was there before keeps the rights that its owner gave it.
+            if self.made != 0 {
                 let _ = files.set_mode(self.who, self.here, self.mode & 0o755 | 0o700);
             }
             self.folders += 1;
@@ -389,6 +393,7 @@ impl Packer {
         match files.create(self.who, self.here, part, FOLDER) {
             Ok(folder) => {
                 self.here = folder;
+                self.made = 1;
                 just(What::Busy)
             }
             Err(error) => self.file_error(files, error),

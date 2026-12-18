@@ -619,7 +619,12 @@ fn load(state: &mut State) -> bool {
         return false;
     }
     prefs.old_text.resize(info.size as usize);
-    files.read(ME, prefs.file, 0, prefs.old_text.bytes_mut()).is_ok()
+    let can = files.read(ME, prefs.file, 0, prefs.old_text.bytes_mut()).is_ok();
+    if !can {
+        // Writing it now would lose lines that we cannot see.
+        prefs.trouble = NOT_SAVED;
+    }
+    can
 }
 
 /// Takes over what somebody else wrote in the file. Returns false if there is nothing new.

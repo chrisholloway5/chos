@@ -34,6 +34,8 @@ if [ "${1:-}" = get ]; then
     exit
 fi
 
+# Without Git, the scanners below would look at nothing and find nothing.
+git rev-parse HEAD > /dev/null
 export PATH="$scanners:$PATH"
 failed=0
 look() { # what for, then the command

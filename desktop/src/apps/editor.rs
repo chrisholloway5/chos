@@ -1,5 +1,6 @@
 //! Text Editor: opens, changes and saves one text file in each window.
 
+use chos_shell::bulk;
 use chos_shell::files::{self, Error, FILE, Id, NAME_MAX, PATH_TEXT, READ};
 use chos_shell::text::{Text, encode, is_separator, same};
 
@@ -240,6 +241,15 @@ pub fn scrolled(state: &mut Desktop, slot: u32) {
     }
 }
 
+/// Which of eight bytes are of this sort, see [`State::sort`].
+fn of_sort(eight: u64, sort: u32) -> u64 {
+    match sort {
+        0 => bulk::blank(eight),
+        1 => bulk::in_words(eight),
+        _ => !(bulk::blank(eight) | bulk::in_words(eight)),
+    }
+}
+
 // ---- Columns ----
 
 impl State {
@@ -262,17 +272,20 @@ impl State {
     fn walk(&self, start: usize, first: i32, at: usize, wanted: i32) -> (usize, i32) {
         let (mut i, mut column) = (start, first);
         while i < at && column < wanted {
-            let byte = self.buffer.byte(i);
-            if byte.wrapping_sub(b' ') < 0x60 {
-                i += 1;
-                column += 1;
-            } else if byte == b'\n' {
-                break;
-            } else {
-                let letter = self.buffer.letter(i);
-                column += State::wide(letter.code, column);
-                i += letter.len as usize;
+            let room = (wanted - column) as usize;
+            let end = if at - i < room { at } else { i + room };
+            let count = bulk::run(self.buffer.piece(i, end), bulk::plain);
+            i += count;
+            column += count as i32;
+            if count > 0 {
+                continue;
             }
+            if self.buffer.byte(i) == b'\n' {
+                break;
+            }
+            let letter = self.buffer.letter(i);
+            column += State::wide(letter.code, column);
+            i += letter.len as usize;
         }
         (i, column)
     }
@@ -316,27 +329,21 @@ impl State {
     }
 
     fn word_left(&self, from: usize) -> usize {
-        let mut i = from;
-        while i > 0 && self.sort(i - 1) == 0 {
-            i -= 1;
+        let i = self.buffer.run_back(from, bulk::blank);
+        if i == 0 {
+            return 0;
         }
-        let kind = if i > 0 { self.sort(i - 1) } else { 0 };
-        while i > 0 && self.sort(i - 1) == kind {
-            i -= 1;
-        }
-        i
+        let kind = self.sort(i - 1);
+        self.buffer.run_back(i, |eight| of_sort(eight, kind))
     }
 
     fn word_right(&self, from: usize) -> usize {
-        let (mut i, len) = (from, self.buffer.len());
-        let kind = if i < len { self.sort(i) } else { 0 };
-        while i < len && kind != 0 && self.sort(i) == kind {
-            i += 1;
+        let mut i = from;
+        let kind = if i < self.buffer.len() { self.sort(i) } else { 0 };
+        if kind != 0 {
+            i = self.buffer.run(i, |eight| of_sort(eight, kind));
         }
-        while i < len && self.sort(i) == 0 {
-            i += 1;
-        }
-        i
+        self.buffer.run(i, bulk::blank)
     }
 
     /// Puts the typing mark somewhere, and finds its line and column.
@@ -797,12 +804,7 @@ pub fn perform(state: &mut Desktop, slot: u32, action: Action) {
         Action::Undo => me.step(true),
         Action::Redo => me.step(false),
         Action::Cut | Action::Copy => {
-            let out = apps.clipboard.buffer();
-            let mut i = from;
-            while i < to {
-                out[i - from] = me.buffer.byte(i);
-                i += 1;
-            }
+            me.buffer.copy(from, to, apps.clipboard.buffer());
             apps.clipboard.keep(to - from);
             if matches!(action, Action::Cut) {
                 me.edit(from, to, &[]);
@@ -1367,4 +1369,68 @@ pub fn check(state: &Desktop, slot: u32) -> Result<(), &'static str> {
         return Err("an editor lost the first line in view");
     }
     if me.picking != 0 { me.picker.check() } else { Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storm::Storm;
+
+    /// Columns and words, which go through eight bytes at once, against the simplest way.
+    #[test]
+    fn columns_and_words_are_the_same_as_letter_by_letter() {
+        // SAFETY: all zero bytes is a valid `State`, as its users rely on.
+        let mut me: Box<State> = unsafe { Box::new_zeroed().assume_init() };
+        let mut random = Storm::new(11);
+        for _ in 0..300 {
+            me.buffer.clear();
+            let mut text = String::new();
+            for _ in 0..random.below(30) {
+                let piece =
+                    ["x", " ", "\t", "\n", "\r\n", "\r", "\u{e9}", "\u{20ac}", "-", "_9", "~"]
+                        [random.below(11) as usize];
+                text.push_str(&piece.repeat(1 + random.below(30) as usize));
+            }
+            me.buffer.replace(0, 0, text.as_bytes());
+            // Somewhere else, so that the gap is in the middle.
+            let middle = random.below(text.len() as u32 + 1) as usize;
+            let middle = (middle..).find(|&i| text.is_char_boundary(i)).unwrap();
+            me.buffer.replace(middle, middle, b"ab");
+            me.buffer.replace(middle, middle + 2, b"");
+
+            let (len, starts) = (text.len(), text.char_indices().map(|(i, _)| i));
+            for at in starts.chain([len]) {
+                let wanted = random.below(200) as i32;
+                let (mut i, mut column) = (at, 0);
+                while i < len && column < wanted && text.as_bytes()[i] != b'\n' {
+                    let letter = text[i..].chars().next().unwrap();
+                    column += State::wide(letter as u32, column);
+                    i += letter.len_utf8();
+                }
+                assert_eq!(me.walk(at, 0, len, wanted), (i, column), "{text:?} from {at}");
+
+                let mut left = at;
+                while left > 0 && me.sort(left - 1) == 0 {
+                    left -= 1;
+                }
+                let kind = if left > 0 { me.sort(left - 1) } else { 0 };
+                while left > 0 && me.sort(left - 1) == kind {
+                    left -= 1;
+                }
+                let mut right = at;
+                let kind = if at < len { me.sort(at) } else { 0 };
+                while right < len && kind != 0 && me.sort(right) == kind {
+                    right += 1;
+                }
+                while right < len && me.sort(right) == 0 {
+                    right += 1;
+                }
+                assert_eq!(
+                    (me.word_left(at), me.word_right(at)),
+                    (left, right),
+                    "{text:?} at {at}"
+                );
+            }
+        }
+    }
 }

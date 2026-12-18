@@ -140,6 +140,20 @@ fn a_file_that_cannot_be_made_is_reported() {
 }
 
 #[test]
+fn a_file_that_cannot_be_read_is_left_alone() {
+    let mut d = Desk::new(1600, 900);
+    write(&mut d, "mkdir -p .config");
+    write(&mut d, "echo '# my own line' > .config/settings.txt");
+    write(&mut d, "chmod 200 .config/settings.txt");
+    d.click(centre(d.theme_button()));
+    assert_eq!(d.look.dark, 1, "the setting itself still works");
+    d.open_app(App::Options);
+    assert!(d.sees("The settings cannot be saved"));
+    write(&mut d, "chmod 600 .config/settings.txt");
+    assert!(file(&d).contains("# my own line"), "{}", file(&d));
+}
+
+#[test]
 fn every_change_can_be_undone() {
     let mut d = Desk::new(1600, 900);
     let mut history = vec![values(&d)];

@@ -481,6 +481,12 @@ fn press(state: &mut Desktop, slot: u32, id: u32) {
         ADD => add(state, slot),
         DELETE if can_delete(state) => {
             let sets = state.apps.users.tab == SETS;
+            if !sets && state.apps.users.user == ME.user {
+                // That is refused, with the reason. Do not ask first.
+                let name = chosen_name(state);
+                act(state, words!("userdel"), name.bytes());
+                return;
+            }
             state.apps.users.ask.open(if sets { SET } else { ACCOUNT });
         }
         RIGHTS => {

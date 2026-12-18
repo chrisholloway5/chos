@@ -12,11 +12,13 @@ Built from the owner's plan. Facts were checked on 18 December 2026.
 |---|---|
 | [Boot loader](docs/boot.md), which checks signatures | It stops after the copy, and works in a virtual PC only |
 | [Kernel core](docs/kernel.md) on the GPU | Its tasks run test work, not real programs |
-| Desktop with seven [programs](docs/programs.md) on the GPU | It is a window in Windows. Files are lost when it closes |
+| Desktop with 30 [programs](docs/programs.md) and system tools on the GPU | It is a window in Windows. Files are lost when it closes |
 | [File system](docs/files.md) on the GPU that survives power cuts | Tested on plain files only. Slow, and not connected to the desktop or a drive |
 | Drivers for NVMe, SATA, USB, sound and wired network | Virtual hardware only. This PC's own network cards have none |
 | Our own network code on the GPU | No real network yet |
-| [Firewall](docs/firewall.md), [services](docs/services.md) and [driver manager](docs/drivers.md) | They decide, but nothing carries it out yet |
+| [Firewall](docs/firewall.md), with a window for its rules | No real network to guard yet |
+| [Services](docs/services.md), scheduled tasks and the system log, on the desktop | They are parts of the desktop, not separate programs |
+| [Driver manager](docs/drivers.md) | It decides, but nothing carries it out yet |
 
 ## How it fits together
 
@@ -212,8 +214,10 @@ A frozen GPU can't restart itself, so the helper watches for a heartbeat.
 
 - [x] Taskbar, start menu, window snapping, Alt+Tab and settings, drawn by the GPU
 - [x] File manager, terminal, text editor, calculator and task manager
-- [ ] The other programs and system tools in [programs.md](docs/programs.md)
-- [ ] A text description for everything on screen, then a screen reader
+- [x] The second set of [programs](docs/programs.md): 23 more, such as Paint, Photos, Calendar, Security and Services
+- [ ] The programs and tools that wait for real hardware
+- [x] A text description for everything on screen
+- [ ] A screen reader that reads it aloud
 - [ ] Icons for what runs in the background, beside the clock
 - [x] Our own icons and artwork. We copy how Windows behaves, not its logos, icons or fonts
 

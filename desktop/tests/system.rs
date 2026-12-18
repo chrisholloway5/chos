@@ -534,7 +534,7 @@ fn an_account_is_added_promoted_and_deleted() {
     // The one who sits here has to stay.
     d.press("me");
     d.press("Delete");
-    d.press("Keep files");
+    assert!(!d.sees("Keep files"), "there is nothing to ask");
     assert!(account(&d, "me").is_some());
     let says = |d: &Desk| String::from_utf8(d.notice.bytes().to_vec()).unwrap();
     assert_eq!(says(&d), "You cannot remove the account that you are using.");

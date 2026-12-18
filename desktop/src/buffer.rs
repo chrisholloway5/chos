@@ -3,6 +3,7 @@
 //! The text lies in two parts with a gap between them. Typing fills the gap, so the
 //! rest of the text only moves when the typing goes on somewhere else.
 
+use chos_shell::bulk;
 use chos_shell::files::{Error, Files, Id, TEXT_MAX, Who};
 use chos_shell::text::{Letter, decode, is_middle};
 
@@ -12,6 +13,8 @@ pub const SIZE: usize = TEXT_MAX;
 /// the longest text by another one that long still fits.
 const CHANGES: usize = 512;
 const KEPT: usize = 2 * SIZE;
+/// How far to look ahead at once when counting lines.
+const STEP: usize = 256;
 /// No change leads back to what is in the file.
 const NEVER: u64 = u64::MAX;
 
@@ -83,11 +86,7 @@ impl Buffer {
         let len = files.read(who, id, 0, &mut self.bytes)?;
         self.clear();
         self.gap_start = len as u32;
-        let mut i = 0;
-        while i < len {
-            self.ends += (self.bytes[i] == b'\n') as u32;
-            i += 1;
-        }
+        self.ends = bulk::count(&self.bytes[..len], b'\n') as u32;
         Ok(())
     }
 
@@ -107,6 +106,79 @@ impl Buffer {
     /// The whole text, in the two parts it lies in.
     pub fn parts(&self) -> (&[u8], &[u8]) {
         (&self.bytes[..self.gap_start as usize], &self.bytes[self.gap_end as usize..])
+    }
+
+    /// The text from `from` to `to`, or as much of it as lies together. Never empty if
+    /// `from` is before `to`.
+    pub fn piece(&self, from: usize, to: usize) -> &[u8] {
+        let (start, gap) = (self.gap_start as usize, (self.gap_end - self.gap_start) as usize);
+        if from < start {
+            &self.bytes[from..if to < start { to } else { start }]
+        } else {
+            &self.bytes[from + gap..to + gap]
+        }
+    }
+
+    /// The same, but as much as lies together before `to`.
+    fn piece_before(&self, from: usize, to: usize) -> &[u8] {
+        let (start, gap) = (self.gap_start as usize, (self.gap_end - self.gap_start) as usize);
+        if to > start {
+            &self.bytes[(if from > start { from } else { start }) + gap..to + gap]
+        } else {
+            &self.bytes[from..to]
+        }
+    }
+
+    /// Where the bytes that are `wanted` end, going on from `at`. See [`bulk::run`].
+    pub fn run(&self, at: usize, wanted: impl Fn(u64) -> u64 + Copy) -> usize {
+        let (mut i, len) = (at, self.len());
+        while i < len {
+            let piece = self.piece(i, len);
+            let count = bulk::run(piece, wanted);
+            i += count;
+            if count < piece.len() {
+                break;
+            }
+        }
+        i
+    }
+
+    /// Where the bytes that are `wanted` start, going back from `at`.
+    pub fn run_back(&self, at: usize, wanted: impl Fn(u64) -> u64 + Copy) -> usize {
+        let mut i = at;
+        while i > 0 {
+            let piece = self.piece_before(0, i);
+            let count = bulk::run_back(piece, wanted);
+            i -= count;
+            if count < piece.len() {
+                break;
+            }
+        }
+        i
+    }
+
+    /// Copies the text from `from` to `to`, for which there must be room.
+    pub fn copy(&self, from: usize, to: usize, out: &mut [u8]) {
+        let mut i = from;
+        while i < to {
+            i += bulk::copy(&mut out[i - from..], self.piece(i, to));
+        }
+    }
+
+    /// How many lines end between `from` and `to`.
+    fn lines(&self, from: usize, to: usize) -> u32 {
+        let (mut i, mut count) = (from, 0);
+        while i < to {
+            let piece = self.piece(i, to);
+            count += bulk::count(piece, b'\n');
+            i += piece.len();
+        }
+        count as u32
+    }
+
+    /// Where the line that `at` is in starts.
+    fn start_of_line(&self, at: usize) -> usize {
+        self.run_back(at, |w| !bulk::is(w, b'\n'))
     }
 
     // Looking at a letter happens more often than anything else here, and calling a
@@ -163,39 +235,16 @@ impl Buffer {
 
     /// Where the line that `at` is in ends: at its `\n`, or at the end of the text.
     pub fn end_of_line(&self, at: usize) -> usize {
-        let (mut i, len) = (at, self.len());
-        while i < len && self.byte(i) != b'\n' {
-            i += 1;
-        }
-        i
+        self.run(at, |w| !bulk::is(w, b'\n'))
     }
 
     /// The start of the line that `at` is in. `near` is any known start of a line.
     pub fn point_at(&self, near: Point, at: usize) -> Point {
         let near = self.nearest(near, |p| (p.at as i64 - at as i64).unsigned_abs());
-        let (mut line, mut i) = (near.line, near.at as usize);
-        let mut start = i;
-        if i <= at {
-            while i < at {
-                if self.byte(i) == b'\n' {
-                    line += 1;
-                    start = i + 1;
-                }
-                i += 1;
-            }
-            // The end of the text is a known place, but not always the start of a line.
-            if start != near.at as usize || near.at == 0 || self.byte(start - 1) == b'\n' {
-                return Point { line, at: start as u32 };
-            }
-        }
-        while i > at {
-            i -= 1;
-            line -= (self.byte(i) == b'\n') as u32;
-        }
-        while i > 0 && self.byte(i - 1) != b'\n' {
-            i -= 1;
-        }
-        Point { line, at: i as u32 }
+        let i = near.at as usize;
+        let line =
+            if i <= at { near.line + self.lines(i, at) } else { near.line - self.lines(at, i) };
+        Point { line, at: self.start_of_line(at) as u32 }
     }
 
     /// The start of a line with this number, or of the last line.
@@ -203,18 +252,32 @@ impl Buffer {
         let wanted = if wanted < self.ends { wanted } else { self.ends };
         let near = self.nearest(near, |p| (p.line as i64 - wanted as i64).unsigned_abs());
         let (mut line, mut i) = (near.line, near.at as usize);
+        // First in large steps that do not go past it, then byte by byte.
+        while line < wanted && self.len() - i >= STEP {
+            let count = self.lines(i, i + STEP);
+            if line + count >= wanted {
+                break;
+            }
+            line += count;
+            i += STEP;
+        }
         while line < wanted {
             line += (self.byte(i) == b'\n') as u32;
             i += 1;
+        }
+        while line > wanted && i >= STEP {
+            let count = self.lines(i - STEP, i);
+            if line - count <= wanted {
+                break;
+            }
+            line -= count;
+            i -= STEP;
         }
         while line > wanted {
             i -= 1;
             line -= (self.byte(i) == b'\n') as u32;
         }
-        while i > 0 && self.byte(i - 1) != b'\n' {
-            i -= 1;
-        }
-        Point { line, at: i as u32 }
+        Point { line, at: self.start_of_line(i) as u32 }
     }
 
     /// The best place to start looking: `near`, or the start or end of the text.
@@ -233,41 +296,30 @@ impl Buffer {
     // ---- Changing ----
 
     fn move_gap(&mut self, at: usize) {
-        while self.gap_start as usize > at {
-            self.gap_start -= 1;
-            self.gap_end -= 1;
-            self.bytes[self.gap_end as usize] = self.bytes[self.gap_start as usize];
+        let (start, end) = (self.gap_start as usize, self.gap_end as usize);
+        let to = at + end - start;
+        if at < start {
+            bulk::shift(&mut self.bytes, at, to, start - at);
+        } else {
+            bulk::shift(&mut self.bytes, end, start, at - start);
         }
-        while (self.gap_start as usize) < at {
-            self.bytes[self.gap_start as usize] = self.bytes[self.gap_end as usize];
-            self.gap_start += 1;
-            self.gap_end += 1;
-        }
+        self.gap_start = at as u32;
+        self.gap_end = to as u32;
     }
 
     /// Takes away the bytes after `at`, and leaves the gap there.
     fn take(&mut self, at: usize, count: usize) {
         self.move_gap(at);
-        let mut i = 0;
-        while i < count {
-            self.ends -= (self.bytes[self.gap_end as usize] == b'\n') as u32;
-            self.gap_end += 1;
-            i += 1;
-        }
+        let end = self.gap_end as usize;
+        self.ends -= bulk::count(&self.bytes[end..end + count], b'\n') as u32;
+        self.gap_end += count as u32;
     }
 
-    /// Adds one byte in front of the gap.
-    #[inline(always)]
-    fn put(&mut self, byte: u8) {
-        self.bytes[self.gap_start as usize] = byte;
-        self.gap_start += 1;
-        self.ends += (byte == b'\n') as u32;
-    }
-
-    #[inline(always)]
-    fn keep(&mut self, byte: u8) {
-        self.kept[self.kept_end as usize % KEPT] = byte;
-        self.kept_end += 1;
+    /// Notes that the `count` bytes after the gap's start now belong to the text.
+    fn grow(&mut self, count: usize) {
+        let start = self.gap_start as usize;
+        self.ends += bulk::count(&self.bytes[start..start + count], b'\n') as u32;
+        self.gap_start += count as u32;
     }
 
     /// Puts `text` in place of the part from `from` to `to`. Returns false and does
@@ -308,18 +360,14 @@ impl Buffer {
             self.now += 1;
             self.end = self.now;
         }
-        let mut i = from;
-        while i < to {
-            self.keep(self.byte(i));
-            i += 1;
-        }
+        // Behind the gap, all that goes away lies together.
+        self.move_gap(from);
+        let (start, end) = (self.gap_start as usize, self.gap_end as usize);
+        keep(&mut self.kept, &mut self.kept_end, &self.bytes[end..end + removed]);
         self.take(from, removed);
-        let mut i = 0;
-        while i < text.len() {
-            self.keep(text[i]);
-            self.put(text[i]);
-            i += 1;
-        }
+        keep(&mut self.kept, &mut self.kept_end, text);
+        bulk::copy(&mut self.bytes[start..], text);
+        self.grow(text.len());
         self.joining = (removed == 0 && text[text.len() - 1] != b'\n') as u32;
         true
     }
@@ -371,12 +419,14 @@ impl Buffer {
             if undo { (new, old, change.start) } else { (old, new, change.start + old) };
         let at = change.at as usize;
         self.take(at, gone as usize);
-        let mut i = 0;
-        while i < back {
-            self.put(self.kept[(start + i) as usize % KEPT]);
-            i += 1;
-        }
-        (at, at + back as usize)
+        // It can go on at the start of `kept`.
+        let (from, back) = (start as usize % KEPT, back as usize);
+        let first = if back < KEPT - from { back } else { KEPT - from };
+        let to = &mut self.bytes[at..at + back];
+        bulk::copy(to, &self.kept[from..from + first]);
+        bulk::copy(&mut to[first..], &self.kept[..back - first]);
+        self.grow(back);
+        (at, at + back)
     }
 
     // ---- Saving ----
@@ -401,6 +451,13 @@ impl Buffer {
             && self.end - self.first <= CHANGES as u64;
         if whole && log { Ok(()) } else { Err("the text of an editor is damaged") }
     }
+}
+
+/// Adds to the end of `kept`, which goes round and round.
+fn keep(kept: &mut [u8; KEPT], end: &mut u64, text: &[u8]) {
+    let done = bulk::copy(&mut kept[*end as usize % KEPT..], text);
+    bulk::copy(kept, &text[done..]);
+    *end += text.len() as u64;
 }
 
 #[cfg(test)]
@@ -512,6 +569,34 @@ mod tests {
         assert!(text(&b) == one);
         b.step(false);
         assert!(text(&b) == two);
+    }
+
+    /// What was replaced is kept in a place that goes round and round.
+    #[test]
+    fn a_change_that_is_kept_in_two_parts_comes_back_whole() {
+        let mut random = Storm::new(8);
+        let mut b = empty();
+        let mut some =
+            |len: usize| -> Vec<u8> { (0..len).map(|_| random.below(256) as u8).collect() };
+        b.replace(0, 0, &some(70_001));
+        for _ in 0..40 {
+            let old = text(&b);
+            let new = some(70_001);
+            b.replace(0, old.len(), &new);
+            // Nothing of it may still lie in the gap by chance.
+            b.step(true);
+            assert!(text(&b) == old);
+            b.step(false);
+            assert!(text(&b) == new);
+            let gap = b.gap_start as usize..b.gap_end as usize;
+            b.bytes[gap].fill(0);
+            b.step(true);
+            assert!(text(&b) == old);
+            let gap = b.gap_start as usize..b.gap_end as usize;
+            b.bytes[gap].fill(0);
+            b.step(false);
+            assert!(text(&b) == new);
+        }
     }
 
     #[test]

@@ -57,7 +57,7 @@ More programs cost little. The first column was measured on 18 December 2026 wit
 | Translate it for the graphics card, once for each build | 6 s | 15 s |
 | Open the desktop after that | Not measured | 0.8 s, with its first picture |
 | One frame, 2560 × 1440 with 7 windows | 1.7 ms | 1.8 ms |
-| Longest single run on the graphics card in all the tests | Not measured | About 50 ms, for one change to a line of 256 KB. More while another program uses the card |
+| Longest single run on the graphics card in all the tests | Not measured | About 15 ms, for one change to a line of 256 KB. More while another program uses the card |
 
 The frame time depends on NVIDIA's compiler half being allowed to improve the program. It once stopped doing that without an error, and a frame took 7 ms. `tools/gpu-llc.sh` now does that step itself, and the test fails if a frame takes more than 4 ms.
 
@@ -104,6 +104,16 @@ In the Terminal, `firewall` does what the Security program does. `ufw` works too
 ![The Settings editor, and Security trying out a connection](images/programs-safety.png)
 
 *The Settings editor, and Security saying what would happen to a connection.*
+
+## Known gaps
+
+- Nobody has used the desktop for a day of real work. Scripts did the clicking and typing in all the tests.
+- Windows keeps some keys for itself while chos is a window, such as Print Screen and most with the Windows key.
+- A 4K `.png` made by another program takes about 12 seconds to open.
+- ZIP files over 4 GB, and those with a password, can't be opened.
+- `journalctl` shows the whole log to every account.
+- The size of a folder in Storage includes folders that are closed to you.
+- A question about the firewall that comes from a scheduled command says it comes from the Terminal.
 
 ## Need real hardware first
 
