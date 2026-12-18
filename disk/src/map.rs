@@ -80,6 +80,7 @@ impl<const F: usize> Disk<F> {
                     self.fill_new(frame, at, its);
                     self.set_key(frame, Kind::Map, at as u64, its);
                     self.frames[frame as usize].phase = Phase::Clean;
+                    self.at_rest(frame);
                 }
                 let this = &mut self.frames[frame as usize];
                 (this.free, this.birth) = (entry.free, entry.birth);
@@ -333,6 +334,7 @@ impl<const F: usize> Disk<F> {
         self.fill_new(frame, 0, region);
         self.set_key(frame, Kind::OldMap, self.epoch, region);
         self.frames[frame as usize].phase = Phase::Clean;
+        self.at_rest(frame);
         Ok(frame)
     }
 

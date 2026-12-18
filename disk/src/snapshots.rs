@@ -227,7 +227,8 @@ impl<const F: usize> Disk<F> {
         }
         if self.asked.what == Ask::Failed && self.asked.number == number {
             self.asked.what = Ask::Nothing;
-            return Err(Error::Damaged);
+            let full = self.not_cleared == Error::DiskFull as u32;
+            return Err(if full { Error::DiskFull } else { Error::Damaged });
         }
         self.snap(number)?;
         if !matches!(self.asked.what, Ask::Snapshot | Ask::Written | Ask::GoBack) {

@@ -60,6 +60,8 @@ pub(crate) mod list {
     pub const WRITE: u32 = 3;
     pub const HASH: u32 = 4;
     pub const PAGES: u32 = 5;
+    /// Clean frames. Those that were not used for long come first.
+    pub const AGED: u32 = 6;
     /// Changed blocks of the space map, by level.
     pub const MAP: u32 = 8;
     /// Changed nodes, by tree and level.
@@ -86,8 +88,9 @@ pub(crate) struct Frame {
     pub prev: u32,
     /// The next frame in the same bucket.
     pub chain: u32,
-    /// The last step that used it.
+    /// The last step that used it, and what that was when it went into its list.
     pub used_at: u32,
+    pub seen_at: u32,
     /// Copies that must be written, one bit each, and those that the drive is busy with.
     pub todo: u32,
     pub busy: u32,
@@ -117,6 +120,7 @@ impl Frame {
         prev: NONE,
         chain: NONE,
         used_at: 0,
+        seen_at: 0,
         todo: 0,
         busy: 0,
         copy: 0,
@@ -131,7 +135,7 @@ impl Frame {
         let done = matches!(self.phase, Phase::Clean | Phase::Bad) && self.kind != Kind::Page;
         // While saving, the levels above still need the checksums of new nodes.
         let needed = saving && self.kind == Kind::Node && self.birth == epoch;
-        done && self.busy == 0 && self.list == list::NONE && self.used_at != step && !needed
+        done && self.busy == 0 && self.list == list::AGED && self.used_at != step && !needed
     }
 }
 
@@ -177,7 +181,9 @@ pub const OUTBOX: usize = 1024;
 impl<const F: usize> Disk<F> {
     // ---- Lists ----
 
+    /// Puts a frame at the end of a list, and takes it out of the one that it was in.
     pub(crate) fn push(&mut self, list: u32, frame: u32) {
+        self.unlist(frame);
         let last = self.lists[list as usize].last;
         let this = &mut self.frames[frame as usize];
         (this.list, this.next, this.prev) = (list, NONE, last);
@@ -225,9 +231,13 @@ impl<const F: usize> Disk<F> {
     // ---- Finding frames ----
 
     fn bucket(kind: Kind, a: u64, b: u64) -> usize {
-        let mixed = (a ^ (b << 40) ^ ((kind as u64) << 56)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let mixed = (mixed ^ b).wrapping_mul(0xff51_afd7_ed55_8ccd);
-        (mixed >> 32) as usize % F
+        // Neighbours on the drive or in a file get neighbouring buckets, because memory that
+        // lies together is read together.
+        const NEAR: u64 = 64;
+        let (far_a, far_b) = (a / NEAR, b / NEAR);
+        let mixed = (far_a ^ ((kind as u64) << 56)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mixed = (mixed ^ far_b).wrapping_mul(0xff51_afd7_ed55_8ccd);
+        ((mixed >> 32) as usize + ((a + b) % NEAR) as usize) % F
     }
 
     pub(crate) fn lookup(&self, kind: Kind, a: u64, b: u64) -> u32 {
@@ -277,42 +287,39 @@ impl<const F: usize> Disk<F> {
         self.push(list::FREE, frame);
     }
 
+    /// Nothing is going on with this frame any more, so it can be forgotten some time.
+    pub(crate) fn at_rest(&mut self, frame: u32) {
+        let this = &mut self.frames[frame as usize];
+        this.seen_at = this.used_at;
+        self.push(list::AGED, frame);
+    }
+
     /// An empty frame, in no list. Forgets something that was not used for long.
     pub(crate) fn grab(&mut self) -> Result<u32, Error> {
-        if self.lists[list::FREE as usize].first == NONE {
-            let found = self.find_old();
-            if found == NONE {
-                // Saving makes frames clean, so that they can be used again.
-                self.want_save = 1;
-                return Err(Error::Later);
-            }
-            self.let_go(found);
+        if self.listed(list::FREE) == 0 {
+            self.forget_old()?;
         }
         let frame = self.pop(list::FREE);
         self.frames[frame as usize].used_at = self.step;
         Ok(frame)
     }
 
-    /// Looks at some frames in turn, and picks the one that was not used for longest.
-    fn find_old(&mut self) -> u32 {
-        const ENOUGH: u32 = 8;
+    /// Forgets the first in the list that was not used since it was put there. The others
+    /// go to the end.
+    fn forget_old(&mut self) -> Result<(), Error> {
         let saving = self.is_saving();
-        let (mut best, mut age, mut seen) = (NONE, 0, 0);
-        for _ in 0..F {
-            self.hand = (self.hand + 1) % F as u32;
-            let frame = &self.frames[self.hand as usize];
-            if frame.can_go(self.step, self.epoch, saving) {
-                let its = self.step.wrapping_sub(frame.used_at);
-                if best == NONE || its > age {
-                    (best, age) = (self.hand, its);
-                }
-                seen += 1;
-                if seen == ENOUGH {
-                    break;
-                }
+        for _ in 0..2 * self.listed(list::AGED) {
+            let frame = self.lists[list::AGED as usize].first;
+            let this = &self.frames[frame as usize];
+            if this.seen_at == this.used_at && this.can_go(self.step, self.epoch, saving) {
+                self.let_go(frame);
+                return Ok(());
             }
+            self.at_rest(frame);
         }
-        best
+        // Saving makes frames clean, so that they can be used again.
+        self.want_save = 1;
+        Err(Error::Later)
     }
 
     /// Makes sure that nothing in memory belongs to an address that is given out again.
@@ -386,6 +393,8 @@ impl<const F: usize> Disk<F> {
             self.mended += 1;
             self.unwritten += 1;
             self.push(list::WRITE, frame);
+        } else {
+            self.at_rest(frame);
         }
     }
 
@@ -397,6 +406,7 @@ impl<const F: usize> Disk<F> {
         if this.tries >= TRIES * copies {
             this.phase = Phase::Bad;
             self.damaged += (this.kind != Kind::Probe) as u32;
+            self.at_rest(frame);
             return;
         }
         if copies == 2 {
@@ -423,6 +433,9 @@ impl<const F: usize> Disk<F> {
         if this.phase == Phase::Writing || this.phase == Phase::Mending {
             this.phase = Phase::Clean;
             self.unwritten -= 1;
+            if self.frames[frame as usize].kind != Kind::Page {
+                self.at_rest(frame);
+            }
         }
     }
 

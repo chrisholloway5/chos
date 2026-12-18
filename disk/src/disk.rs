@@ -123,7 +123,8 @@ pub struct Disk<const F: usize> {
     pub(crate) doomed_from: u64,
     /// There may be something to clear away.
     pub(crate) cleaning: u32,
-    pub(crate) hand: u32,
+    /// Why something could not be cleared away since the start, as an [`Error`], or 0.
+    pub(crate) not_cleared: u32,
     pub(crate) made: u32,
     pub(crate) taken: u32,
 
@@ -182,7 +183,7 @@ impl<const F: usize> Disk<F> {
         (self.level, self.changed, self.saving_changes, self.drain) = (0, 0, 0, 0);
         (self.next_unique, self.held, self.mended, self.damaged) = (0, 0, 0, 0);
         (self.going_from, self.doomed_from) = (0, 0);
-        (self.cleaning, self.hand, self.made, self.taken) = (0, 0, 0, 0);
+        (self.cleaning, self.not_cleared, self.made, self.taken) = (0, 0, 0, 0);
         (self.release_count, self.job_count) = (0, 0);
         self.asked = crate::snapshots::Asked::NONE;
         self.copying = Copying::NONE;
