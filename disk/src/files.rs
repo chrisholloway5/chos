@@ -466,6 +466,11 @@ impl<const F: usize> Disk<F> {
         Err(Error::Damaged)
     }
 
+    /// What to say about something of the wrong kind: `error`, unless nobody can see it.
+    fn wrong_kind(&mut self, root: &Pointer, id: u64, error: Error) -> Error {
+        self.known(root, id).err().unwrap_or(error)
+    }
+
     /// Copies the name of something, because it moves when the tree changes.
     pub(crate) fn name_of(
         &mut self,
@@ -511,7 +516,7 @@ impl<const F: usize> Disk<F> {
     pub(crate) fn live_folder(&mut self, root: &Pointer, id: u64) -> Result<(Record, u32), Error> {
         let record = self.record(root, id)?;
         if record.kind != FOLDER {
-            return Err(Error::NotFolder);
+            return Err(self.wrong_kind(root, id, Error::NotFolder));
         }
         let depth = self.climb(root, id, 0, &mut 0)?;
         Ok((record, depth))
@@ -805,7 +810,7 @@ impl<const F: usize> Disk<F> {
     fn readable(&mut self, who: Who, root: &Pointer, id: Id) -> Result<Record, Error> {
         let record = self.record(root, id.number)?;
         if record.kind != FILE {
-            return Err(Error::IsFolder);
+            return Err(self.wrong_kind(root, id.number, Error::IsFolder));
         }
         if record.may(who, READ) { Ok(record) } else { Err(Error::NotAllowed) }
     }
@@ -928,7 +933,7 @@ impl<const F: usize> Disk<F> {
         let root = self.head.roots[FILES];
         let record = self.record(&root, id.number)?;
         if record.kind != FILE {
-            return Err(Error::IsFolder);
+            return Err(self.wrong_kind(&root, id.number, Error::IsFolder));
         }
         self.climb(&root, id.number, 0, &mut 0)?;
         if record.may(who, WRITE) { Ok(record) } else { Err(Error::NotAllowed) }
@@ -1265,7 +1270,10 @@ impl<const F: usize> Disk<F> {
     /// What a folder says is only a limit, because nothing is counted again when things
     /// leave it. So if it says too many, they are counted, over several calls.
     pub(crate) fn height(&mut self, id: Id, record: &Record, depth: u32) -> Result<u32, Error> {
-        let room = DEPTH_MAX.saturating_sub(depth + 1);
+        if depth >= DEPTH_MAX {
+            return Err(Error::PathTooLong);
+        }
+        let room = DEPTH_MAX - depth - 1;
         if record.below <= room {
             return Ok(record.below);
         }
@@ -1329,7 +1337,7 @@ impl<const F: usize> Disk<F> {
         let root = self.head.roots[FILES];
         let mut parent = self.record(&root, folder.number)?;
         if parent.kind != FOLDER {
-            return Err(Error::NotFolder);
+            return Err(self.wrong_kind(&root, folder.number, Error::NotFolder));
         }
         let (depth, lacking) = self.rise(&root, folder.number, 1)?;
         check_name(name)?;

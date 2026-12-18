@@ -80,6 +80,9 @@ fn half_a_copy_is_out_of_reach() {
         let id = Id::now(number);
         assert_eq!(machine.call(|disk| disk.with_number(number)), Ok(Id::NONE));
         assert_eq!(machine.call(|disk| disk.touch(BOSS, id)), Err(Error::Gone));
+        // Not even whether it is a file or a folder.
+        assert_eq!(machine.call(|disk| disk.create(BOSS, id, b"new", FILE)), Err(Error::Gone));
+        assert_eq!(machine.call(|disk| disk.write(BOSS, id, 0, b"new")), Err(Error::Gone));
         assert_eq!(machine.call(|disk| disk.set_mode(BOSS, id, 0o700)), Err(Error::Gone));
         assert_eq!(machine.call(|disk| disk.remove(BOSS, id)), Err(Error::Gone));
         assert_eq!(machine.call(|disk| disk.remove_tree(BOSS, id)), Err(Error::Gone));

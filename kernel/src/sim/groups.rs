@@ -1121,7 +1121,8 @@ impl<'a> Sim<'a> {
                 _ => Outcome::More,
             };
             self.groups[group].kernel.piece_done(self.chance.below(30), &outcome);
-            return Ok(());
+            // It may be gone already, and not every step ends by looking at the tasks.
+            return self.who_woke(group);
         }
         let (kernel, run) = self.parts(group);
         let piece = kernel.next_piece_in(run);

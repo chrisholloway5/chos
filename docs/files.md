@@ -134,6 +134,7 @@ It does not guess. Wrong and lost things are only reported.
 | Test | What it does |
 |---|---|
 | Model | Random calls by several people, compared with a simple model. The drive carries out requests in any order, and a crash loses, keeps or tears what was not flushed. After it, everything is compared, and an independent reader checks every block |
+| Deep folders | Begins with about 64 folders inside each other, and most happens in the deepest |
 | Several programs | Four programs make calls in turn, each before the others have finished. Files move while they are copied |
 | Restart without a power cut | The program stops and the drive keeps running. Nothing may be promised that a later power cut can take away |
 | Power cut at every write | A copy of the drive after each single write is opened and compared with the last promise |

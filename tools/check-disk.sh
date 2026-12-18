@@ -211,6 +211,11 @@ EOF
                 return Ok(record);
             }
             let Some' "lets people change half a copy"
+    plant tall files.rs '        if depth >= DEPTH_MAX {
+            return Err(Error::PathTooLong);
+        }
+        let room = DEPTH_MAX - depth - 1;' '        let room = DEPTH_MAX.saturating_sub(depth + 1);' \
+        "lets a file into the deepest folder, where nothing fits"
     plant together copying.rs 'self.raise(folder, 1, 1)?;' '' "a copy does not know how deep it is"
     plant unit:together snapshots.rs 'if done && self' 'if false && done && self' \
         "gives an old answer to a new question"
@@ -236,7 +241,7 @@ cargo clippy -q -p chos-disk --lib -- -D warnings
 cargo test -q --release -p chos-disk --lib
 build_sim disk
 sim="$target/release/disk-sim"
-for kind in work together forgetful deep cold large full cuts full-cuts faults hostile; do
+for kind in work together forgetful deep tall cold large full cuts full-cuts faults hostile; do
     random_work "$sim" $kind $seconds
 done
 if random_work "$sim" liar 3 > "$work/liar.log" 2>&1; then

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use super::Machine;
 use crate::error::Error;
-use crate::files::{ADMIN, CALL_MAX, FILE, FOLDER, Id, PASS, READ, STICKY, WRITE, Who};
+use crate::files::{ADMIN, CALL_MAX, DEPTH_MAX, FILE, FOLDER, Id, PASS, READ, STICKY, WRITE, Who};
 use crate::names::{Name, check_name, order, same_name};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,6 +101,32 @@ impl Model {
         }
     }
 
+    /// How many levels `id` is below `top`, or nothing if it is somewhere else.
+    fn depth(&self, id: u64, top: u64) -> Option<u32> {
+        let (mut at, mut depth) = (id, 0);
+        while at != top {
+            if at == TOP || at >= Id::BINS {
+                return None;
+            }
+            (at, depth) = (self.nodes[&at].parent, depth + 1);
+        }
+        Some(depth)
+    }
+
+    pub fn deepest_folder(&self) -> u64 {
+        let folders = self.nodes.iter().filter(|(_, node)| node.kind == FOLDER);
+        let deepest = folders.max_by_key(|&(&id, _)| self.depth(id, TOP));
+        *deepest.expect("the top is always there").0
+    }
+
+    /// Nothing may be too many folders deep, also not what is in `id`. That comes `from`
+    /// this model or from a snapshot.
+    fn check_depth(&self, from: &Model, id: u64, folder: u64) -> Answer<()> {
+        let depth = self.depth(folder, TOP).expect("the folder is there") + 1;
+        let below = from.nodes.keys().filter_map(|&other| from.depth(other, id)).max();
+        if depth + below.unwrap_or(0) > DEPTH_MAX { Err(Error::PathTooLong) } else { Ok(()) }
+    }
+
     pub fn is_live(&self, id: u64) -> bool {
         self.nodes.contains_key(&id) && self.inside(id, TOP)
     }
@@ -153,7 +179,10 @@ impl Model {
         if !may(parent, who, WRITE | PASS) {
             return Err(Error::NotAllowed);
         }
-        if self.lookup(folder, name) != 0 { Err(Error::Exists) } else { Ok(()) }
+        if self.lookup(folder, name) != 0 {
+            return Err(Error::Exists);
+        }
+        if self.depth(folder, TOP) < Some(DEPTH_MAX) { Ok(()) } else { Err(Error::PathTooLong) }
     }
 
     pub fn create(&mut self, who: Who, folder: u64, name: &[u8], kind: u32, id: u64) {
@@ -290,6 +319,9 @@ impl Model {
                 return Err(Error::NotFolder);
             }
             self.check_takeable(who, found)?;
+        }
+        self.check_depth(self, id, folder)?;
+        if found != 0 && found != id {
             self.edit().remove(&found);
         }
         let old = self.node(id)?.parent;
@@ -393,6 +425,7 @@ impl Model {
         }
         readable(from.node(id)?)?;
         self.may_create(who, to, name)?;
+        self.check_depth(from, id, to)?;
         let mut waiting = vec![id];
         while let Some(next) = waiting.pop() {
             readable(from.node(next)?)?;

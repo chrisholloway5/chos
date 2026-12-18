@@ -129,6 +129,18 @@ fn folders_are_not_too_deep() {
     assert_eq!(moved, Err(Error::PathTooLong));
     let copied = machine.call(|disk| disk.copy_tree(ADMIN, other, last, b"other"));
     assert_eq!(copied, Err(Error::PathTooLong));
+    // Nothing fits in the deepest folder, not even something with nothing in it.
+    let deepest = at;
+    let file = machine.call(|disk| disk.create(ADMIN, Id::TOP, b"file", FILE)).unwrap();
+    let moved = machine.call(|disk| disk.move_to(ADMIN, file, deepest, b"file", false));
+    assert_eq!(moved, Err(Error::PathTooLong));
+    let copied = machine.call(|disk| disk.copy_tree(ADMIN, file, deepest, b"file"));
+    assert_eq!(copied, Err(Error::PathTooLong));
+    machine.call(|disk| disk.recycle(ADMIN, file)).unwrap();
+    let restored = machine.call(|disk| disk.restore_to(ADMIN, file, deepest, b"file"));
+    assert_eq!(restored, Err(Error::PathTooLong));
+    machine.call(|disk| disk.restore(ADMIN, file)).unwrap();
+    machine.call(|disk| disk.remove(ADMIN, file)).unwrap();
     // It fits once there is less in it, though nobody has told the folder.
     machine.call(|disk| disk.remove(ADMIN, inner)).unwrap();
     machine.call(|disk| disk.move_to(ADMIN, other, last, b"other", false)).unwrap();

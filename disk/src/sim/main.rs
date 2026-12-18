@@ -27,6 +27,8 @@ fn plan(kind: &str, seed: u64) -> Plan {
         "forgetful" => {
             Plan { forgetful: 400, files: 500, largest: 60_000, blocks: 16_384, ops: 4000, ..plan }
         }
+        // Folders as deep as they can be, or nearly.
+        "tall" => Plan { chain: 58 + seed as u32 % 7, files: 150, ops: 500, ..plan },
         // Larger files.
         "large" => Plan { largest: 250_000, blocks: 16_384, files: 30, ..plan },
         // A drive that is nearly always full.

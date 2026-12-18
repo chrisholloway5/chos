@@ -36,6 +36,8 @@ pub struct Plan {
     pub ignores_flush: u32,
     /// See [`Machine::forgetful`].
     pub forgetful: u32,
+    /// Begins with so many folders inside each other, and most happens in the deepest.
+    pub chain: u32,
 }
 
 impl Plan {
@@ -54,6 +56,7 @@ impl Plan {
             heavy: false,
             ignores_flush: 0,
             forgetful: 0,
+            chain: 0,
         }
     }
 }
@@ -157,6 +160,13 @@ pub fn run<const F: usize>(plan: &Plan) -> Tally {
         quiet: false,
     };
     runner.remember();
+    let mut folder = Id::TOP.number;
+    for _ in 0..plan.chain {
+        let (at, name) = (Id::now(folder), b"deeper");
+        let new = runner.call(|disk| disk.create(ADMIN, at, name, FOLDER)).expect("it is new");
+        runner.model.create(ADMIN, folder, name, FOLDER, new.number);
+        folder = new.number;
+    }
     for _ in 0..plan.ops {
         match runner.step() {
             Ok(()) => {}
@@ -353,6 +363,9 @@ impl<const F: usize> Runner<F> {
     }
 
     fn any_of(&mut self, kind: u32) -> u64 {
+        if self.plan.chain > 0 && kind == FOLDER && self.random.below(2) == 0 {
+            return self.model.deepest_folder();
+        }
         for _ in 0..20 {
             let id = self.any();
             if self.model.nodes.get(&id).is_some_and(|node| node.kind == kind) {
