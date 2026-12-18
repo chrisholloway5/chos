@@ -14,7 +14,7 @@ use chos_desktop::font::{self, Font};
 use chos_desktop::geom::Rect;
 use chos_desktop::layout::layout;
 use chos_desktop::list::List;
-use chos_desktop::state::{Popup, Spot, State};
+use chos_desktop::state::{NONE, Popup, Spot, State};
 use chos_shell::files::Id;
 pub use script::Hand;
 
@@ -156,7 +156,9 @@ impl Desk {
     pub fn open_app(&mut self, app: App) -> u32 {
         self.state.open(app);
         self.go((self.pointer_x, self.pointer_y));
-        self.active
+        // Some never get the keyboard, so they are not the one in use.
+        let its = |&slot: &u32| slot != NONE && self.window(slot).app == app;
+        if app.takes_keys() { self.active } else { *self.order.iter().rfind(|s| its(s)).unwrap() }
     }
 
     /// The middle of a window's title bar.

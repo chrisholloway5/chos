@@ -1,0 +1,63 @@
+# On-Screen Keyboard: typing with the mouse only, with Shift, Ctrl, Alt and the Windows key.
+screen 1600 900
+wait 1000
+open editor
+open on-screen
+shot 01-open
+click Shift
+see PgUp
+shot 02-shift
+click H
+click e
+click l
+click l
+click o
+see Hello
+click Caps
+click O
+click K
+click Shift
+click !
+click Caps
+see HelloOK!
+shot 03-typed
+click Ctrl
+click a
+click Ctrl
+click c
+click End
+click Enter
+click Ctrl
+click v
+
+# The start menu leaves it in front.
+click Win
+click Win
+click c
+click a
+click l
+click c
+shot 04-start
+click Enter
+see Calculator
+click 7
+click Shift
+click *
+click 6
+click =
+see 42
+shot 05-calculator
+
+# Large letters in the dark, and very little room.
+open settings
+click Personalise
+key Tab
+key Right
+key Tab
+key Tab
+key Right
+key Right
+key Alt+F4
+shot 06-large-dark
+screen 640 480
+shot 07-small

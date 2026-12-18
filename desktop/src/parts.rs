@@ -30,6 +30,13 @@ impl State {
         if !ui.open(desktop, words!("chos")) {
             return;
         }
+        let mut i = self.count;
+        while i > 0 && !ui.is_done() {
+            i -= 1;
+            if self.floats(self.order[i as usize]) {
+                self.window_parts(self.order[i as usize], ui);
+            }
+        }
         match self.popup {
             Popup::Snip => {
                 // Nothing else can be used or seen.
@@ -51,7 +58,7 @@ impl State {
         while i > 0 && !ui.is_done() {
             i -= 1;
             let slot = self.order[i as usize];
-            if self.shows(slot) {
+            if self.shows(slot) && !self.floats(slot) {
                 self.window_parts(slot, ui);
             }
         }

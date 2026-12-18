@@ -93,6 +93,11 @@ fn characters_works() {
 }
 
 #[test]
+fn keyboard_works() {
+    play("keyboard");
+}
+
+#[test]
 fn paint_works() {
     play("paint");
 }

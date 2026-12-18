@@ -21,6 +21,7 @@ const APPS: &[&[u8]] = &[
     b"paint",
     b"screenshot",
     b"character",
+    b"on-screen",
 ];
 const LINES: &[&[u8]] = &[
     b"ls -la /",

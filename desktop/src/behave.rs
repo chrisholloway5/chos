@@ -257,7 +257,19 @@ fn left_down(state: &mut State) {
         }
         _ => false,
     };
-    if !in_popup && !toggles {
+    // The keys of an on-screen keyboard are for what is open.
+    let is_window = matches!(
+        on.spot,
+        Spot::Body
+            | Spot::Title
+            | Spot::Edge
+            | Spot::ScrollBar
+            | Spot::Minimise
+            | Spot::Maximise
+            | Spot::Close
+    );
+    let floats = is_window && state.floats(on.index);
+    if !in_popup && !toggles && !floats {
         state.popup = Popup::None;
     }
     state.pressed = on;

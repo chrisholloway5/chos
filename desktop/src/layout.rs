@@ -82,7 +82,7 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
     } else if part <= state.count {
         let slot = state.order[part as usize - 1];
         progress.drawn[slot as usize] = [0; 2];
-        if state.shows(slot) {
+        if state.shows(slot) && !state.floats(slot) {
             progress.drawn[slot as usize] = layered(state, slot, part, switching, &on, p);
         }
     } else if part == state.count + 1 {
@@ -102,6 +102,14 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
             Popup::Start => start(state, &on, p),
             Popup::Menu => menu(state, p),
             Popup::Switcher => panel(state.switcher(), p.px(10), p),
+        }
+        let mut i = 0;
+        while i < state.count {
+            let slot = state.order[i as usize];
+            if state.floats(slot) {
+                window(state, slot, &on, p);
+            }
+            i += 1;
         }
     } else {
         switch_item(state, part - state.count - 2, &progress.drawn, p);
