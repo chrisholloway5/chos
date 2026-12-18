@@ -387,15 +387,11 @@ impl Model {
             let want = if node.kind == FOLDER { READ | PASS } else { READ };
             if may(node, who, want) { Ok(()) } else { Err(Error::NotAllowed) }
         };
-        let node = from.node(id)?;
-        self.node(to)?;
-        if !self.is_live(to) {
-            return Err(Error::Gone);
-        }
-        if !old && self.inside(to, id) {
+        let there = self.nodes.contains_key(&to) && self.nodes.contains_key(&id);
+        if !old && there && self.inside(to, id) {
             return Err(Error::IntoItself);
         }
-        readable(node)?;
+        readable(from.node(id)?)?;
         self.may_create(who, to, name)?;
         let mut waiting = vec![id];
         while let Some(next) = waiting.pop() {
