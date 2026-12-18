@@ -9,7 +9,7 @@ use crate::state::{Popup, State};
 
 /// Longer things to do, which would never happen by pure chance. They are typed in
 /// the start menu to open an app, or anywhere else.
-const APPS: [&[u8]; 9] = [
+const APPS: [&[u8]; 10] = [
     b"files",
     b"terminal",
     b"editor",
@@ -18,6 +18,7 @@ const APPS: [&[u8]; 9] = [
     b"settings",
     b"about",
     b"mine finder",
+    b"patience",
     b"run",
 ];
 const LINES: [&[u8]; 27] = [

@@ -193,3 +193,276 @@ fn a_mine_ends_the_game_and_the_best_time_is_kept() {
     d.press("New game");
     assert!(d.sees("Best time:"));
 }
+
+// ---- Patience ----
+
+/// Where every card is, from the description: its name, its pile, and where it is seen.
+fn cards(d: &Desk) -> Vec<(String, String, u32)> {
+    let mut all = Vec::new();
+    let told = common::tell(d);
+    for line in told.lines().filter(|l| l.contains("icon: ") && l.contains(", ")) {
+        let (name, pile) = line.trim().strip_prefix("icon: ").unwrap().split_once(", ").unwrap();
+        let pile = pile.trim_end_matches(", picked up");
+        // There are icons on the desktop too.
+        if !PILES.contains(&pile) {
+            continue;
+        }
+        // The first on each pile is the one on top.
+        let above = all.iter().filter(|(_, p, _)| p == pile).count() as u32;
+        all.push((name.to_string(), pile.to_string(), above));
+    }
+    all
+}
+
+const PILES: [&str; 13] = [
+    "stock",
+    "drawn cards",
+    "home pile 1",
+    "home pile 2",
+    "home pile 3",
+    "home pile 4",
+    "table pile 1",
+    "table pile 2",
+    "table pile 3",
+    "table pile 4",
+    "table pile 5",
+    "table pile 6",
+    "table pile 7",
+];
+
+fn height(d: &Desk, pile: usize) -> u32 {
+    cards(d).iter().filter(|c| c.1 == PILES[pile]).count() as u32
+}
+
+/// The upper left corner of the top card of a pile, which can always be seen, or the place of
+/// an empty one.
+fn top(d: &Desk, pile: usize) -> (i32, i32) {
+    let high = height(d, pile);
+    let id = if high > 0 { FIRST + pile as u32 * 32 + high - 1 } else { 0x40 + pile as u32 };
+    let area = apps::part(d, d.active, id).area;
+    (area.x + 6, area.y + 6)
+}
+
+/// A card on top of one table pile that goes on another, found like a player does.
+fn a_move(d: &Desk) -> Option<(usize, usize, String)> {
+    let all = cards(d);
+    let top = |pile: usize| all.iter().find(|c| c.1 == PILES[pile]).map(|c| c.0.clone());
+    let ranks = ["Ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King"];
+    let read = |name: &str| {
+        let (rank, suit) = name.split_once(" of ")?;
+        let red = suit == "hearts" || suit == "diamonds";
+        Some((ranks.iter().position(|r| *r == rank)?, red))
+    };
+    for from in 6..13 {
+        for to in 6..13 {
+            let (Some(name), Some(under)) = (top(from), top(to)) else { continue };
+            let ((rank, red), (next, other)) = (read(&name)?, read(&under)?);
+            if next == rank + 1 && red != other {
+                return Some((from, to, name));
+            }
+        }
+    }
+    None
+}
+
+/// A game that starts with such a move.
+fn patience() -> (Desk, usize, usize, String) {
+    for seed in 1.. {
+        let mut d = desk(seed);
+        d.open_app(App::Cards);
+        if let Some((from, to, name)) = a_move(&d) {
+            return (d, from, to, name);
+        }
+    }
+    unreachable!()
+}
+
+#[test]
+fn cards_are_dragged_and_taken_back() {
+    let (mut d, from, to, name) = patience();
+    assert_eq!(cards(&d).len(), 28, "the cards in the stock are one thing");
+    let before = cards(&d);
+    let (start, goal) = (top(&d, from), top(&d, to));
+    // Dropping them on nothing puts them back.
+    d.drag(start, (start.0 + 10, start.1 + 400));
+    assert_eq!(cards(&d), before);
+    d.drag(start, goal);
+    let after = cards(&d);
+    assert!(after.iter().any(|c| c.0 == name && c.1 == PILES[to] && c.2 == 0), "{after:?}");
+    assert!(d.sees("1 move, 0:00"));
+    d.press("Undo");
+    assert_eq!(cards(&d), before);
+    assert!(d.sees("0 moves"));
+    // The same with two clicks, and with Ctrl+Z.
+    d.click(start);
+    assert!(common::tell(&d).contains("picked up"));
+    d.click(goal);
+    assert_eq!(cards(&d), after);
+    d.with(key::CTRL, b'Z' as u32);
+    assert_eq!(cards(&d), before);
+    // A second click on the same card puts it down.
+    d.click(start);
+    d.click(start);
+    assert!(!common::tell(&d).contains("picked up"));
+}
+
+#[test]
+fn cards_are_drawn_one_or_three_at_a_time() {
+    let mut d = desk(1);
+    let slot = d.open_app(App::Cards);
+    let stock = centre(apps::part(&d, slot, 0x40).area);
+    let left = |d: &Desk| {
+        let told = common::tell(d);
+        let line = told.lines().find(|l| l.contains("Draw from the stock")).unwrap().to_string();
+        line.split(", ").nth(1).unwrap().split(' ').next().unwrap().parse::<u32>().unwrap()
+    };
+    assert_eq!(left(&d), 24);
+    d.click(stock);
+    assert_eq!((left(&d), height(&d, 1)), (23, 1));
+    let drawn = d.look_for(Widget::Choice);
+    d.click(drawn);
+    d.press("Draw three");
+    d.click(stock);
+    assert_eq!((left(&d), height(&d, 1)), (20, 4));
+    // Quick clicks count as well.
+    d.go(stock);
+    for _ in 0..7 {
+        d.down();
+        d.up();
+        d.wait(50);
+    }
+    assert_eq!((left(&d), height(&d, 1)), (0, 24));
+    d.click(stock);
+    assert_eq!((left(&d), height(&d, 1)), (24, 0), "they go back");
+    d.press("Start again");
+    assert!(d.sees("0 moves"));
+}
+
+#[test]
+fn a_double_click_sends_a_card_home() {
+    // Find a deal with an ace on top of a pile.
+    for seed in 1.. {
+        let mut d = desk(seed);
+        d.open_app(App::Cards);
+        let ace = (6..13).find(|&pile| {
+            cards(&d).iter().any(|c| c.1 == PILES[pile] && c.2 == 0 && c.0.starts_with("Ace"))
+        });
+        let Some(pile) = ace else { continue };
+        let high = height(&d, pile);
+        let place = top(&d, pile);
+        d.double_click(place);
+        assert_eq!((height(&d, 2), height(&d, pile)), (1, high - 1));
+        return;
+    }
+}
+
+#[test]
+fn patience_is_played_with_the_keyboard() {
+    let (mut d, from, to, name) = patience();
+    let go = |d: &mut Desk, from: usize, to: usize| {
+        for _ in 0..from.abs_diff(to) {
+            d.key(if to > from { key::RIGHT } else { key::LEFT });
+        }
+    };
+    go(&mut d, 6, from);
+    d.type_text(" ");
+    assert!(common::tell(&d).contains(&format!("{name}, {}, picked up", PILES[from])));
+    go(&mut d, from, to);
+    d.type_text(" ");
+    assert!(cards(&d).iter().any(|c| c.0 == name && c.1 == PILES[to] && c.2 == 0));
+    d.type_text("d");
+    assert_eq!(height(&d, 1), 1);
+    // Up to the stock, and draw from there.
+    d.key(key::UP);
+    d.key(key::UP);
+    d.key(key::HOME);
+    d.key(key::ENTER);
+    assert_eq!(height(&d, 1), 2);
+    assert!(d.sees("Space picks up and puts down"));
+    d.key(key::F2);
+    assert!(d.sees("0 moves"));
+}
+
+#[test]
+fn a_game_waits_while_its_window_is_closed() {
+    let (mut d, from, to, _) = patience();
+    let (start, goal) = (top(&d, from), top(&d, to));
+    d.drag(start, goal);
+    let before = cards(&d);
+    d.wait(30_000);
+    assert!(d.sees("1 move, 0:30"));
+    d.with(key::ALT, key::F4);
+    d.wait(90_000);
+    d.open_app(App::Cards);
+    assert_eq!(cards(&d), before);
+    assert!(d.sees("1 move, 0:30"));
+    // Another game has other cards.
+    d.press("New game");
+    assert_ne!(cards(&d), before);
+}
+
+/// Plays whole games with the mouse, as well as a simple player can, until one is won.
+#[test]
+fn a_whole_game_can_be_won() {
+    for seed in 1..60 {
+        let mut d = desk(seed);
+        let slot = d.open_app(App::Cards);
+        d.title_click(slot, 1);
+        let mut idle = 0;
+        while idle < 30 {
+            if d.sees("You won!") {
+                assert!((2..6).all(|pile| height(&d, pile) == 13));
+                // The clock stands still now.
+                let score = common::script::read_out(d.look_at());
+                d.wait(5000);
+                assert_eq!(common::script::read_out(d.look_at()), score);
+                return;
+            }
+            if apps::can(&d, slot, chos_desktop::place::Action::Finish) {
+                d.press("Finish");
+                d.wait(100);
+                for _ in 0..400 {
+                    d.wait(70);
+                }
+                assert!(d.sees("You won!"));
+                continue;
+            }
+            let before = cards(&d);
+            for pile in (1..13).filter(|p| !(2..6).contains(p)) {
+                if height(&d, pile) > 0 {
+                    let place = top(&d, pile);
+                    d.double_click(place);
+                }
+            }
+            for _ in 0..6 {
+                let Some((from, to)) = best_move(&d) else { break };
+                d.drag(from, to);
+            }
+            idle = if cards(&d) == before { idle + 1 } else { 0 };
+            if idle > 0 {
+                let before = height(&d, 1);
+                let stock = centre(apps::part(&d, slot, 0x40).area);
+                d.click(stock);
+                if height(&d, 1) == 0 && before == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    panic!("no game was won");
+}
+
+/// A move that turns a card over or uses a drawn one.
+fn best_move(d: &Desk) -> Option<((i32, i32), (i32, i32))> {
+    let cards = &d.apps.cards;
+    for from in (6..13).chain([1]) {
+        let first = cards.lowest(from);
+        for to in 6..13 {
+            if (from == 1 || first > 0) && cards.can_go(from, first, to) {
+                let area = apps::part(d, d.active, FIRST + (from * 32 + first) as u32).area;
+                return Some(((area.x + 6, area.y + 6), top(d, to)));
+            }
+        }
+    }
+    None
+}

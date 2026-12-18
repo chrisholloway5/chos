@@ -86,3 +86,8 @@ fn mine_finder_works() {
 fn the_run_box_works() {
     play("run");
 }
+
+#[test]
+fn patience_works() {
+    play("patience");
+}

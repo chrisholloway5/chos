@@ -10,9 +10,33 @@ see Games
 not Ease of use
 shot 01-all-programs
 move 800 600
-wheel 4
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
+wheel 1
 wait 20
-see About this PC
+see Task Manager
+not Everyday
 click Pinned
 key Escape
 
