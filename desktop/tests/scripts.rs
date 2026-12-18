@@ -58,6 +58,11 @@ fn the_firewall_works() {
 }
 
 #[test]
+fn the_programs_about_the_pc_work() {
+    play("system");
+}
+
+#[test]
 fn the_dark_tour_works() {
     play("dark");
 }

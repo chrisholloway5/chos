@@ -5,6 +5,7 @@ use crate::apps::{self, Act, App, Input};
 use crate::event::{Event, Kind, key};
 use crate::geom::limit;
 use crate::guard;
+use crate::machine;
 use crate::place::{Action, ICONS};
 use crate::prefs::ZONES;
 use crate::state::{
@@ -27,6 +28,8 @@ pub fn event(state: &mut State, e: &Event) {
             | Kind::OurMemory
             | Kind::CardName
             | Kind::Captured
+            | Kind::Machine
+            | Kind::MachineText
     );
     handle(state, e);
     handle_sent(state);
@@ -117,6 +120,8 @@ fn handle(state: &mut State, e: &Event) {
         }
         Kind::CardName => card_name(state, e),
         Kind::OurMemory => state.facts.ours_kib = e.code,
+        Kind::Machine => machine::number_came(state, e),
+        Kind::MachineText => machine::text_came(state, e),
         Kind::Frame => apps::tasks::measured(state, e),
     }
 }
@@ -159,6 +164,7 @@ fn tick(state: &mut State, e: &Event) {
     }
     guard::tick(state);
     apps::tasks::tick(state, old, e.code);
+    apps::graphs::tick(state, old, e.code);
     apps::tick(state);
 }
 

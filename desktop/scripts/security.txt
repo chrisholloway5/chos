@@ -64,10 +64,10 @@ see Every program may connect to 2001:db8::/32, TCP ports 80-90
 
 open Terminal
 wait 600
-enter firewall block files for 5 && firewall rules
+enter firewall block files for 1 && firewall rules
 finish
 wait 100
-see Files may not connect anywhere, for 5 minutes
+see Files may not connect anywhere, for 1 minute
 enter firewall try files 203.0.113.80 443; firewall practise files 203.0.113.80 443
 finish
 wait 100
@@ -92,8 +92,8 @@ finish
 wait 100
 see Network: private
 shot security-command
-# The five minutes are over.
-wait 400000
+# The minute is over.
+wait 61000
 enter clear && firewall
 finish
 wait 100

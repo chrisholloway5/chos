@@ -12,6 +12,7 @@ use crate::apps::{self, App};
 use crate::font::Font;
 use crate::geom::{Rect, SCALES, Scale, limit, max, min};
 use crate::guard;
+use crate::machine;
 use crate::metrics::Metrics;
 use crate::notices::Notes;
 use crate::pictures::{self, Pictures};
@@ -328,6 +329,7 @@ pub struct State {
     /// The file with the settings, and what can be undone.
     pub prefs: prefs::Memory,
     pub guard: guard::Memory,
+    pub machine: machine::Memory,
     /// What an on-screen keyboard typed, to be handled next.
     pub sent: [Sent; SENT],
     pub sent_count: u32,

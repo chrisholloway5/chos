@@ -5,13 +5,26 @@ use chos_shell::text;
 use crate::apps;
 use crate::event::{Event, Kind, key};
 use crate::geom::Rect;
+use crate::place::Action;
 use crate::state::{Popup, State};
 
 /// Longer things to do, which would never happen by pure chance. They are typed in
 /// the start menu to open an app, or anywhere else.
-const APPS: [&[u8]; 7] =
-    [b"files", b"terminal", b"editor", b"calculator", b"task man", b"settings", b"about"];
-const LINES: [&[u8]; 27] = [
+const APPS: [&[u8]; 12] = [
+    b"files",
+    b"terminal",
+    b"editor",
+    b"calculator",
+    b"task man",
+    b"settings",
+    b"about",
+    b"settings ed",
+    b"security",
+    b"system inf",
+    b"performance",
+    b"storage",
+];
+const LINES: [&[u8]; 36] = [
     b"ls -la /",
     b"echo one two three > note.txt",
     b"cat note.txt",
@@ -31,6 +44,7 @@ const LINES: [&[u8]; 27] = [
     b"taskkill /im calculator",
     b"start note.txt",
     b"open .",
+    b"open ~/Pictures",
     b"cat note.txt | sort | wc",
     b"find / -name '*.txt'",
     b"exit",
@@ -38,10 +52,31 @@ const LINES: [&[u8]; 27] = [
     b"notify Tea is ready",
     b"notify '' ; notify A much longer message, which needs more than one line of a small box",
     b"12.5*4=",
+    b"firewall block files for 1",
+    b"firewall allow terminal tcp 443",
+    b"firewall network private",
+    b"firewall practise terminal 203.0.113.80 443",
+    b"ufw deny from 10.0.0.0/8; firewall log",
+    b"firewall remove 1",
+    b"mkdir .config; echo 'strong-contrast = on' > .config/settings.txt",
+    b"2001:db8::/32",
     "Grüße, 東京 – ok".as_bytes(),
 ];
 /// Letters that mean something together with Ctrl or the Windows key.
 const COMBINED: &[u8] = b"ACVXZYSNOWLEKDIT19";
+
+/// The row of a menu that makes a picture the wallpaper. That needs the right file in the
+/// right folder, so it is hardly ever on offer, and is then worth a try.
+fn hanging(state: &State) -> u32 {
+    let mut row = 0;
+    while row + 1 < state.menu_count() {
+        if matches!(state.menu_list[row as usize], Action::HangPicture) {
+            return row;
+        }
+        row += 1;
+    }
+    0
+}
 
 /// Always gives the same events for the same seed.
 pub struct Storm {
@@ -85,6 +120,7 @@ impl Storm {
                 1 => state.notes_quiet(),
                 _ => state.note_row(self.below(3)),
             },
+            Popup::Menu if self.below(4) == 0 => state.menu_row(hanging(state)),
             Popup::Menu => state.menu_row(self.below(state.menu_count())),
             _ => Rect::default(),
         };

@@ -12,6 +12,7 @@
 mod card;
 mod clicks;
 mod kernels;
+mod meter;
 #[path = "../../../../desktop/tests/common/screen.rs"]
 mod screen;
 /// The tests on the processor play the same scripts, so this is kept with them.
@@ -59,6 +60,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn play(script: &Path, folder: &Path) -> Result<(), Box<dyn Error>> {
     let mut card = Card::start(1600, 900)?;
     card.send(&card.memory())?;
+    // Pictures show what was really measured, unless the script has numbers of its own.
+    for event in meter::once(&card.place) {
+        card.send(&event)?;
+    }
     let mut ms = 0;
     for command in script::read(&std::fs::read_to_string(script)?)? {
         match command {
