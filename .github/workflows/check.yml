@@ -41,7 +41,7 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
 
-  # One result that stands for all of them. The rules for `main` ask for this one.
+  # One result that stands for all of them. No rule asks for it yet, so look at it before merging.
   all:
     name: All checks
     needs: check

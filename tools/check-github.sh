@@ -13,6 +13,9 @@ mkdir -p "$CHOS_BUILD"
 compile() { # target folder, then the packages
     CARGO_TARGET_DIR="$CHOS_BUILD/$1" cargo test -q --release --no-run "${@:2}"
 }
+compile_kernel() { # its script tests the build without --release
+    CARGO_TARGET_DIR="$CHOS_BUILD/host" cargo test -q --no-run -p chos-kernel -p chos-abi
+}
 desktop() { # the half of check-desktop.sh that needs no graphics card
     export CARGO_TARGET_DIR="$CHOS_BUILD/host"
     cargo fmt --check -p chos-desktop -p chos-shell
@@ -38,7 +41,7 @@ parts)
     ;;
 desktop) desktop ;;
 kernel)
-    compile host -p chos-kernel -p chos-abi
+    compile_kernel
     bash tools/check-kernel.sh
     ;;
 files) bash tools/check-disk.sh ;;
@@ -47,7 +50,10 @@ drives) bash tools/check-storage.sh ;;
 usb) bash tools/check-usb.sh ;;
 sound) bash tools/check-sound.sh ;;
 network) bash tools/check-net.sh ;;
-long-kernel) SECONDS_EACH=600 bash tools/check-kernel.sh ;;
+long-kernel)
+    compile_kernel
+    SECONDS_EACH=600 FIRST_SEED=$(($(date +%s) * 1000)) bash tools/check-kernel.sh
+    ;;
 long-files) bash tools/check-disk.sh long 60 ;;
 long-network) bash tools/check-net.sh long ;;
 long-loader) bash tools/check-loader-100.sh ;;

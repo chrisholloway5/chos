@@ -111,7 +111,7 @@ Everything runs in virtual machines on a network with [no way out](https://www.q
 
 ## Decisions for you
 
-1. ~~Is your work on AD or Entra ID?~~ **Answered: neither.** chos should support both where possible, tested on ones we set up.
+1. ~~AD or Entra ID?~~ **Answered: both** where possible, tested on ones we set up.
 2. **Home sharing first, or the domain?** We suggest home sharing. It is simpler and tests many shared parts.
 3. **Is the safer login worth our own login checker and two computer accounts?** We suggest yes.
 4. **How long may offline login last?** We suggest 14 days. Former staff could log in offline until then.

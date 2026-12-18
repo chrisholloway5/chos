@@ -2,7 +2,7 @@
 
 A firewall decides what may pass between this PC and the network, one small packet at a time.
 
-**It protects nothing yet.** chos has no network until Phase 6. The part that decides is built and tested with made-up packets, but nothing is connected to it, and rules are not saved when the PC is switched off.
+**It protects nothing yet.** chos has no network until Phase 6. The part that decides is built, and our own network code asks it about every packet, but only in tests and virtual PCs. No real network is connected to it, and rules are not saved when the PC is switched off.
 
 ## What it does if you change nothing
 

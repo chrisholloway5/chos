@@ -157,7 +157,7 @@ Active Directory, shared folders and Microsoft Entra ID are **designed but not b
 - **There are no passwords and no encryption.**
 - **Nobody outside the project has reviewed any of it.**
 
-What we have to trust, and why, is in [trust](docs/trust.md).
+The whole picture is in [security](docs/security.md), and what we have to trust in [trust](docs/trust.md). **Found a hole?** Please report it [privately](SECURITY.md).
 
 ## Speed
 
@@ -246,11 +246,11 @@ GitHub repeats part of this by itself, on its own computers. They have no graphi
 |---|---|
 | Each change | Style, unit tests, simulated disasters, and virtual PCs for the loader and the drivers |
 | Each change, and every night | Looks for passwords and keys left in the code, known security holes, unwanted licences in the code we use, and mistakes in our scripts |
-| Every night | Longer random tests, each time with new numbers |
+| Every night | Longer random tests. Most use new numbers each time |
 | Every week | Compares how the project is run with the advice of the Open Source Security Foundation |
 | Every month | Suggests newer versions of the code we use |
 
-How to report a security hole is in [SECURITY.md](SECURITY.md), and how changes are made in [CONTRIBUTING.md](CONTRIBUTING.md).
+Everything that is switched on there is in [how the project is set up on GitHub](docs/github.md). How changes are made is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Find your way in the code
 
@@ -360,5 +360,9 @@ The plan is for chos to have its own drive, so you can keep Windows beside it.
 | [Driver manager](docs/drivers.md) | Which driver a device gets, and its limits |
 | [Hardware](docs/hardware.md) | Which devices chos will support, and how |
 | [Work networks](docs/work-network.md) | Active Directory, Entra ID and shared folders |
+| [Security](docs/security.md) | How chos protects a PC, how that is tested, and what happens when a hole is found |
+| [Security policy](SECURITY.md) | How to report a hole |
+| [GitHub](docs/github.md) | The checks and settings there |
+| [Contributing](CONTRIBUTING.md) | How changes are made |
 | [Trust](docs/trust.md) | What has to be trusted, and the known gaps |
 | [What we had forgotten](docs/forgotten.md) | Open decisions, and things a full system also needs |

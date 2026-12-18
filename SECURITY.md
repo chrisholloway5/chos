@@ -1,6 +1,6 @@
 # Security
 
-**chos is research. Don't rely on it to protect anything yet.** It runs only in a window and in virtual PCs. What it trusts, and the gaps we know of, are in [docs/trust.md](docs/trust.md).
+**chos is research. Don't rely on it to protect anything yet.** It runs only in a window and in virtual PCs. What it trusts, and the gaps we know of, are in [docs/trust.md](docs/trust.md). How it is meant to work, in full, is in [docs/security.md](docs/security.md).
 
 ## Found a hole?
 
@@ -32,7 +32,7 @@ Gaps that [trust.md](docs/trust.md) already lists are known. A way to close one 
 
 ## How we look ourselves
 
-- **On GitHub:** code scanning, secret scanning, known holes in the code we use, and a check of our own scripts. It runs with each change and every night.
-- **In our tests:** lying devices, harmful drives and damaged files, millions of times, and bugs put in on purpose to see that the tests notice.
+- **On GitHub:** secret scanning is on. Set up, but not run yet on 18 December 2026: code scanning with each change and every week, and a search for known holes and mistakes in our scripts with each change and every night.
+- **In our tests:** a million random answers from each kind of device, a million damaged OS headers, harmful drives, and bugs put in on purpose to see that the tests notice.
 
 None of this replaces a review by outside experts. There hasn't been one.
