@@ -212,17 +212,17 @@ pub fn open_old(state: &mut Desktop, slot: u32, t: usize) {
     state.window_mut(slot).focus = KIND;
 }
 
-/// The words of `notify "…"`, the way this form writes that command.
+/// The words of `notify '…'`, the way this form writes that command.
 fn reminder(command: &[u8]) -> Option<&[u8]> {
     const START: usize = 8;
     let ours = command.len() > START
-        && starts_with(command, b"notify \"")
-        && plain::ends_with(command, b"\"");
+        && starts_with(command, b"notify '")
+        && plain::ends_with(command, b"'");
     if !ours {
         return None;
     }
     let words = &command[START..command.len() - 1];
-    if find_byte(words, b'"') < words.len() { None } else { Some(words) }
+    if find_byte(words, b'\'') < words.len() { None } else { Some(words) }
 }
 
 pub fn close(state: &mut Desktop, slot: u32) {
@@ -353,13 +353,18 @@ fn write_command(me: &State, out: &mut Text<200>) {
             out.add(me.service.bytes());
         }
         REMIND => {
-            out.add(b"notify \"");
+            // Between these quotes the command line changes nothing, such as the $ in $20.
+            out.add(b"notify '");
             let mut i = 0;
             while i < words.len() {
-                out.push(if words[i] == b'"' { b'\'' } else { words[i] });
+                if words[i] == b'\'' {
+                    out.add(b"\xe2\x80\x99"); // ’
+                } else {
+                    out.push(words[i]);
+                }
                 i += 1;
             }
-            out.push(b'"');
+            out.push(b'\'');
         }
         _ => out.add(words),
     }
@@ -606,9 +611,11 @@ mod tests {
 
     #[test]
     fn a_reminder_is_known_by_its_command() {
-        assert_eq!(reminder(b"notify \"Tea is ready\""), Some(b"Tea is ready".as_slice()));
+        assert_eq!(reminder(b"notify 'Tea is ready'"), Some(b"Tea is ready".as_slice()));
         assert_eq!(reminder(b"notify Tea"), None);
-        assert_eq!(reminder(b"notify \"Tea\" \"is ready\""), None);
-        assert_eq!(reminder(b"notify \""), None);
+        assert_eq!(reminder(b"notify 'Tea' 'is ready'"), None);
+        assert_eq!(reminder(b"notify '"), None);
+        // The command line would put something else in place of the last word.
+        assert_eq!(reminder(b"notify \"Good morning, $USER\""), None);
     }
 }

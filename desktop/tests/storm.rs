@@ -95,7 +95,7 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
                 state.apps.files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.png").is_ok(),
             ),
             ("ruled", guard::rule_count(&state) > 0),
-            ("firewall asks", guard::question(&state).is_some()),
+            ("firewall asks", guard::question(&state, 0).is_some()),
             ("terminal asks", state.guard.asked.what != guard::NOTHING),
             ("logged", guard::log_line(&state, true, 0).is_some()),
             ("settings file", state.apps.files.is_there(state.prefs.file)),

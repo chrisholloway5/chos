@@ -364,20 +364,12 @@ fn can(state: &Desktop, id: u32) -> bool {
     }
 }
 
-/// What would stop together with the chosen service: all that needs it, also in between.
+/// What would stop together with the chosen service. The graph also knows who needs it through
+/// another one.
 fn needers(state: &Desktop) -> Set {
     let Some(i) = chosen(state) else { return 0 };
     let engine = state.apps.jobs.engine();
-    let mut found = 0;
-    let mut look = engine.graph.needed_by[i];
-    while look != 0 {
-        let k = take(&mut look);
-        if found & bit(k) == 0 {
-            found |= bit(k);
-            look |= engine.graph.needed_by[k] & !found;
-        }
-    }
-    found & engine.alive() & !bit(i)
+    engine.graph.needed_by[i] & engine.alive()
 }
 
 fn stop(state: &mut Desktop) {

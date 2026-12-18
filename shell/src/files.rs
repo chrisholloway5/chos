@@ -534,6 +534,21 @@ impl Files {
         if self.may(who, index, want) { Ok(()) } else { Err(Error::NotAllowed) }
     }
 
+    /// True if someone can get to this through all the folders above it, as a path does. Whoever
+    /// comes by its number instead has to ask this first.
+    pub fn can_reach(&self, who: Who, id: Id) -> bool {
+        let mut at = id;
+        while at != Id::TOP {
+            let Ok(folder) = self.parent(at) else { return false };
+            // The bin is in no folder but itself.
+            if folder == at || self.allowed(who, folder, PASS).is_err() {
+                return false;
+            }
+            at = folder;
+        }
+        true
+    }
+
     /// Follows a path, starting from `from` unless it starts with a slash. The last
     /// part does not have to exist.
     pub fn locate(&self, who: Who, from: Id, path: &[u8]) -> Result<Place, Error> {

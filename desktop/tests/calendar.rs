@@ -402,10 +402,7 @@ fn hostile_files_do_no_harm() {
     assert!(last.bytes().starts_with(b"Stopped early. "), "{last:?}", last = last.bytes());
 }
 
-#[test]
-fn a_full_disk_is_said() {
-    let mut d = calendar();
-    add(&mut d, "Tea");
+fn fill_the_disk(d: &mut Desk) {
     let files = &mut d.apps.files;
     let home = files.find(ME, Id::TOP, b"/Users/me").unwrap();
     let id = files.create(ME, home, b"big", FILE).unwrap();
@@ -416,10 +413,48 @@ fn a_full_disk_is_said() {
             size /= 2;
         }
     }
+}
+
+#[test]
+fn a_full_disk_is_said() {
+    let mut d = calendar();
+    add(&mut d, "Tea");
+    fill_the_disk(&mut d);
     d.press("Export");
     d.press("Save");
     assert!(d.file(FILE_PATH).is_none());
     assert!(tell(&d).contains("text box: Name, Calendar.ics"), "the list of files stays open");
+}
+
+#[test]
+fn a_full_disk_never_costs_the_old_file() {
+    let mut d = calendar();
+    import(&mut d, "before.ics", &file(&event("SUMMARY:Tea\r\nDTSTART:20261218T070000")));
+    d.press("Export");
+    d.press("Save");
+    d.wait(10);
+    d.wait(10);
+    let old = d.file(FILE_PATH).unwrap();
+    // So many that they need more room than the file has.
+    let many = |i: u32| event(&format!("SUMMARY:Day {i}\r\nDTSTART:202612{:02}T0800", i + 1));
+    let many: String = (0..30).map(|i| many(i).replace("T0800", "T080000")).collect();
+    import(&mut d, "many.ics", &file(&many));
+    fill_the_disk(&mut d);
+    d.press("Export");
+    d.press("Save");
+    d.press("Replace");
+    assert!(d.sees("The disk is full."));
+    assert_eq!(d.file(FILE_PATH).unwrap(), old);
+}
+
+#[test]
+fn after_a_long_sleep_old_reminders_stay_away() {
+    for (minutes, came) in [(24 * 60, 1), (3 * 24 * 60, 0)] {
+        let mut d = calendar();
+        add(&mut d, "Tea");
+        at(&mut d, minutes);
+        assert_eq!(d.notes.count, came, "{minutes}");
+    }
 }
 
 #[test]

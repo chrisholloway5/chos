@@ -1028,3 +1028,21 @@ fn places_for_writing_belong_to_one_file_only() {
     assert_eq!(files.places(ME, home, READ, &mut places), Err(Error::IsFolder));
     files.assert_sound();
 }
+
+#[test]
+fn a_closed_folder_hides_all_that_is_below_it() {
+    let mut files = new_files();
+    let home = find(&files, "/home/me").unwrap();
+    let open = files.create(ME, home, b"open", FOLDER).unwrap();
+    let file = files.create(ME, open, b"file.txt", FILE).unwrap();
+    files.set_mode(ME, home, 0o700).unwrap();
+    assert!(files.can_reach(ME, file) && files.can_reach(ROOT, file));
+    assert!(!files.can_reach(STRANGER, file) && !files.can_reach(STRANGER, open));
+    assert!(files.can_reach(STRANGER, home) && files.can_reach(STRANGER, Id::TOP));
+    files.set_mode(ME, home, 0o711).unwrap();
+    assert!(files.can_reach(STRANGER, file));
+    // Nothing leads to the bin, for nobody.
+    files.recycle(ME, file).unwrap();
+    assert!(!files.can_reach(ME, file) && !files.can_reach(ROOT, file));
+    assert!(!files.can_reach(ME, Id::NONE));
+}

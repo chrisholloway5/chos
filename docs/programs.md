@@ -99,7 +99,7 @@ The ones Windows keeps under "Windows Tools", and what Linux users do from the c
 
 System information and Performance show only what was measured. The host program reads the processor, the memory and the graphics card once a second and sends the numbers in. What it can't read stays "Not known", and the graph has a gap there.
 
-In the Terminal, `firewall` does what the Security program does. `ufw` works too. Changes need an administrator, as with services and accounts.
+In the Terminal, `firewall` does what the Security program does. `ufw` works too. Changes and practising need an administrator, in the Terminal and in the window. Anybody may check what would be allowed.
 
 ![The Settings editor, and Security trying out a connection](images/programs-safety.png)
 

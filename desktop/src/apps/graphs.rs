@@ -446,6 +446,9 @@ fn draw_curve(state: &Desktop, kind: usize, curve: &Curve, area: Rect, p: &mut P
         p.text(Face::Body, inside, Align::Middle, NOTHING, quiet);
         return;
     }
+    if inside.w <= 0 || inside.h <= 0 {
+        return; // A very low window has no room for the bars.
+    }
     let grid = fade(line, 70);
     let mut i = 1;
     while i < 4 {

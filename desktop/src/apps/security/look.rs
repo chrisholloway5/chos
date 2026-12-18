@@ -115,7 +115,7 @@ fn question(state: &Desktop, title: &mut Sentence, text: &mut Sentence) -> [Word
         guard::say_change(state, &state.guard.asked, text);
         return [words!("No"), words!("Yes"), words!("")];
     }
-    if let Some(question) = guard::question(state) {
+    if let Some(question) = guard::question_with(state, state.apps.security.ask.about) {
         title.add(guard::program_name(question.program.0).bytes());
         title.add(b" wants to connect");
         text.add(b"To ");

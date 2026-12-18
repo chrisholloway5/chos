@@ -703,6 +703,21 @@ with zipfile.ZipFile('a.zip', 'w', zipfile.ZIP_DEFLATED) as file:
 }
 
 #[test]
+fn an_archive_never_replaces_itself() {
+    let mut from = Desk::new();
+    from.put("/home/me/a.zip", b"not what is there");
+    let archive = from.make(Kind::Zip, &["a.zip"]);
+    let mut desk = Desk::new();
+    let id = desk.put("/home/me/out/a.zip", &archive);
+    let into = desk.find("/home/me/out");
+    desk.packer.open(&desk.files, ME, ZONE, id, into, Aim::All, true).unwrap();
+    desk.go(true);
+    assert_eq!(desk.packer.troubles, 1, "{:?}", desk.said);
+    assert!(desk.said.iter().any(|said| said.contains("It would replace the file")));
+    assert!(contents(&desk.files, desk.find("/home/me/out/a.zip")) == archive);
+}
+
+#[test]
 fn bombs_are_refused() {
     let place = Place::new("bombs");
     place.python(

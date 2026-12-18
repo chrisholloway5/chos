@@ -7,6 +7,7 @@ use chos_desktop::control::Widget;
 use chos_desktop::event::key;
 use chos_desktop::guard::{self, Change, Draft, number_of};
 use chos_desktop::state::WINDOWS;
+use chos_desktop::storm::Storm;
 use common::{Desk, centre};
 
 /// What the window says at the top, whatever else is true.
@@ -183,7 +184,7 @@ fn check_changes_nothing_and_practise_asks() {
         assert!(d.sees("You would be asked first"));
     }
     assert_eq!(guard::digest(&d), before);
-    assert!(guard::question(&d).is_none());
+    assert!(guard::question(&d, 0).is_none());
     d.press("Practise");
     assert!(d.sees("Terminal wants to connect") && d.sees("To 203.0.113.80, TCP port 443"));
     assert!(d.sees("This is only practice"));
@@ -237,7 +238,7 @@ fn no_answer_means_no() {
     assert!(d.sees("wants to connect"));
     // Escape puts it off, and closing the window does not wait for an answer.
     d.key(key::ESCAPE);
-    assert!(!d.sees("wants to connect") && guard::question(&d).is_some());
+    assert!(!d.sees("wants to connect") && guard::question(&d, 0).is_some());
     d.title_click(slot, 0);
     assert!(!d.shows(slot));
 }
@@ -452,4 +453,207 @@ fn the_sum_stands_for_the_whole_firewall() {
     let body = d.body(d.active);
     d.click(centre(body));
     assert_eq!(guard::digest(&d), nothing);
+}
+
+/// Makes somebody else the administrator, so that we are an ordinary account.
+fn step_down(d: &mut Desk) {
+    for command in ["useradd anna", "gpasswd -a anna admins", "gpasswd -d me admins"] {
+        run(d, command);
+    }
+    assert!(!guard::may_change(d));
+}
+
+/// The window is no way around what the Terminal refuses.
+#[test]
+fn only_administrators_change_anything_in_the_window() {
+    const ONLY: &str = "Only an administrator can change the firewall.";
+    let mut d = Desk::new(1600, 900);
+    let files = Draft { program: number_of(App::Files), ..Draft::PLAIN };
+    guard::apply(&mut d, &Change::add(files)).unwrap();
+    step_down(&mut d);
+    let before = guard::digest(&d);
+    let refused = |d: &mut Desk, what: &str| {
+        assert!(d.sees(ONLY), "{what}: {}", common::script::read_out(d.list()));
+        assert_eq!(guard::digest(d), before, "{what}");
+        assert!(guard::is_on(d), "{what}");
+        d.notice.clear();
+    };
+    d.open_app(App::Security);
+    d.click(d.look_for(Widget::Switch));
+    refused(&mut d, "the switch");
+    d.press("Public");
+    d.press("Private");
+    refused(&mut d, "the network");
+    d.press("Ask the first time");
+    d.press("Let them all");
+    refused(&mut d, "what goes out");
+    d.press("Rules");
+    d.press("Files may not connect anywhere");
+    d.press("Delete");
+    refused(&mut d, "the button");
+    d.key(key::DELETE);
+    refused(&mut d, "the key");
+    for button in ["Edit", "New rule"] {
+        d.press(button);
+        d.press("Allow");
+        d.press("Save");
+        refused(&mut d, button);
+        d.press("Cancel");
+    }
+    d.press("Try it");
+    d.press("Practise");
+    assert!(d.sees("Only an administrator can practise."));
+    assert!(run(&mut d, "firewall practise paint 203.0.113.80 443").contains("administrator"));
+    assert_eq!(guard::digest(&d), before);
+    // Looking is for everyone.
+    d.open_app(App::Security);
+    d.press("Check");
+    assert!(d.sees("You would be asked first"));
+}
+
+/// A question that is still open does not count any more once its owner is no administrator.
+#[test]
+fn an_old_question_gives_nobody_more_rights() {
+    for (command, yes) in
+        [("firewall off", "Yes"), ("firewall practise files 203.0.113.80 443", "Allow")]
+    {
+        let mut d = Desk::new(1600, 900);
+        run(&mut d, command);
+        step_down(&mut d);
+        d.open_app(App::Security);
+        d.press(yes);
+        assert!(guard::is_on(&d) && d.sees("Only an administrator"), "{command}");
+        assert_eq!(guard::rule_count(&d), 0, "{command}");
+        assert!(!d.sees("wants to"), "{command}: the window can be used again");
+    }
+}
+
+/// What is asked stays the same from the moment somebody can read it until there is an answer.
+#[test]
+fn a_question_is_never_swapped_for_another_one() {
+    let mut d = Desk::new(1600, 900);
+    run(&mut d, "firewall network private");
+    d.key(key::RIGHT); // Yes is ready to be pressed.
+    let told = run(&mut d, "firewall off");
+    assert!(told.contains("Another question is open"), "{told}");
+    assert!(run(&mut d, "firewall network private").contains("Answer the question"));
+    assert!(run(&mut d, "firewall practise files 203.0.113.80 443").contains("asked first"));
+    d.open_app(App::Security);
+    assert!(d.sees("Treat this network as private"));
+    d.press("Yes");
+    assert!(guard::is_private(&d) && guard::is_on(&d));
+
+    // The program is next. What the Terminal wants now has to wait for that.
+    assert!(d.sees("Files wants to connect"));
+    run(&mut d, "firewall off");
+    d.open_app(App::Security);
+    assert!(d.sees("Files wants to connect"));
+    d.press("Allow 1 hour");
+    assert!(guard::is_on(&d) && guard::rule_count(&d) == 1);
+    assert!(d.sees("Switch the firewall off"));
+    d.press("No");
+    assert!(guard::is_on(&d) && !d.sees("wants to"));
+}
+
+#[test]
+fn a_question_that_was_put_off_does_not_hide_the_next_one() {
+    let mut d = Desk::new(1600, 900);
+    for program in ["Files", "Paint", "Clock"] {
+        let told = run(&mut d, &format!("firewall practise {program} 203.0.113.80 443"));
+        assert!(told.starts_with("You are asked first."), "{told}");
+        d.open_app(App::Security);
+        assert!(d.sees(&format!("{program} wants to connect")), "{program}");
+        d.key(key::ESCAPE);
+        assert!(!d.sees("wants to connect"), "{program}");
+    }
+    assert_eq!(guard::rule_count(&d), 0);
+}
+
+/// Some rules only count on public networks, so going there can open a door as well.
+#[test]
+fn going_to_a_public_network_asks_if_that_lets_more_through() {
+    for (rule, asks) in [
+        ("ufw allow 22/tcp on public", true),
+        ("firewall block in tcp 22 on private", true),
+        ("ufw allow 22/tcp on private", false),
+        ("firewall block in tcp 22 on public", false),
+        ("firewall block in tcp 22", false),
+    ] {
+        let mut d = Desk::new(1600, 900);
+        run(&mut d, rule);
+        if d.sees("Terminal wants") {
+            d.press("Yes");
+        }
+        assert_eq!(guard::rule_count(&d), 1);
+        guard::apply(&mut d, &Change::new(guard::NETWORK, 1)).unwrap();
+        let told = run(&mut d, "firewall network public");
+        assert_eq!(told.contains("Answer the question"), asks, "{rule}: {told}");
+        assert_eq!(guard::is_private(&d), asks, "{rule}");
+    }
+}
+
+/// Whatever is done without asking the owner, nothing gets through that did not before.
+#[test]
+fn what_needs_no_question_never_opens_anything() {
+    let mut random = Storm::new(7);
+    let (mut harmless, mut opened) = (0, 0);
+    for round in 0..60 {
+        let mut d = Desk::new(800, 600);
+        let draft = |random: &mut Storm| Draft {
+            allow: random.below(2),
+            out: random.below(2),
+            program: [0, number_of(App::Files)][random.below(2) as usize],
+            protocol: random.below(3),
+            place: random.below(2),
+            networks: random.below(3),
+            ..Draft::PLAIN
+        };
+        for _ in 0..random.below(5) {
+            let draft = draft(&mut random);
+            guard::apply(&mut d, &Change::add(draft)).unwrap();
+        }
+        guard::apply(&mut d, &Change::new(guard::NETWORK, random.below(2))).unwrap();
+        guard::apply(&mut d, &Change::new(guard::OUTGOING, random.below(2))).unwrap();
+        for step in 0..12 {
+            let what = 1 + random.below(5);
+            let change = Change { what, number: random.below(2), draft: draft(&mut random) };
+            let change = if what == guard::REMOVE {
+                match guard::rule_at(&d, random.below(5)) {
+                    Some((number, _)) => Change::new(what, number),
+                    None => continue,
+                }
+            } else {
+                change
+            };
+            let loosens = guard::loosens(&d, &change);
+            let before = answers(&mut d);
+            guard::apply(&mut d, &change).unwrap();
+            let after = answers(&mut d);
+            let opens = before.iter().zip(&after).any(|(before, after)| after > before);
+            assert!(loosens || !opens, "{round}.{step}: {change:?}");
+            harmless += !loosens as u32;
+            opened += opens as u32;
+        }
+    }
+    assert!(harmless > 100 && opened > 50, "{harmless} {opened}");
+}
+
+/// What the firewall says to many different connections: 0 for no, 1 to be asked, 2 for yes.
+fn answers(d: &mut Desk) -> Vec<u32> {
+    let mut all = Vec::new();
+    for i in 0..16 {
+        // One computer far away, and one on this network.
+        let other = [b"203.0.113.80".as_slice(), b"192.0.2.9"][(i >> 3 & 1) as usize];
+        let other = guard::address::parse(other).unwrap();
+        let attempt = guard::Attempt {
+            out: i & 1,
+            program: number_of([App::Files, App::Notes][(i >> 1 & 1) as usize]),
+            protocol: 1 + (i >> 2 & 1),
+            port: 22,
+            other: [other.high, other.low],
+        };
+        let answer = guard::check(d, &attempt).answer;
+        all.push(if answer == guard::ASKS { 1 } else { answer * 2 });
+    }
+    all
 }

@@ -98,3 +98,43 @@ enter clear && firewall
 finish
 wait 100
 not Files may not connect anywhere
+
+# Another question cannot take the place of one that is open.
+enter firewall off
+finish
+wait 600
+see Switch the firewall off
+open Terminal
+wait 600
+enter firewall default allow
+finish
+wait 100
+see Another question is open in the Security window.
+open Security
+wait 600
+see Switch the firewall off
+click No
+wait 600
+
+# Only administrators change the firewall, in the window as well.
+open Terminal
+wait 600
+enter useradd anna && gpasswd -a anna admins && gpasswd -d me admins
+finish
+wait 600
+open Security
+wait 600
+click Overview
+wait 600
+click Private
+wait 600
+click Public
+wait 600
+see Only an administrator can change the firewall.
+see Like at home.
+shot security-only-administrators
+click Try it
+wait 600
+click Practise
+wait 600
+see Only an administrator can practise.

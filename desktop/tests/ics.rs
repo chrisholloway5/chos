@@ -222,6 +222,7 @@ fn what_does_not_fit_is_counted() {
     assert_eq!(part(&format!("{start}DURATION:P99W")).length, LONGEST);
 
     none("SUMMARY:No time");
+    none("SUMMARY:A birthday of nobody\r\nRRULE:FREQ=YEARLY");
     none("DTSTART:20261218T090000\r\nDTEND:20261218T080000");
     none("DTSTART:20261218T090000\r\nDURATION:-PT1H");
     none("DTSTART:20261218T090000\r\nSTATUS:CANCELLED");

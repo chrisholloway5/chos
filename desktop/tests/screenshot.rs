@@ -204,6 +204,9 @@ fn the_window_goes_out_of_the_way_and_comes_back() {
         })
     );
     d.check().unwrap();
+    // It is in no file that Paint knows of, so it is not thrown away without a word.
+    d.with(key::ALT, key::F4);
+    assert!(d.window(paint).open != 0 && d.sees("Don't save"), "{}", common::tell(&d));
 }
 
 #[test]

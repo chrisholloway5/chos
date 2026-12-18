@@ -1,7 +1,7 @@
 //! The page about one file or folder: who owns it, what others may do with it, and what that
 //! comes to for every account.
 
-use chos_shell::files::{Id, Info, PATH_TEXT, READ, Style, WRITE, Who};
+use chos_shell::files::{Id, Info, PATH_TEXT, READ, Style, WRITE};
 use chos_shell::text::Text;
 
 use super::{accounts, choose_user, group_at, group_row, may_manage};
@@ -207,20 +207,6 @@ pub fn option(state: &Desktop, id: u32, number: u32, out: &mut Label) {
 
 // ---- What it comes to ----
 
-/// True if someone can get to this, through all the folders above it.
-fn can_reach(state: &Desktop, who: Who, id: Id) -> bool {
-    let files = &state.apps.files;
-    let mut at = id;
-    while at != Id::TOP {
-        let Ok(folder) = files.parent(at) else { return false };
-        if files.allowed(who, folder, ENTER).is_err() {
-            return false;
-        }
-        at = folder;
-    }
-    true
-}
-
 /// Every account, with what it may really do.
 pub struct List;
 
@@ -255,7 +241,7 @@ impl Table for List {
         }
         let who = accounts(state).who(i);
         let file = state.apps.users.file;
-        if !can_reach(state, who, file) {
+        if !state.apps.files.can_reach(who, file) {
             return out.add(b"Nothing, because a folder above it is closed");
         }
         let files = &state.apps.files;

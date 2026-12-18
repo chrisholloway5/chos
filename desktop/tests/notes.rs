@@ -169,6 +169,7 @@ fn a_full_disk_is_said_and_loses_nothing_at_the_first_try() {
     d.title_click(new, 0);
     assert_eq!(d.window(new).open, 1);
     assert!(d.sees("The disk is full."));
+    assert!(text(&d, "/Users/me/Notes/Note 2.txt").is_none(), "an empty note stays behind");
     d.title_click(new, 0);
     assert_eq!(d.window(new).open, 0);
     assert_eq!(text(&d, ONE).unwrap(), "Colour: Yellow\nMilk");

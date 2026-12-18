@@ -123,7 +123,11 @@ impl State {
                 self.found[self.found_count as usize] = at;
                 self.found_count += 1;
             }
-            at = files.walk(ME, Id::TOP, at, true).unwrap_or(Id::NONE);
+            at = match files.walk(ME, Id::TOP, at, true) {
+                Ok(next) => next,
+                // A folder that is closed to us. There is more after it.
+                Err(_) => files.walk(ME, Id::TOP, at, false).unwrap_or(Id::NONE),
+            };
         }
     }
 

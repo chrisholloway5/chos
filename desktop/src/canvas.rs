@@ -458,7 +458,18 @@ fn in_ellipse(edges: &[i64; 4], x: i64, y: i64) -> bool {
     if dx.abs() > w || dy.abs() > h {
         return false;
     }
+    let ([w, dx], [h, dy]) = (shorter(w, dx.abs()), shorter(h, dy.abs()));
     dx * dx * h * h + dy * dy * w * w <= w * w * h * h
+}
+
+/// The sum of an ellipse only has room for 4096 pixels. A shape that goes far outside its picture
+/// can be larger, and then nobody sees the last bits. Only the part that `at` is of `whole` counts.
+fn shorter(whole: i64, at: i64) -> [i64; 2] {
+    let mut bits = 0;
+    while whole >> bits > 0x7fff {
+        bits += 1;
+    }
+    [whole >> bits, at >> bits]
 }
 
 /// The colour of a pixel when a shape is drawn over `was`.
@@ -570,6 +581,22 @@ mod tests {
     fn undo() -> Box<Undo> {
         // SAFETY: all zero bytes are a valid start.
         unsafe { Box::new(core::mem::zeroed()) }
+    }
+
+    /// Also one that is much larger than any picture, as at the lowest zoom.
+    #[test]
+    fn an_ellipse_of_any_size_is_round() {
+        for size in [800, 8 * 4096, 8 * 4097, 8 * 100_000, 8 * 2_000_000] {
+            for (w, h) in [(size, size), (size, 800), (800, size)] {
+                let edges = [-w / 2, -h / 2, w / 2, h / 2];
+                // At 60 degrees: half of the width, and 0.866 of the height.
+                let at = |part: i64| {
+                    in_ellipse(&edges, w / 4 * part / 1000, h * 433 / 1000 * part / 1000)
+                };
+                assert!(in_ellipse(&edges, 0, 0) && at(985), "{w} {h}");
+                assert!(!at(1015) && !in_ellipse(&edges, w / 2 - 1, h / 2 - 1), "{w} {h}");
+            }
+        }
     }
 
     #[test]

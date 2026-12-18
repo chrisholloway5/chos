@@ -66,13 +66,13 @@ click Run a command
 shot 08-what-to-do
 click Remind me
 key Tab
-type Drink some tea
+type Drink $2 of 'good' tea
 click Save
 wait 1500
 see tea-break
 click Run now
 wait 1000
-see Drink some tea
+see Drink $2 of ’good’ tea
 shot 09-reminder
 open terminal
 enter schtasks /create /tn diary /tr "echo hello >> diary.txt" /sc weekly /d mon,fri /st 18:00

@@ -11,8 +11,8 @@ use chos_shell::text::{Text, find_byte, parse_number, same_word};
 
 use crate::control::Label;
 use crate::guard::{
-    self, ADD, ALL_PORTS, ASKS, Attempt, Change, Draft, NETWORK, ONLY_PRIVATE, ONLY_PUBLIC,
-    OUTGOING, Outcome, POWER, REMOVE, Sentence, YES, address,
+    self, ADD, ALL_PORTS, ASKS, Attempt, Change, Draft, NETWORK, NOTHING, ONLY_PRIVATE,
+    ONLY_PUBLIC, OUTGOING, Outcome, POWER, REMOVE, Sentence, YES, address,
 };
 use crate::orders::{Line, is_admin, reply};
 use crate::state::State;
@@ -101,9 +101,14 @@ fn obey(state: &mut State, who: Who, line: &mut Typed) -> bool {
         let mut draft = Draft { allow: allow as u32, out: !ufw as u32, ..Draft::PLAIN };
         return details(state, line, &mut draft) && ask_for(state, who, &Change::add(draft));
     }
-    if is(verb, words!("try")) || is(verb, words!("practise")) {
+    let only_ask = is(verb, words!("try"));
+    if only_ask || is(verb, words!("practise")) {
+        // Practising leaves something behind, in the log and perhaps as a rule.
+        if !only_ask && !is_admin(state, who) {
+            return refuse(state);
+        }
         let mut draft = Draft::PLAIN;
-        return details(state, line, &mut draft) && attempt(state, &draft, is(verb, words!("try")));
+        return details(state, line, &mut draft) && attempt(state, &draft, only_ask);
     }
     tell(state, words!("That is not something the firewall does. Type: help firewall"));
     false
@@ -221,13 +226,25 @@ fn with_protocol(word: &[u8], draft: &mut Draft) -> bool {
     }
 }
 
+fn refuse(state: &mut State) -> bool {
+    tell(state, words!("You have to be an administrator for this."));
+    false
+}
+
 /// Makes a change at once if it only blocks more. If not, the owner has to say so.
 fn ask_for(state: &mut State, who: Who, change: &Change) -> bool {
     if !is_admin(state, who) {
-        tell(state, words!("You have to be an administrator for this."));
-        return false;
+        return refuse(state);
     }
     if guard::loosens(state, change) {
+        // Nobody may put another question under a hand that is about to press Yes.
+        if state.guard.asked.what != NOTHING && state.guard.asked != *change {
+            tell(
+                state,
+                words!("Another question is open in the Security window. Answer it first."),
+            );
+            return false;
+        }
         state.guard.asked = *change;
         crate::apps::security::show(state);
         tell(state, words!("This lets more through. Answer the question in the Security window."));
