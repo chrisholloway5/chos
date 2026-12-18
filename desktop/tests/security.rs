@@ -105,7 +105,7 @@ fn a_rule_is_made_changed_and_removed() {
 
     // Changing it keeps everything that was not touched, also the time.
     d.wait(10 * 60_000);
-    d.press("Change");
+    d.press("Edit");
     assert!(d.sees("80-90") && d.sees("203.0.113.0/24") && d.sees("As long as it did"));
     d.press("Block");
     d.press("Save");
@@ -115,10 +115,10 @@ fn a_rule_is_made_changed_and_removed() {
 
     // Delete works on the list, and nothing is left to select.
     d.window_mut(slot).focus = 0;
-    d.press("Remove");
+    d.press("Delete");
     assert_eq!(guard::rule_count(&d), 0);
-    d.press("Remove");
-    d.press("Change");
+    d.press("Delete");
+    d.press("Edit");
     assert!(d.sees("There are no rules"));
 }
 

@@ -461,5 +461,10 @@ fn speed() -> Result<(), Box<dyn Error>> {
         at(0.5, |f| f.1.colour),
         at(0.5, |f| f.1.copy)
     );
+    // Other programs on the card slow most frames down, but hardly all of them. A build that
+    // was not optimised needs 7 ms.
+    if at(0.0, |f| f.0) > 4.0 {
+        return Err("even the quickest frame took more than 4 ms".into());
+    }
     Ok(())
 }

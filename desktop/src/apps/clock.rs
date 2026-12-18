@@ -650,7 +650,7 @@ fn alarm_parts(state: &Desktop, page: Rect, ui: &mut Ui) {
         let switch = Part::new(Widget::Switch, SWITCH + i, at_right(scale, card, 96, 80, 32));
         ui.add(switch.when(alarm.on != 0, ON), together(b"Use", &time).bytes());
         let change = Part::new(Widget::Button, CHANGE + i, at_right(scale, card, 48, 32, 32));
-        ui.add(change.icon(Icon::Rename), together(b"Change", &time).bytes());
+        ui.add(change.icon(Icon::Rename), together(b"Edit", &time).bytes());
         let remove = Part::new(Widget::Button, REMOVE + i, at_right(scale, card, 12, 32, 32));
         ui.add(remove.icon(Icon::Bin), together(b"Delete", &time).bytes());
         i += 1;
