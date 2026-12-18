@@ -61,14 +61,20 @@ const fn block(at: [f32; 4], radius: f32, top: u32, bottom: u32) -> Part {
     Part { form: Form::Block, at, radius, weight: 0.0, colours: [top, bottom] }
 }
 
-/// One of the four thick lines that fill a square standing on its corner, for card suits.
-/// `place` is -3, -1, 1 or 3.
+/// One of the thick lines that fill a square standing on its corner, for card suits. `place` is
+/// -3, -1, 1 or 3. The lines at -3 and 3 of both kinds are its edges.
 const fn slant(x: f32, y: f32, place: f32) -> Part {
     let (aside, along) = (place * 0.718, 2.153);
     line(x - aside - along, y + aside - along, x - aside + along, y + aside + along).weight(2.4)
 }
 
-/// One of the five lines that fill a tall diamond. `place` goes from 0 to 1.
+/// The same across.
+const fn slope(x: f32, y: f32, place: f32) -> Part {
+    let (aside, along) = (place * 0.718, 2.153);
+    line(x - aside - along, y - aside + along, x - aside + along, y - aside - along).weight(2.4)
+}
+
+/// One of the thick lines that fill a tall diamond. `place` goes from 0 to 1.
 const fn facet(place: f32) -> Part {
     let (x, y) = (12.0 - 5.4 * place, 5.0 + 7.0 * place);
     line(x, y, x + 5.4, y + 7.0).weight(2.5)
@@ -784,6 +790,8 @@ icons! {
         slant(12.0, 9.3, -1.0),
         slant(12.0, 9.3, 1.0),
         slant(12.0, 9.3, 3.0),
+        slope(12.0, 9.3, -3.0),
+        slope(12.0, 9.3, 3.0),
         dot(9.0, 12.3, 8.5),
         dot(15.0, 12.3, 8.5),
         line(12.0, 13.0, 12.0, 20.4).weight(2.2),
@@ -794,10 +802,20 @@ icons! {
         slant(12.0, 14.0, -1.0),
         slant(12.0, 14.0, 1.0),
         slant(12.0, 14.0, 3.0),
+        slope(12.0, 14.0, -3.0),
+        slope(12.0, 14.0, 3.0),
         dot(9.0, 11.0, 8.5),
         dot(15.0, 11.0, 8.5),
     ]
-    Diamond = 114 [facet(0.0), facet(0.25), facet(0.5), facet(0.75), facet(1.0),]
+    Diamond = 114 [
+        facet(0.0),
+        facet(0.25),
+        facet(0.5),
+        facet(0.75),
+        facet(1.0),
+        line(12.0, 5.0, 6.6, 12.0).weight(2.5),
+        line(17.4, 12.0, 12.0, 19.0).weight(2.5),
+    ]
     Club = 115 [
         dot(12.0, 7.6, 8.2),
         dot(7.7, 13.6, 8.2),
