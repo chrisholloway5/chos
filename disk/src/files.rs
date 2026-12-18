@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::hash::Sum;
 use crate::head::{FILES, Fields};
 use crate::names::{NAME_MAX, Name, check_name, same_name};
-use crate::node::{INLINE, Key, Pointer, kind};
+use crate::node::{INLINE, Item, Key, Pointer, kind};
 use crate::tree::Found;
 
 /// Permission bits for [`Disk::allowed`].
@@ -1241,6 +1241,27 @@ impl<const F: usize> Disk<F> {
         Err(Error::Later)
     }
 
+    /// How deep a folder is, and how many folders [`Disk::raise`] would have to change. One
+    /// way up for both.
+    fn rise(&mut self, root: &Pointer, folder: u64, below: u32) -> Result<(u32, u32), Error> {
+        let (mut at, mut lacking) = (folder, 0);
+        for depth in 0..=DEPTH_MAX {
+            let Some(found) = self.get_in(root, &record_key(at))? else {
+                return Err(Error::Damaged);
+            };
+            let record = self.record_at(&found);
+            lacking += (record.below < below + depth) as u32;
+            if at == Id::TOP.number {
+                return Ok((depth, lacking));
+            }
+            if record.parent >= Id::BINS || record.parent == Id::DOOMED {
+                return Err(Error::Gone);
+            }
+            at = record.parent;
+        }
+        Err(Error::Damaged)
+    }
+
     /// Enough new nodes for changing the folders above too.
     pub(crate) fn room_to_raise(&mut self, folder: u64, below: u32) -> Result<(), Error> {
         let count = self.raise(folder, below, 0)?;
@@ -1254,7 +1275,11 @@ impl<const F: usize> Disk<F> {
         }
         self.begin(NODES)?;
         let root = self.head.roots[FILES];
-        let (parent, depth) = self.live_folder(&root, folder.number)?;
+        let mut parent = self.record(&root, folder.number)?;
+        if parent.kind != FOLDER {
+            return Err(Error::NotFolder);
+        }
+        let (depth, lacking) = self.rise(&root, folder.number, 1)?;
         check_name(name)?;
         if !parent.may(who, WRITE | PASS) {
             return Err(Error::NotAllowed);
@@ -1266,7 +1291,9 @@ impl<const F: usize> Disk<F> {
             return Err(Error::PathTooLong);
         }
         self.check_room(16, 1)?;
-        self.room_to_raise(folder.number, 1)?;
+        if lacking > 4 {
+            self.have_room(NODES + 2 * lacking)?;
+        }
         let name = real_name(folder.number, name);
         let id = self.head.next_id;
         self.look(FILES, &record_key(id))?;
@@ -1287,8 +1314,13 @@ impl<const F: usize> Disk<F> {
         };
         self.put_record(id, &record, name)?;
         self.add_entry(folder.number, name, 0, id, kind)?;
-        self.raise(folder.number, 1, 1)?;
-        self.note_folder(folder.number)?;
+        if lacking > 0 {
+            self.raise(folder.number, 1, 1)?;
+            self.note_folder(folder.number)?;
+        } else {
+            self.note_change(&mut parent);
+            self.save_record(folder.number, &parent)?;
+        }
         self.leave();
         Ok(Id::now(id))
     }
@@ -1613,9 +1645,20 @@ impl<const F: usize> Disk<F> {
         let end = first + count as u64;
         let few = 4 + count as usize;
         // The first block may be in the middle of an item.
+        let mut empty = true;
         if let Some(found) = self.seek_back(&root, &body_key(file, first + 1))? {
             if found.item.id == file && found.item.kind == kind::BODY {
+                empty = found.item.at + crate::node::RUN as u64 <= first;
                 self.look_wide(FILES, &body_key(file, found.item.at), few)?;
+            }
+        }
+        if empty {
+            // Most often there is nothing yet, and nothing has to be removed.
+            let next = self.seek(&root, &body_key(file, first))?;
+            let other = |item: &Item| item.id != file || item.kind != kind::BODY || item.at >= end;
+            if next.is_none_or(|found| other(&found.item)) {
+                self.seek_back(&root, &body_key(file, end))?;
+                return Ok(());
             }
         }
         // What comes before it is looked at when the range is empty.
