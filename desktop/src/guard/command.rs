@@ -1,9 +1,12 @@
-//! `firewall` and `ufw` in a terminal. The shell passes the words on as they are, and what is
-//! written here is what it shows.
+//! `firewall` and `ufw` in a terminal. They come through `orders.rs`, as all
+//! commands do that the shell cannot answer by itself.
 //!
 //! Anything that lets more through is only asked for here. The owner must then say yes in the
 //! window of Security, so a command that somebody else put in a script cannot open the door.
 
+use chos_services::commands::Reply;
+use chos_services::text::Page;
+use chos_shell::files::Who;
 use chos_shell::text::{Text, find_byte, parse_number, same_word};
 
 use crate::control::Label;
@@ -11,36 +14,37 @@ use crate::guard::{
     self, ADD, ALL_PORTS, ASKS, Attempt, Change, Draft, NETWORK, ONLY_PRIVATE, ONLY_PUBLIC,
     OUTGOING, Outcome, POWER, REMOVE, Sentence, YES, address,
 };
+use crate::orders::{Line, is_admin, reply};
 use crate::state::State;
 use crate::words;
 use crate::words::Words;
 
 /// The words that were typed, one after the other. An empty one comes after the last.
-struct Line<'a> {
-    text: &'a [u8],
+struct Typed<'a> {
+    line: &'a Line,
     at: usize,
 }
 
-impl<'a> Line<'a> {
+impl<'a> Typed<'a> {
     fn next(&mut self) -> &'a [u8] {
-        let rest = &self.text[self.at..];
-        let end = find_byte(rest, b'\n');
-        self.at += if end < rest.len() { end + 1 } else { end };
-        &rest[..end]
+        self.at += 1;
+        self.line.get(self.at - 1)
     }
 }
 
-/// Does what a command asks for, and writes the answer.
-pub fn answer(state: &mut State) {
-    let question = state.apps.system.question;
-    state.apps.system.told.clear();
-    let done = run(state, &mut Line { text: question.bytes(), at: 0 });
-    state.apps.system.wrong = !done as u32;
+/// Does what a command asks for, and writes the answer on the page.
+pub fn run(state: &mut State, who: Who, line: &Line) -> Reply {
+    let mut words = Typed { line, at: 0 };
+    reply(!obey(state, who, &mut words) as u32)
+}
+
+fn page(state: &mut State) -> &mut Page {
+    &mut state.apps.jobs.page
 }
 
 fn tell(state: &mut State, text: Words) {
-    state.apps.system.told.add(text.bytes());
-    state.apps.system.told.push(b'\n');
+    page(state).add(text.bytes());
+    page(state).push(b'\n');
 }
 
 fn is(word: &[u8], wanted: Words) -> bool {
@@ -48,7 +52,7 @@ fn is(word: &[u8], wanted: Words) -> bool {
 }
 
 /// Returns false if it did not work.
-fn run(state: &mut State, line: &mut Line) -> bool {
+fn obey(state: &mut State, who: Who, line: &mut Typed) -> bool {
     let ufw = is(line.next(), words!("ufw"));
     let verb = line.next();
     if verb.is_empty() || is(verb, words!("status")) {
@@ -62,22 +66,22 @@ fn run(state: &mut State, line: &mut Line) -> bool {
         return say_log(state);
     }
     if is(verb, words!("on")) || is(verb, words!("enable")) {
-        return ask_for(state, &Change::new(POWER, 1));
+        return ask_for(state, who, &Change::new(POWER, 1));
     }
     if is(verb, words!("off")) || is(verb, words!("disable")) {
-        return ask_for(state, &Change::new(POWER, 0));
+        return ask_for(state, who, &Change::new(POWER, 0));
     }
     if is(verb, words!("network")) {
         let kind = line.next();
         if is(kind, words!("private")) || is(kind, words!("public")) {
             let private = is(kind, words!("private"));
-            return ask_for(state, &Change::new(NETWORK, private as u32));
+            return ask_for(state, who, &Change::new(NETWORK, private as u32));
         }
         tell(state, words!("Say public or private."));
         return false;
     }
     if is(verb, words!("default")) {
-        return default(state, line);
+        return default(state, who, line);
     }
     if is(verb, words!("remove")) || is(verb, words!("delete")) {
         let Some(number) = parse_number(line.next()) else {
@@ -89,13 +93,13 @@ fn run(state: &mut State, line: &mut Line) -> bool {
             tell(state, words!("There is no rule with this number."));
             return false;
         }
-        return ask_for(state, &Change::new(REMOVE, number));
+        return ask_for(state, who, &Change::new(REMOVE, number));
     }
     let allow = is(verb, words!("allow"));
     if allow || is(verb, words!("block")) || is(verb, words!("deny")) || is(verb, words!("reject"))
     {
         let mut draft = Draft { allow: allow as u32, out: !ufw as u32, ..Draft::PLAIN };
-        return details(state, line, &mut draft) && ask_for(state, &Change::add(draft));
+        return details(state, line, &mut draft) && ask_for(state, who, &Change::add(draft));
     }
     if is(verb, words!("try")) || is(verb, words!("practise")) {
         let mut draft = Draft::PLAIN;
@@ -106,7 +110,7 @@ fn run(state: &mut State, line: &mut Line) -> bool {
 }
 
 /// `default ask` and `default allow`, or the longer way of `ufw`.
-fn default(state: &mut State, line: &mut Line) -> bool {
+fn default(state: &mut State, who: Who, line: &mut Typed) -> bool {
     let (what, way) = (line.next(), line.next());
     let allow = is(what, words!("allow"));
     let no = is(what, words!("ask")) || is(what, words!("deny")) || is(what, words!("block"));
@@ -118,11 +122,11 @@ fn default(state: &mut State, line: &mut Line) -> bool {
         tell(state, words!("Say ask or allow."));
         return false;
     }
-    ask_for(state, &Change::new(OUTGOING, allow as u32))
+    ask_for(state, who, &Change::new(OUTGOING, allow as u32))
 }
 
 /// Reads the rest of a rule, in any order.
-fn details(state: &mut State, line: &mut Line, draft: &mut Draft) -> bool {
+fn details(state: &mut State, line: &mut Typed, draft: &mut Draft) -> bool {
     loop {
         let word = line.next();
         if word.is_empty() {
@@ -174,7 +178,7 @@ fn details(state: &mut State, line: &mut Line, draft: &mut Draft) -> bool {
             tell(state, guard::trouble(chos_abi::call::Status::NotAllowed));
             return false;
         } else if !with_protocol(word, draft) {
-            state.apps.system.told.add(word);
+            page(state).add(word);
             tell(state, words!(" is not a program, a port or an address."));
             return false;
         }
@@ -218,7 +222,11 @@ fn with_protocol(word: &[u8], draft: &mut Draft) -> bool {
 }
 
 /// Makes a change at once if it only blocks more. If not, the owner has to say so.
-fn ask_for(state: &mut State, change: &Change) -> bool {
+fn ask_for(state: &mut State, who: Who, change: &Change) -> bool {
+    if !is_admin(state, who) {
+        tell(state, words!("You have to be an administrator for this."));
+        return false;
+    }
     if guard::loosens(state, change) {
         state.guard.asked = *change;
         crate::apps::security::show(state);
@@ -229,17 +237,17 @@ fn ask_for(state: &mut State, change: &Change) -> bool {
     guard::say_change(state, change, &mut text);
     match guard::apply(state, change) {
         Ok(()) => {
-            state.apps.system.told.add(b"Done. ");
-            state.apps.system.told.add(text.bytes());
+            page(state).add(b"Done. ");
+            page(state).add(text.bytes());
             if change.what == ADD {
-                state.apps.system.told.add(b" (rule ");
+                page(state).add(b" (rule ");
                 let last = guard::rule_count(state).max(1) - 1;
                 if let Some((number, _)) = guard::rule_at(state, last) {
-                    state.apps.system.told.number(number as u64);
+                    page(state).number(number as u64);
                 }
-                state.apps.system.told.push(b')');
+                page(state).push(b')');
             }
-            state.apps.system.told.push(b'\n');
+            page(state).push(b'\n');
             true
         }
         Err(status) => {
@@ -269,7 +277,7 @@ fn attempt(state: &mut State, draft: &Draft, only_ask: bool) -> bool {
         if only_ask { guard::check(state, &attempt) } else { guard::practise(state, &attempt) };
     let mut text = Label::new();
     say_outcome(&outcome, &mut text);
-    state.apps.system.told.add(text.bytes());
+    page(state).add(text.bytes());
     tell(state, guard::why(outcome.reason));
     if !only_ask && outcome.answer == ASKS {
         crate::apps::security::show(state);
@@ -308,8 +316,8 @@ fn say_rules(state: &mut State) -> bool {
         text.number_right(number as u64, 4, b' ');
         text.add(b"  ");
         guard::say_rule(&draft, &mut text);
-        state.apps.system.told.add(text.bytes());
-        state.apps.system.told.push(b'\n');
+        page(state).add(text.bytes());
+        page(state).push(b'\n');
         place += 1;
     }
     if place == 0 {
@@ -336,8 +344,8 @@ fn say_log(state: &mut State) -> bool {
             text.add(when.bytes());
             text.add(b"  ");
             guard::say_line(&line, out, &mut text);
-            state.apps.system.told.add(text.bytes());
-            state.apps.system.told.add(b". ");
+            page(state).add(text.bytes());
+            page(state).add(b". ");
             tell(state, guard::why(line.reason as u32));
             back += 1;
         }

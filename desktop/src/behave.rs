@@ -8,7 +8,7 @@ use crate::guard;
 use crate::jobs;
 use crate::machine;
 use crate::place::{Action, ICONS};
-use crate::prefs::ZONES;
+use crate::prefs;
 use crate::state::{
     ALT, CTRL, Click, Hold, NAME, NONE, Popup, SCREEN_MAX, SCREEN_MIN, SEARCH, SENT, SHIFT, SUPER,
     Sent, Snap, Spot, State, Target, WINDOWS,
@@ -164,9 +164,9 @@ fn tick(state: &mut State, e: &Event) {
     state.ms = e.code;
     // `x` is zero until the processor knows the time.
     let seconds = e.x as u32;
-    let zone = match state.habits.zone {
-        0 => limit(e.y, -24 * 60, 24 * 60),
-        chosen => ZONES[chosen as usize - 1] as i32,
+    let zone = match prefs::ahead(state.habits.zone, seconds as u64) {
+        Some(zone) => zone,
+        None => limit(e.y, -24 * 60, 24 * 60),
     };
     let local = (seconds / 60) as i64 + zone as i64;
     let minutes = if seconds > 0 && local > 0 { local as u32 } else { 0 };

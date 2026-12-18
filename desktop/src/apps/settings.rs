@@ -167,7 +167,7 @@ const fn row_app(row: u32) -> Option<App> {
 fn is_shown(row: u32) -> bool {
     match row_app(row) {
         _ if row == EMPTY => false,
-        Some(app) => app.is_built() || row == STARTERS,
+        Some(app) => app.is_built(),
         None => true,
     }
 }
@@ -459,8 +459,6 @@ const fn row_button(row: u32) -> Words {
         HOME => words!("Show it"),
         COPIED => words!("Forget it"),
         KEPT => words!("Clear the list"),
-        // Where that is chosen, once there is such a program.
-        STARTERS if !App::Startup.is_built() => words!(""),
         PEOPLE | STARTERS | GLASS | KEYS | VERSION | MACHINE | WALL | ROOM => words!("Open"),
         _ => words!(""),
     }
@@ -546,7 +544,7 @@ fn row_words(state: &Desktop, row: u32, about: &mut About) -> Words {
         }
         ACCOUNT => {
             about.add(MY_NAME.bytes());
-            about.add(b". This is the only account, and it has no password yet.");
+            about.add(b". There are no passwords yet.");
             words!("Your name here")
         }
         HOME => {
@@ -557,16 +555,26 @@ fn row_words(state: &Desktop, row: u32, about: &mut About) -> Words {
             words!("Your folder")
         }
         PEOPLE => {
-            about.add(b"Who can use this PC.");
+            let count = state.apps.files.accounts.user_count();
+            about.number(count as u64);
+            about.add(if count == 1 { b" account".as_slice() } else { b" accounts" });
+            about.add(b" on this PC. Nobody can sign in as somebody else yet.");
             App::Users.name()
         }
         STARTERS => {
-            about.add(if App::Startup.is_built() {
-                b"Choose what opens together with chos.".as_slice()
+            let count = state.apps.jobs.startup.count;
+            if count == 0 {
+                about.add(b"No programs open");
             } else {
-                b"None. Programs only start when you open them."
-            });
-            words!("Programs that start by themselves")
+                about.number(count as u64);
+                about.add(if count == 1 {
+                    b" program opens".as_slice()
+                } else {
+                    b" programs open"
+                });
+            }
+            about.add(b" together with chos.");
+            App::Startup.name()
         }
         LOSS => {
             about.add(b"All files and settings are lost, because they are only in memory so far.");

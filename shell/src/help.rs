@@ -83,7 +83,7 @@ pub const STARTUP: u32 = 58;
 
 /// True if the desktop has to do this command. It then gets the line as it is.
 pub const fn asks(command: u32) -> bool {
-    command >= SYSTEMCTL && command <= STARTUP
+    command >= SYSTEMCTL && command <= UFW
 }
 pub const FIREWALL: u32 = 59;
 pub const UFW: u32 = 60;

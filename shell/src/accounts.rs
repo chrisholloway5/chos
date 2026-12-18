@@ -125,6 +125,24 @@ impl Accounts {
         row < USERS && !self.users[row].name.is_empty()
     }
 
+    pub fn user_count(&self) -> u32 {
+        let (mut count, mut row) = (0, 0);
+        while row < USERS {
+            count += self.has_user(row) as u32;
+            row += 1;
+        }
+        count
+    }
+
+    pub fn group_count(&self) -> u32 {
+        let (mut count, mut row) = (0, 0);
+        while row < GROUPS {
+            count += self.has_group(row) as u32;
+            row += 1;
+        }
+        count
+    }
+
     pub fn has_group(&self, row: usize) -> bool {
         row < GROUPS && !self.groups[row].name.is_empty()
     }

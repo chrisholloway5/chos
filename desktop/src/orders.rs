@@ -1,6 +1,7 @@
 //! The commands about services, tasks, accounts and turning off, for the Terminal and for the
 //! programs with windows. Both come through [`run`], so clicking and typing do the same.
 //!
+//! Those about the firewall are in `guard/command.rs`.
 //! The services crate does most of those about services. What it cannot know is here: making
 //! services and tasks from a line, the start-up programs, and in `accounts.rs` who there is.
 
@@ -16,13 +17,14 @@ use chos_shell::request::{ANSWERED, ASKED, FREE, ORDER};
 use chos_shell::text::{Text, find_byte, same_word, starts_with};
 
 use crate::apps::{App, COUNT, ME};
+use crate::guard;
 use crate::jobs;
 use crate::state::State;
 use crate::words;
 use crate::words::Words;
 
 /// The words of a line. Quotes keep spaces together, and two quotes stand for one.
-struct Line {
+pub struct Line {
     text: Text<600>,
     /// Where each word ends in `text`.
     ends: [u32; Line::MOST],
@@ -64,7 +66,7 @@ impl Line {
     }
 
     /// A word, or nothing at all if there are fewer.
-    fn get(&self, i: usize) -> &[u8] {
+    pub fn get(&self, i: usize) -> &[u8] {
         if i >= self.count {
             return &[];
         }
@@ -99,7 +101,7 @@ pub fn add_word<const N: usize>(word: &[u8], out: &mut Text<N>) {
     out.push(b'"');
 }
 
-const fn reply(code: u32) -> Reply {
+pub const fn reply(code: u32) -> Reply {
     Reply { code, follow: 0 }
 }
 
@@ -231,10 +233,13 @@ fn own(state: &mut State, who: Who, folder: Id, line: &Line) -> Option<Reply> {
     if line.is(0, b"startup") {
         return Some(startup(state, line));
     }
+    if line.is(0, b"firewall") || line.is(0, b"ufw") {
+        return Some(guard::command::run(state, who, line));
+    }
     accounts::run(state, who, folder, line)
 }
 
-fn is_admin(state: &State, who: Who) -> bool {
+pub fn is_admin(state: &State, who: Who) -> bool {
     state.apps.files.accounts.is_admin(who.user)
 }
 

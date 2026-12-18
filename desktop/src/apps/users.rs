@@ -273,24 +273,6 @@ fn group_at(state: &Desktop, number: u32) -> Option<usize> {
     None
 }
 
-fn user_count(state: &Desktop) -> u32 {
-    let (mut count, mut i) = (0, 0);
-    while i < USERS {
-        count += accounts(state).has_user(i) as u32;
-        i += 1;
-    }
-    count
-}
-
-fn group_count(state: &Desktop) -> u32 {
-    let (mut count, mut i) = (0, 0);
-    while i < GROUPS {
-        count += accounts(state).has_group(i) as u32;
-        i += 1;
-    }
-    count
-}
-
 /// The row of the account with this number, or [`NONE`].
 fn user_row(state: &Desktop, number: u32) -> u32 {
     let mut row = 0;
@@ -337,7 +319,7 @@ impl Table for People {
     }
 
     fn count(state: &Desktop) -> u32 {
-        user_count(state)
+        accounts(state).user_count()
     }
 
     fn chosen(state: &Desktop) -> u32 {
@@ -397,7 +379,7 @@ impl Table for Sets {
     }
 
     fn count(state: &Desktop) -> u32 {
-        group_count(state)
+        accounts(state).group_count()
     }
 
     fn chosen(state: &Desktop) -> u32 {

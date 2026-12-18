@@ -237,7 +237,7 @@ pub struct Habits {
     pub wheel_speed: u32,
     /// 1 if the page goes the same way as the wheel.
     pub wheel_back: u32,
-    /// 0 for the time zone of the PC that chos runs on, or a place in [`prefs::ZONES`] plus 1.
+    /// 0 for the time zone of the PC that chos runs on, or one that [`prefs::ahead`] knows.
     pub zone: u32,
     /// A position in [`prefs::POINTERS`].
     pub pointer: u32,

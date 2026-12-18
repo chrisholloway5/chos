@@ -4,8 +4,8 @@
 use chos_shell::files::{Id, Info, PATH_TEXT, READ, Style, WRITE, Who};
 use chos_shell::text::Text;
 
-use super::{accounts, choose_user, group_at, group_count, group_row, may_manage};
-use super::{user_at, user_count, user_row};
+use super::{accounts, choose_user, group_at, group_row, may_manage};
+use super::{user_at, user_row};
 use crate::apps::{Act, Input, ME};
 use crate::control::{Label, OFF, ON, OWN, Part, Ui, Widget};
 use crate::draw::{Align, Painter};
@@ -189,8 +189,8 @@ pub fn set(state: &mut Desktop, id: u32, value: i32) {
 
 pub fn options(state: &Desktop, id: u32) -> u32 {
     match id {
-        OWNER => user_count(state),
-        GROUP => group_count(state),
+        OWNER => accounts(state).user_count(),
+        GROUP => accounts(state).group_count(),
         _ => 0,
     }
 }
@@ -237,7 +237,7 @@ impl Table for List {
     }
 
     fn count(state: &Desktop) -> u32 {
-        if state.apps.users.file.exists() { user_count(state) } else { 0 }
+        if state.apps.users.file.exists() { accounts(state).user_count() } else { 0 }
     }
 
     fn chosen(state: &Desktop) -> u32 {
@@ -373,14 +373,14 @@ pub fn controls(state: &Desktop, area: Rect, ui: &mut Ui) {
     let able = may_manage(state);
     let mut name = Text::<32>::new();
     accounts(state).write_user(info.owner, &mut name);
-    let last = user_count(state) as i32 - 1;
+    let last = accounts(state).user_count() as i32 - 1;
     let part = Part::new(Widget::Choice, OWNER, owner_place(scale, area, false, false));
     let part = part.value(user_row(state, info.owner) as i32, 0, last, 1).when(!able, OFF);
     ui.add_with(part, b"Owner", name.bytes());
 
     name.clear();
     accounts(state).write_group(info.group, &mut name);
-    let last = group_count(state) as i32 - 1;
+    let last = accounts(state).group_count() as i32 - 1;
     let part = Part::new(Widget::Choice, GROUP, owner_place(scale, area, true, false));
     let part = part.value(group_row(state, info.group) as i32, 0, last, 1).when(!able, OFF);
     ui.add_with(part, b"Group", name.bytes());
