@@ -3,7 +3,9 @@
 //! There are no pointers, no gaps and no unused bits with a meaning, so the same
 //! events always give exactly the same bytes, on the GPU and on the processor.
 
-use chos_shell::files::Id;
+use core::mem::offset_of;
+
+use chos_shell::files::{self, Id};
 use chos_shell::text::Text;
 
 use crate::apps::{self, App};
@@ -11,6 +13,7 @@ use crate::font::Font;
 use crate::geom::{Rect, SCALES, Scale, limit, max, min};
 use crate::metrics::Metrics;
 use crate::notices::Notes;
+use crate::pictures::{self, Pictures};
 use crate::place::{Action, ICONS, MENU};
 use crate::shelf::Shelf;
 use crate::start::FOUND;
@@ -312,7 +315,11 @@ pub struct State {
 
     pub facts: Facts,
     pub metrics: Metrics,
+    pub pictures: Pictures,
+    /// Ends with the contents of all files.
     pub apps: apps::Apps,
+    /// The colours of the pictures. Last, because nothing else is this large.
+    pub pixels: pictures::Store,
 }
 
 /// The most keys that can wait.
@@ -385,10 +392,15 @@ impl State {
         apps::power_on(self);
     }
 
-    /// Every byte, so that tests can compare the GPU with the processor.
+    /// Where the contents of the files start in the state. They and the pictures after them
+    /// are very large, so tests look at the used parts of them only.
+    pub const CONTENTS: usize =
+        offset_of!(State, apps) + offset_of!(apps::Apps, files) + files::CONTENTS;
+
+    /// Every byte before those, so that tests can compare the GPU with the processor.
     pub fn bytes(&self) -> &[u8] {
         // SAFETY: the memory was all zero at the start, so no byte is undefined.
-        unsafe { core::slice::from_raw_parts((self as *const State).cast(), size_of::<State>()) }
+        unsafe { core::slice::from_raw_parts((self as *const State).cast(), State::CONTENTS) }
     }
 
     pub fn scale(&self) -> Scale {

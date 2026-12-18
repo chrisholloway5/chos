@@ -774,7 +774,8 @@ fn paint(p: &mut Painter, part: &Part, name: &[u8], text: &[u8], pressed: bool) 
             } else {
                 value.add(text);
             }
-            p.text(Face::Body, area.inset(side), Align::Middle, value.bytes(), ink);
+            let middle = Rect { x: area.x + side, w: area.w - 2 * side, ..area };
+            p.text(Face::Body, middle, Align::Middle, value.bytes(), ink);
         }
         Widget::Choice => {
             let round = p.px(5);

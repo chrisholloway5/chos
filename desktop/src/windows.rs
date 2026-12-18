@@ -106,6 +106,7 @@ impl State {
             return;
         }
         apps::closed(self, slot);
+        self.close_pictures(slot);
         self.window_mut(slot).open = 0;
         self.settle_bar(self.window(slot).app);
         self.put_away &= !(1 << slot);

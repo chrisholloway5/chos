@@ -10,7 +10,10 @@
 //! - `desktop warm-up` only makes the driver translate the program.
 
 mod card;
+mod clicks;
 mod kernels;
+#[path = "../../../../desktop/tests/common/screen.rs"]
+mod screen;
 /// The tests on the processor play the same scripts, so this is kept with them.
 #[path = "../../../../desktop/tests/common/script.rs"]
 mod script;
@@ -52,7 +55,13 @@ fn play(script: &Path, folder: &Path) -> Result<(), Box<dyn Error>> {
     let mut ms = 0;
     for command in script::read(&std::fs::read_to_string(script)?)? {
         match command {
-            Command::Event(event) => card.send(&event)?,
+            Command::Event(event) => {
+                if event.kind == Kind::Captured {
+                    // That is about the picture that was made last.
+                    card.frame(&mut Times::default())?;
+                }
+                card.send(&event)?;
+            }
             Command::Wait(time) => {
                 ms += time;
                 card.send(&tick(ms))?;

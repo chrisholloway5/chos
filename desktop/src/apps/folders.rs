@@ -464,6 +464,7 @@ pub fn menu(state: &Desktop, slot: u32) -> &'static [Action] {
             Action::Delete,
             Action::DeleteForGood,
             Action::CopyPath,
+            Action::HangPicture,
         ]
     } else {
         &[
@@ -484,6 +485,10 @@ pub fn can(state: &Desktop, slot: u32, action: Action) -> bool {
         Action::Open | Action::Rename => !bin && me.chosen().0 == 1,
         Action::Cut | Action::Copy | Action::Delete => !bin && me.chosen().0 > 0,
         Action::CopyPath => !bin && me.chosen().0 <= 1,
+        Action::HangPicture => {
+            let (count, one) = me.chosen();
+            !bin && count == 1 && state.is_picture(one)
+        }
         Action::Paste => !bin && state.apps.clipboard.file_count() > 0,
         Action::NewFolder | Action::NewFile | Action::TerminalHere => !bin,
         Action::SelectAll => me.list.count > 0,
@@ -538,6 +543,7 @@ pub fn perform(state: &mut Desktop, slot: u32, action: Action) {
         Action::NewFile => create(state, slot, b"New file.txt", FILE),
         Action::Rename => rename(state, slot, one),
         Action::Delete | Action::PutBack => each(state, slot, action),
+        Action::HangPicture => state.hang_picture(one),
         Action::DeleteForGood => me.ask.open(DELETE),
         Action::EmptyBin => me.ask.open(EMPTY),
         Action::SelectAll => me.select_all(),

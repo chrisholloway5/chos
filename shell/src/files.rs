@@ -277,7 +277,7 @@ pub struct Files {
 /// Where the contents begin. All that comes before is small.
 pub const CONTENTS: usize = core::mem::offset_of!(Files, contents);
 
-pub fn blocks_for(size: usize) -> usize {
+pub const fn blocks_for(size: usize) -> usize {
     size.div_ceil(BLOCK)
 }
 
@@ -901,17 +901,13 @@ impl Files {
         &mut self.contents[place as usize]
     }
 
-    /// Marks the places that hold something, for tests that compare two file systems.
-    pub fn is_used(&self, place: u16) -> bool {
-        // Free places are chained together, so this has to look through that chain.
+    /// Names the places that hold nothing, for tests that compare two file systems.
+    pub fn free_places(&self, mut each: impl FnMut(u16)) {
         let mut at = self.free_store;
         while at != NO_ENTRY {
-            if at == place {
-                return false;
-            }
+            each(at);
             at = self.sharers[at as usize];
         }
-        true
     }
 
     /// True if there is room for a file of `old` bytes to become `new` bytes long.

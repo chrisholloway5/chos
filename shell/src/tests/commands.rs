@@ -904,3 +904,29 @@ fn open_asks_the_desktop() {
     pc.fails("open a b", "Open one thing at a time.");
     assert_eq!(pc.system.open, before);
 }
+
+#[test]
+fn describe_waits_for_the_screen() {
+    let mut pc = Pc::new();
+    // Without one it says so in the end.
+    pc.fails("describe", "There is no screen to describe.");
+    pc.screen = Some("window: Files\n  button: Back\n  list: Files, 1 of 3\n");
+    pc.shows("describe", "window: Files\n  button: Back\n  list: Files, 1 of 3\n");
+    pc.shows("describe | grep -c list", "1\n");
+    pc.shows("describe | head -n 1; describe | wc -l", "window: Files\n3\n");
+    pc.screen = Some("");
+    pc.shows("describe", "");
+}
+
+#[test]
+fn notify_joins_its_words() {
+    let mut pc = Pc::new();
+    pc.quiet("notify Tea is 'ready  now'");
+    assert_eq!(pc.system.notify.bytes(), b"Tea is ready  now");
+    pc.quiet("true && notify \"$HOME\"");
+    assert_eq!(pc.system.notify.bytes(), b"/home/me");
+    let long = "x".repeat(300);
+    pc.quiet(&format!("notify {long}"));
+    assert_eq!(pc.system.notify.len(), 120);
+    pc.fails("notify", "notify");
+}

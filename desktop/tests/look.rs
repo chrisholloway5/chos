@@ -8,6 +8,7 @@ use chos_desktop::event::key;
 use chos_desktop::font::{self, Font};
 use chos_desktop::geom::Rect;
 use chos_desktop::list::{Bin, CROWDED, Form, List, Shape};
+use chos_desktop::pictures::Store;
 use chos_desktop::shade::shade;
 use chos_desktop::state::{NONE, Popup, Spot, WINDOWS};
 use chos_desktop::theme::{ACCENTS, TINTS};
@@ -17,16 +18,17 @@ use common::{Desk, built, centre, zeroed};
 struct Eye {
     font: Font<'static>,
     all: Vec<Bin>,
+    store: Box<Store>,
 }
 
 impl Eye {
     fn new() -> Eye {
         let all = vec![Bin { count: CROWDED, ..Bin::EMPTY }; 60 * 34];
-        Eye { font: Font::new(font::file()), all }
+        Eye { font: Font::new(font::file()), all, store: zeroed() }
     }
 
     fn see(&self, list: &List, x: i32, y: i32) -> u32 {
-        shade(list, &self.all, &self.font, x, y) & 0xff_ffff
+        shade(list, &self.store, &self.all, &self.font, x, y) & 0xff_ffff
     }
 }
 

@@ -364,6 +364,18 @@ impl<'a> Painter<'a> {
         self.push_text(Form::Scene, corners(&area), radius as f32, 0.0, [0, 0], &run);
     }
 
+    /// A picture from video memory, stretched to fill `area`. To show only a part of it, make
+    /// `area` larger and [`Painter::narrow`] what can be seen. A number that has no picture
+    /// draws nothing.
+    pub fn picture(&mut self, area: Rect, radius: i32, number: u32) {
+        if (number as usize) < self.list.pictures.len()
+            && self.list.pictures[number as usize][0] > 0
+        {
+            let run = Run { set: number, first: 0, count: 0, width: 0 };
+            self.push_text(Form::Picture, corners(&area), radius as f32, 0.0, [0, 0], &run);
+        }
+    }
+
     /// The mouse pointer with its tip at `x`, `y`.
     pub fn arrow(&mut self, x: i32, y: i32) {
         let size = self.scale.percent() as f32 / 100.0;

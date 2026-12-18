@@ -9,7 +9,7 @@ mod text;
 
 use crate::files::{FILE, Files, Id, Who};
 use crate::shell::{State, World};
-use crate::system::{System, Task};
+use crate::system::{System, TELL_ASKED, TELL_READY, Task};
 use crate::terminal::Terminal;
 use crate::text::Text;
 
@@ -67,6 +67,8 @@ pub struct Pc {
     pub work: u32,
     /// The most that a step went over that.
     pub worst: u32,
+    /// What is on the screen, if there is one.
+    pub screen: Option<&'static str>,
 }
 
 impl Pc {
@@ -81,7 +83,7 @@ impl Pc {
         system.machine.set(b"nvptx64");
         let mut terminal: Box<Terminal> = zeroed();
         terminal.start(&files, ME, b"me", 100, 30);
-        let mut pc = Pc { files, system, terminal, work: 64, worst: 0 };
+        let mut pc = Pc { files, system, terminal, work: 64, worst: 0, screen: None };
         pc.add_task(1, 0, b"desktop", 1);
         pc.add_task(7, 1000, b"notepad", 0);
         pc.add_task(8, 1001, b"paint", 0);
@@ -111,6 +113,12 @@ impl Pc {
             self.worst = self.worst.max(terminal.shell.spent.saturating_sub(self.work));
             if state != State::Busy {
                 return terminal.console.text();
+            }
+            if let Some(screen) = self.screen
+                && world.system.tell == TELL_ASKED
+            {
+                world.system.told.set(screen.as_bytes());
+                world.system.tell = TELL_READY;
             }
         }
         panic!("this never ends: {line}");

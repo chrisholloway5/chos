@@ -13,8 +13,8 @@ use crate::draw::{Align, Painter};
 use crate::font::Face;
 use crate::geom::{Rect, SCALES, Scale};
 use crate::icon::Icon;
-use crate::state::{DATE_FORMS, DOUBLE_MS, State as Desktop, TOAST_SECONDS};
-use crate::theme::{ACCENTS, Look, Role, TINTS};
+use crate::state::{DATE_FORMS, DOUBLE_MS, NONE, State as Desktop, TOAST_SECONDS};
+use crate::theme::{ACCENTS, Role, TINTS};
 use crate::words;
 use crate::words::Words;
 
@@ -207,8 +207,12 @@ fn control(scale: Scale, page: Rect, number: u32, w: i32, h: i32) -> Rect {
 
 // ---- Personalise ----
 
-const fn items(group: u32) -> u32 {
+/// The place after our own wallpapers, for a picture that the owner chose in Files.
+const OWN_PICTURE: u32 = TINTS.len() as u32;
+
+fn items(state: &Desktop, group: u32) -> u32 {
     match group {
+        WALLPAPER if state.wallpaper() != NONE => OWN_PICTURE + 1,
         THEME => 2,
         ACCENT => ACCENTS.len() as u32,
         SIZE => SCALES.len() as u32,
@@ -217,22 +221,26 @@ const fn items(group: u32) -> u32 {
 }
 
 /// Where one choice of a group is.
-fn choice(scale: Scale, page: Rect, group: u32, item: u32) -> Rect {
+fn choice(state: &Desktop, page: Rect, group: u32, item: u32) -> Rect {
+    let scale = state.scale();
     let card = card(scale, page, (group >> 8) - 1);
+    let count = items(state, group) as i32;
     let (w, h, gap) = match group {
         THEME => (88, 32, 0),
         ACCENT => (28, 28, 8),
         SIZE => (72, 32, 0),
+        _ if count as u32 > OWN_PICTURE => (46, 40, 8),
         _ => (60, 40, 8),
     };
     let (w, h, gap) = (scale.px(w), scale.px(h), scale.px(gap));
-    let count = items(group) as i32;
     let left = card.right() - scale.px(16) - count * w - (count - 1) * gap;
     Rect::new(left + item as i32 * (w + gap), card.y + (card.h - h) / 2, w, h)
 }
 
-const fn chosen(look: &Look, group: u32) -> u32 {
+fn chosen(state: &Desktop, group: u32) -> u32 {
+    let look = &state.look;
     match group {
+        WALLPAPER if state.wallpaper() != NONE => OWN_PICTURE,
         THEME => look.dark,
         ACCENT => look.accent,
         SIZE => look.scale,
@@ -245,7 +253,10 @@ fn choose(state: &mut Desktop, group: u32, item: u32) {
         THEME => state.look.dark = item,
         ACCENT => state.look.accent = item,
         SIZE => state.set_scale(item),
-        WALLPAPER => state.look.tint = item,
+        WALLPAPER if item < OWN_PICTURE => {
+            state.look.tint = item;
+            state.drop_wallpaper();
+        }
         _ => {}
     }
 }
@@ -260,6 +271,7 @@ const fn item_name(group: u32, item: u32) -> Words {
             1 => words!("125%"),
             _ => words!("150%"),
         },
+        _ if item == OWN_PICTURE => words!("Your picture"),
         _ => TINTS[item as usize].name,
     }
 }
@@ -277,10 +289,10 @@ fn look_parts(state: &Desktop, page: Rect, ui: &mut Ui) {
     let mut i = 0;
     while i < GROUPS.len() {
         let group = GROUPS[i];
-        let now = chosen(&state.look, group);
+        let now = chosen(state, group);
         let mut item = 0;
-        while item < items(group) {
-            let place = choice(state.scale(), page, group, item);
+        while item < items(state, group) {
+            let place = choice(state, page, group, item);
             let part = Part::new(Widget::Option, group + item, place)
                 .when(item == now, CHOSEN)
                 .when(item != now, PASS)
@@ -340,7 +352,7 @@ fn mouse_parts(state: &Desktop, page: Rect, ui: &mut Ui) {
 
 /// What stands at the left of a card: the name of the setting, and what it is now.
 fn label(state: &Desktop, tab: u32, number: u32, about: &mut Text<64>) -> Words {
-    let (look, habits) = (&state.look, &state.habits);
+    let habits = &state.habits;
     match (tab, number) {
         (LOOKS, 2) => {
             about.add(b"Text, buttons and windows");
@@ -348,7 +360,7 @@ fn label(state: &Desktop, tab: u32, number: u32, about: &mut Text<64>) -> Words 
         }
         (LOOKS, _) => {
             let group = GROUPS[number as usize];
-            about.add(item_name(group, chosen(look, group)).bytes());
+            about.add(item_name(group, chosen(state, group)).bytes());
             group_name(group)
         }
         (NOTICES, 0) => {
@@ -403,7 +415,7 @@ fn draw(state: &Desktop, page: Rect, p: &mut Painter) {
         let name = label(state, tab, i, &mut about);
         let left = card.x + p.px(16);
         let right = if tab == LOOKS {
-            choice(p.scale, page, GROUPS[i as usize], 0).x
+            choice(state, page, GROUPS[i as usize], 0).x
         } else {
             card.right() - p.px(236)
         };
@@ -415,24 +427,25 @@ fn draw(state: &Desktop, page: Rect, p: &mut Painter) {
     let mut i = 0;
     while tab == LOOKS && i < GROUPS.len() {
         let group = GROUPS[i];
-        let first = choice(p.scale, page, group, 0);
+        let first = choice(state, page, group, 0);
         if group == THEME || group == SIZE {
             // One box around all the choices of the group.
-            let all = Rect { w: first.w * items(group) as i32, ..first }.inset(-p.px(2));
+            let all = Rect { w: first.w * items(state, group) as i32, ..first }.inset(-p.px(2));
             p.fill(all, p.px(7), p.colour(Role::Page));
             p.outline(all, p.px(7), 1.0, p.colour(Role::Outline));
         }
         let mut item = 0;
-        while item < items(group) {
-            let place = choice(p.scale, page, group, item);
-            draw_choice(group, item, place, chosen(&state.look, group) == item, p);
+        while item < items(state, group) {
+            let place = choice(state, page, group, item);
+            let on = chosen(state, group) == item;
+            draw_choice(state, group, item, place, on, p);
             item += 1;
         }
         i += 1;
     }
 }
 
-fn draw_choice(group: u32, item: u32, place: Rect, on: bool, p: &mut Painter) {
+fn draw_choice(state: &Desktop, group: u32, item: u32, place: Rect, on: bool, p: &mut Painter) {
     let hovered = p.over(&place);
     let round = if group == ACCENT { place.h / 2 } else { p.px(5) };
     match group {
@@ -453,7 +466,11 @@ fn draw_choice(group: u32, item: u32, place: Rect, on: bool, p: &mut Painter) {
             }
         }
         _ => {
-            p.scene(place, round, item);
+            if item == OWN_PICTURE {
+                p.picture(place, round, state.wallpaper());
+            } else {
+                p.scene(place, round, item);
+            }
             if on {
                 // The tick sits on a spot of its own, so that it shows on any picture.
                 let size = p.px(18);

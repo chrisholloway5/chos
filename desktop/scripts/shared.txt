@@ -1,0 +1,118 @@
+# What all programs share: the list of programs, tabs and controls, notifications, lists,
+# tables, windows that stay on top, and pictures.
+screen 1600 900
+wait 1000
+key Super
+click All programs
+see Everyday
+see About this PC
+not Games
+shot 01-all-programs
+click Pinned
+key Escape
+
+open settings
+click Notifications
+see They pop up above the clock
+shot 02-notifications
+click Send one
+see This is a notification
+shot 03-toast
+wait 6000
+not This is a notification
+key Super+N
+see Clear all
+shot 04-list
+key Tab
+key Escape
+
+click Mouse and clock
+see See if it is fast enough
+double Double-click here
+see That was a double click
+wait 3000
+see See if it is fast enough
+# Tab goes from the tabs to the slider, the button, the drop-down and the check box.
+key Tab
+key Tab
+key Right
+key Right
+see 600 ms between
+shot 05-slider
+key Tab
+key Tab
+key Enter
+see 2026-12-18
+shot 06-drop-down
+key Down
+key Enter
+see 18/12/2026
+key Tab
+key Enter
+see am
+shot 07-mouse-and-clock
+
+# The Terminal can read the screen out, and send a notification.
+open terminal
+enter notify The kettle is ready
+wait 200
+see The kettle is ready
+enter clear
+enter describe | grep clock
+wait 600
+see tab: Mouse and clock, chosen
+enter describe | grep -c button
+wait 600
+shot 08-described
+
+# A table that sorts.
+open task manager
+click Memory
+click Window
+click Window
+shot 09-sorted
+key Alt+F4
+
+# A window that stays on top of one that is in use.
+open calculator
+hold Alt
+key Space
+release Alt
+click Keep on top
+open settings
+shot 10-on-top
+
+# A picture of the screen, as a file and behind everything.
+key Super+D
+wait 600
+right 300 600
+shot 11-menu
+click Save a picture of the screen
+captured
+see Screen 1.bmp saved in Pictures
+wait 6000
+open files
+double Pictures
+right Screen 1.bmp
+click Use as wallpaper
+key Alt+F4
+shot 12-own-wallpaper
+key Super+D
+open settings
+click Personalise
+see Your picture
+shot 13-personalise
+
+# The same at 150% in the dark, on a small screen where the taskbar is full.
+screen 1280 800
+key Tab
+key Right
+key Tab
+key Tab
+key Right
+key Right
+shot 14-large-dark
+open about
+key Super+T
+shot 15-taskbar
+key Escape

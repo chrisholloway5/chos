@@ -10,6 +10,7 @@ use chos_desktop::state::{SCREEN_MAX, SCREEN_MIN};
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 
 use crate::card::{Card, Times};
+use crate::clicks::{Count, Listener};
 
 /// Collects everything from the keyboard in the order it happened. Asking the window
 /// which keys are down would lose that order, and quick presses altogether.
@@ -103,6 +104,7 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
     let (mut zone, mut zone_read, mut memory_read) = (time_zone(), start, start);
     card.send(&card.memory())?;
     let mut drawing = None;
+    let (mut listener, mut counts) = (Listener::start(), [Count::default(), Count::default()]);
     while window.is_open() {
         let frame_start = Instant::now();
         // Reading the time zone starts a small program, so do it rarely.
@@ -137,12 +139,29 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
                 card.send(&Event::new(Kind::Move, 0, place.0, place.1))?;
             }
         }
+        // Only what happens on our window is for us.
+        let ours = active && window.get_mouse_pos(MouseMode::Discard).is_some();
+        if let Some(listener) = &mut listener {
+            listener.listen(|button, down| {
+                if ours {
+                    counts[button].hear(down);
+                }
+            });
+        }
         for (i, button) in [MouseButton::Left, MouseButton::Right].into_iter().enumerate() {
             let down = window.get_mouse_down(button);
             if down != buttons[i] {
                 buttons[i] = down;
                 let kind = if down { Kind::Down } else { Kind::Up };
                 card.send(&Event::new(kind, i as u32, place.0, place.1))?;
+                if down {
+                    counts[i].tell();
+                }
+            }
+            for _ in 0..counts[i].lost() {
+                for kind in [Kind::Down, Kind::Up] {
+                    card.send(&Event::new(kind, i as u32, place.0, place.1))?;
+                }
             }
         }
         if let Some((_, turn)) = window.get_scroll_wheel() {
@@ -164,6 +183,9 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
             drawing = Some(Event::new(Kind::Frame, all as u32, step, colour));
             let (w, h) = (note.width as usize, note.height as usize);
             window.update_with_buffer(card.picture(&note), w, h)?;
+            if note.capture != 0 {
+                card.send(&Event::new(Kind::Captured, 0, 0, 0))?;
+            }
         } else {
             window.update();
         }

@@ -12,6 +12,7 @@ use crate::font::{Face, Font};
 use crate::geom::{Rect, max, min};
 use crate::icon::{self, Control, Icon, WEIGHT};
 use crate::list::List;
+use crate::pictures::PICTURES;
 use crate::place::{Action, ICONS};
 use crate::state::{
     BOTTOM, Hold, LEFT, NONE, Popup, RIGHT, Snap, Spot, State, TOP, Target, WINDOWS,
@@ -48,6 +49,12 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
     if part == 0 {
         list.clear(state.screen_w, state.screen_h, state.look);
         progress.on = hovered(state);
+        let mut i = 0;
+        while i < PICTURES {
+            let size = state.picture(i as u32);
+            list.pictures[i] = [size.w, size.h];
+            i += 1;
+        }
     }
     let on = progress.on;
     let mut painter = Painter::new(list, font);
@@ -57,6 +64,14 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
     let last = state.count + 1 + if switching { state.count } else { 0 };
     if part == 0 {
         p.wallpaper();
+        let size = state.picture(state.wallpaper());
+        if size.w > 0 {
+            // As small as possible without leaving a gap.
+            let (w, h) = (state.screen_w, state.screen_h);
+            let wide = max(w, (size.w * h + size.h - 1) / size.h);
+            let high = max(h, (size.h * w + size.w - 1) / size.w);
+            p.picture(Rect::new(0, 0, w, h).middle(wide, high), 0, state.wallpaper());
+        }
         cover(state, 0, p);
         icons(state, &on, p);
     } else if part <= state.count {
@@ -810,6 +825,10 @@ fn small_window(state: &State, slot: u32, drawn: [u32; 2], view: Rect, p: &mut P
 // ---- The mouse pointer ----
 
 fn pointer(state: &State, p: &mut Painter) {
+    if state.pictures.wants_screen != 0 {
+        // The next picture is for a file, where nobody wants a pointer.
+        return;
+    }
     let on = hovered(state);
     if matches!(on.spot, Spot::Edge) {
         resize_pointer(state, on.edges, p);

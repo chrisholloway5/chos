@@ -69,6 +69,8 @@ pub enum Action {
     UnpinFromStart = 42,
     KeepOnTop = 43,
     StopOnTop = 44,
+    SaveScreen = 45,
+    HangPicture = 46,
 }
 
 /// The longest menu.
@@ -122,6 +124,8 @@ impl Action {
             Action::UnpinFromStart => words!("Unpin from Start"),
             Action::KeepOnTop => words!("Keep on top"),
             Action::StopOnTop => words!("Stop keeping on top"),
+            Action::SaveScreen => words!("Save a picture of the screen"),
+            Action::HangPicture => words!("Use as wallpaper"),
         }
     }
 
@@ -160,6 +164,8 @@ impl Action {
             Action::Save => Icon::Save,
             Action::PinToBar | Action::PinToStart | Action::KeepOnTop => Icon::Pin,
             Action::UnpinFromBar | Action::UnpinFromStart | Action::StopOnTop => Icon::Unpin,
+            Action::SaveScreen => Icon::Camera,
+            Action::HangPicture => Icon::Picture,
         }
     }
 
@@ -199,6 +205,7 @@ impl Action {
             Action::PinToBar | Action::UnpinFromBar => 7,
             Action::PinToStart | Action::UnpinFromStart => 7,
             Action::KeepOnTop | Action::StopOnTop => 8,
+            Action::SaveScreen | Action::HangPicture => 9,
             _ => 0,
         }
     }
@@ -464,6 +471,7 @@ impl State {
                 Action::NextWallpaper,
                 Action::SwitchTheme,
                 Action::ShowDesktop,
+                Action::SaveScreen,
                 Action::OpenSettings,
                 Action::OpenAbout,
             ],
