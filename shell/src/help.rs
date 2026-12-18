@@ -533,7 +533,7 @@ Control services, and manage accounts and groups.\n"
         }
         SCHTASKS => {
             b"schtasks /query    schtasks /run|/end|/delete /tn NAME\n\
-schtasks /change /tn NAME /enable|/disable\n\
+schtasks /change /tn NAME /enable|/disable, or a new /tr and /sc\n\
 schtasks /create /tn NAME /tr \"COMMAND\" /sc TYPE [/mo N] [/d DAYS] [/st HH:MM]\n\
 Run a command line at set times. TYPE is once, minute, hourly, daily, weekly,\n\
 monthly or onstart. once also needs /sd and a date such as 2026-12-24. DAYS is\n\

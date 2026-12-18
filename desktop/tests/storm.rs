@@ -1,4 +1,4 @@
-//! Three million random events, and proof that sorting shapes into squares does not
+//! Six million random events, and proof that sorting shapes into squares does not
 //! change the picture.
 
 mod common;
@@ -17,7 +17,7 @@ use chos_shell::files::Id;
 use common::screen::event;
 use common::{built, zeroed};
 
-const SEEDS: u64 = 10;
+const SEEDS: u64 = 20;
 const EVENTS: u32 = 300_000;
 
 /// Draws the state and checks that everything fits and makes sense.

@@ -61,7 +61,7 @@ impl Shelf {
         }
     }
 
-    fn check(&self) -> Result<(), &'static str> {
+    pub fn check(&self) -> Result<(), &'static str> {
         let mut i = 0;
         while i < self.count {
             let app = self.apps[i as usize];

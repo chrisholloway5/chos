@@ -5,7 +5,7 @@ use chos_services::commands::Reply;
 use chos_services::define::Fault;
 use chos_services::service::Code;
 use chos_shell::files::{Error, Id, Who};
-use chos_shell::text::{Text, lower, same, same_word, starts_with};
+use chos_shell::text::{Text, find_byte, lower, same, same_word, starts_with};
 
 use super::{Line, refuse, reply, say, say_about};
 use crate::jobs::{self, RUN};
@@ -203,52 +203,65 @@ struct Asked {
     replace: bool,
 }
 
+impl Asked {
+    /// If the line makes no sense, the answer to it is the error.
+    fn read(state: &mut State, line: &Line) -> Result<Asked, Reply> {
+        let mut asked = Asked {
+            name: 0,
+            command: 0,
+            kind: 0,
+            every: 0,
+            days: 0,
+            time: 0,
+            date: 0,
+            account: 0,
+            about: 0,
+            replace: false,
+        };
+        let mut at = 2;
+        while at < line.count {
+            if line.is(at, b"/f") {
+                asked.replace = true;
+                at += 1;
+                continue;
+            }
+            let place = if line.is(at, b"/tn") {
+                &mut asked.name
+            } else if line.is(at, b"/tr") {
+                &mut asked.command
+            } else if line.is(at, b"/sc") {
+                &mut asked.kind
+            } else if line.is(at, b"/mo") {
+                &mut asked.every
+            } else if line.is(at, b"/d") {
+                &mut asked.days
+            } else if line.is(at, b"/st") {
+                &mut asked.time
+            } else if line.is(at, b"/sd") {
+                &mut asked.date
+            } else if line.is(at, b"/ru") {
+                &mut asked.account
+            } else if line.is(at, b"/desc") {
+                &mut asked.about
+            } else {
+                let text = words!("ERROR: This is not known here: ");
+                return Err(say_about(state, 1, text, line.get(at)));
+            };
+            *place = at + 1;
+            at += 2;
+        }
+        // The last word may be one that needs another after it.
+        if asked.name == 0 || at != line.count { Err(say(state, 1, TASK_HELP)) } else { Ok(asked) }
+    }
+}
+
 /// `schtasks /create`: a task that runs a command line, or starts a service.
 pub fn task(state: &mut State, who: Who, line: &Line) -> Reply {
-    let mut asked = Asked {
-        name: 0,
-        command: 0,
-        kind: 0,
-        every: 0,
-        days: 0,
-        time: 0,
-        date: 0,
-        account: 0,
-        about: 0,
-        replace: false,
+    let asked = match Asked::read(state, line) {
+        Ok(asked) => asked,
+        Err(reply) => return reply,
     };
-    let mut at = 2;
-    while at < line.count {
-        if line.is(at, b"/f") {
-            asked.replace = true;
-            at += 1;
-            continue;
-        }
-        let place = if line.is(at, b"/tn") {
-            &mut asked.name
-        } else if line.is(at, b"/tr") {
-            &mut asked.command
-        } else if line.is(at, b"/sc") {
-            &mut asked.kind
-        } else if line.is(at, b"/mo") {
-            &mut asked.every
-        } else if line.is(at, b"/d") {
-            &mut asked.days
-        } else if line.is(at, b"/st") {
-            &mut asked.time
-        } else if line.is(at, b"/sd") {
-            &mut asked.date
-        } else if line.is(at, b"/ru") {
-            &mut asked.account
-        } else if line.is(at, b"/desc") {
-            &mut asked.about
-        } else {
-            return say_about(state, 1, words!("ERROR: This is not known here: "), line.get(at));
-        };
-        *place = at + 1;
-        at += 2;
-    }
-    if asked.name == 0 || asked.command == 0 || asked.kind == 0 || at != line.count {
+    if asked.command == 0 || asked.kind == 0 {
         return say(state, 1, TASK_HELP);
     }
     let mut when = Text::<96>::new();
@@ -262,24 +275,89 @@ pub fn task(state: &mut State, who: Who, line: &Line) -> Reply {
     }
     let about = if asked.about > 0 { line.get(asked.about) } else { &[] };
     begin_file(state, words!("[task]"), name, about);
-    let command = line.get(asked.command);
-    let service = service_in(command);
-    if service.is_empty() {
-        let mut account = name_of(state, who);
-        if asked.account > 0 {
-            account.set(line.get(asked.account));
-        }
-        run_as(state, command, account.bytes());
-        // Only one command line runs at a time, so none may keep the others waiting for ever.
-        setting(state, words!("time-limit"), b"5m");
-    } else {
-        setting(state, words!("service"), service);
+    let mut account = name_of(state, who);
+    if asked.account > 0 {
+        account.set(line.get(asked.account));
     }
+    what_to_run(state, line.get(asked.command), account.bytes());
     setting(state, words!("when"), when.bytes());
     if !install(state, who) {
         return reply(1);
     }
     say(state, 0, words!("SUCCESS: The task was created."))
+}
+
+fn what_to_run(state: &mut State, command: &[u8], account: &[u8]) {
+    let service = service_in(command);
+    if service.is_empty() {
+        run_as(state, command, account);
+        // Only one command line runs at a time, so none may keep the others waiting for ever.
+        setting(state, words!("time-limit"), b"5m");
+    } else {
+        setting(state, words!("service"), service);
+    }
+}
+
+/// `schtasks /change` with another time or another command. Everything else about the task
+/// stays as it is.
+pub fn change_task(state: &mut State, who: Who, line: &Line) -> Reply {
+    let asked = match Asked::read(state, line) {
+        Ok(asked) => asked,
+        Err(reply) => return reply,
+    };
+    let mut when = Text::<96>::new();
+    if asked.kind > 0
+        && let Some(wrong) = write_when(line, &asked, &mut when)
+    {
+        return say(state, 1, wrong);
+    }
+    let Some(t) = state.apps.jobs.engine().find_task(line.get(asked.name)) else {
+        return say(state, 1, words!("ERROR: There is no task with this name."));
+    };
+    let mut account = name_of(state, who);
+    let old = state.apps.jobs.engine().tasks[t].about.account;
+    if !old.is_empty() {
+        account.set(old.bytes());
+    }
+    let jobs = &mut state.apps.jobs;
+    jobs.file.clear();
+    jobs.file.add(b"[task]\n");
+    if asked.command > 0 {
+        what_to_run(state, line.get(asked.command), account.bytes());
+    }
+    if asked.kind > 0 {
+        setting(state, words!("when"), when.bytes());
+    }
+    let jobs = &mut state.apps.jobs;
+    jobs.task_as_file(t);
+    let text = jobs.page.bytes();
+    let mut at = 0;
+    while at < text.len() {
+        let end = (at + find_byte(&text[at..], b'\n') + 1).min(text.len());
+        let one = &text[at..end];
+        at = end;
+        let key = &one[..find_byte(one, b' ')];
+        let gone = one[0] == b'['
+            || asked.kind > 0 && same(key, b"when")
+            || asked.command > 0 && is_about_running(key);
+        if !gone {
+            jobs.file.add(one);
+        }
+    }
+    jobs.page.clear();
+    if !install(state, who) {
+        return reply(1);
+    }
+    say(state, 0, words!("SUCCESS: The task was changed."))
+}
+
+/// True for what belongs to the old command.
+fn is_about_running(key: &[u8]) -> bool {
+    same(key, b"program")
+        || same(key, b"options")
+        || same(key, b"account")
+        || same(key, b"service")
+        || same(key, b"time-limit")
 }
 
 /// The service that a command line starts, if that is all it does. The engine can then wait

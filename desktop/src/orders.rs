@@ -75,6 +75,14 @@ impl Line {
     fn is(&self, i: usize, word: &[u8]) -> bool {
         i < self.count && same_word(self.get(i), word)
     }
+
+    fn has(&self, word: &[u8]) -> bool {
+        let mut i = 0;
+        while i < self.count && !self.is(i, word) {
+            i += 1;
+        }
+        i < self.count
+    }
 }
 
 /// Adds a word to a line, in quotes so that it stays one word.
@@ -215,6 +223,10 @@ fn own(state: &mut State, who: Who, folder: Id, line: &Line) -> Option<Reply> {
     }
     if line.is(0, b"schtasks") && line.is(1, b"/create") {
         return Some(create::task(state, who, line));
+    }
+    let changes = line.is(0, b"schtasks") && line.is(1, b"/change");
+    if changes && (line.has(b"/sc") || line.has(b"/tr")) {
+        return Some(create::change_task(state, who, line));
     }
     if line.is(0, b"startup") {
         return Some(startup(state, line));

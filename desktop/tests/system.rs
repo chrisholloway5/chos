@@ -7,6 +7,7 @@ use chos_desktop::apps::App;
 use chos_desktop::control::Widget;
 use chos_desktop::event::key;
 use chos_desktop::jobs;
+use chos_desktop::state::NONE;
 use common::{Desk, script};
 
 fn desk(app: App) -> Desk {
@@ -28,6 +29,10 @@ fn sees(d: &mut Desk, words: &str) {
     if !d.sees(words) {
         panic!("no {words:?} in {}", script::read_out(d.look_at()));
     }
+}
+
+fn is_open(d: &Desk, app: App) -> bool {
+    d.find_window(app, true) != NONE
 }
 
 /// Types commands in a Terminal, and closes it again.
@@ -193,4 +198,222 @@ fn a_full_log_drops_the_oldest() {
     d.key(key::END);
     d.key(key::HOME);
     sees(&mut d, "It finished by itself.");
+}
+
+// ---- Scheduled Tasks ----
+
+#[test]
+fn a_reminder_is_made_with_the_keyboard_and_comes_in_time() {
+    let mut d = desk(App::Schedule);
+    d.tab_to(Widget::Button, "New");
+    d.key(key::ENTER);
+    d.type_text("Tea Break");
+    d.key(key::TAB);
+    d.key(key::DOWN);
+    d.key(key::DOWN);
+    d.key(key::TAB);
+    d.type_text("Drink some \"good\" tea");
+    d.tab_to(Widget::Number, "07");
+    d.key(key::DOWN);
+    d.key(key::TAB);
+    for _ in 0..12 {
+        d.key(key::UP);
+    }
+    d.tab_to(Widget::Button, "Save");
+    d.key(key::ENTER);
+    sees(&mut d, "tea-break");
+    sees(&mut d, "Every day at 06:12");
+    second(&mut d);
+    sees(&mut d, "2026-12-18 06:12");
+    // A minute and a bit: the clock says 06:10:52.
+    let mut seconds = 0;
+    while d.notice.is_empty() && seconds < 100 {
+        d.later(1);
+        seconds += 1;
+    }
+    assert_eq!(d.notice.bytes(), b"Drink some 'good' tea");
+    assert!((67..72).contains(&seconds), "{seconds}");
+    sees(&mut d, "2026-12-19 06:12");
+    sees(&mut d, "1 time");
+}
+
+#[test]
+fn a_task_says_what_is_missing() {
+    let mut d = desk(App::Schedule);
+    d.press("New");
+    d.press("Save");
+    assert_eq!(d.notice.bytes(), b"Give the task a name first.");
+    // The keyboard is already in the right place.
+    d.type_text("jobs");
+    d.press("Save");
+    assert_eq!(d.notice.bytes(), b"Write the command first.");
+    d.type_text(&"x".repeat(81));
+    d.press("Save");
+    assert_eq!(d.notice.bytes(), b"This is too long. There is room for 80 letters.");
+    d.key(key::BACKSPACE);
+    d.press("Every day");
+    d.press("On some days of the week");
+    for day in ["Mon", "Tue", "Wed", "Thu", "Fri"] {
+        d.press(day);
+    }
+    d.press("Save");
+    assert_eq!(d.notice.bytes(), b"Choose at least one day.");
+    d.press("Sun");
+    d.press("Save");
+    sees(&mut d, "Sun at 07:00");
+    sees(&mut d, "2026-12-20 07:00");
+    // A name that is taken, and one that nobody could type.
+    for (name, says) in [("jobs", "There is a task with this name."), ("a/b", "name")] {
+        d.press("New");
+        d.type_text(name);
+        d.tab_to(Widget::Field, "");
+        d.type_text("echo hello");
+        d.press("Save");
+        let notice = String::from_utf8(d.notice.bytes().to_vec()).unwrap();
+        assert!(notice.contains(says), "{notice}");
+        sees(&mut d, "What to do");
+        d.press("Cancel");
+    }
+    assert!(d.apps.jobs.engine().find_task(b"a/b").is_none());
+}
+
+#[test]
+fn a_task_is_edited_run_turned_off_and_deleted() {
+    let mut d = desk(App::Schedule);
+    commands(
+        &mut d,
+        &["schtasks /create /tn diary /tr \"echo hello >> diary.txt\" /sc daily /st 23:00"],
+    );
+    d.press("diary");
+    d.press("Run now");
+    second(&mut d);
+    assert_eq!(d.file("/Users/me/diary.txt").unwrap(), b"hello\n");
+    d.press("Edit");
+    sees(&mut d, "echo hello >> diary.txt");
+    d.press("Every day");
+    d.press("Every few hours");
+    d.tab_to(Widget::Number, "");
+    d.key(key::UP);
+    d.press("Save");
+    sees(&mut d, "Every 2 hours");
+    d.press("Turn off");
+    sees(&mut d, "Turned off");
+    d.later(3 * 3600);
+    assert_eq!(d.file("/Users/me/diary.txt").unwrap(), b"hello\n", "it was off");
+    d.press("Turn on");
+    d.later(3 * 3600);
+    assert_eq!(d.file("/Users/me/diary.txt").unwrap(), b"hello\nhello\n");
+    d.press("Delete");
+    d.press("Cancel");
+    sees(&mut d, "diary");
+    d.key(key::DELETE);
+    d.key(key::ENTER);
+    assert!(d.apps.jobs.engine().find_task(b"diary").is_none());
+}
+
+/// The form cannot change what the parts of the desktop do, only when they do it.
+#[test]
+fn our_own_tasks_keep_their_work() {
+    let mut d = desk(App::Schedule);
+    let about = |d: &Desk| {
+        let engine = d.apps.jobs.engine();
+        let task = &engine.tasks[engine.find_task(b"recycle-bin").unwrap()];
+        let about = &task.about;
+        (about.program.bytes().to_vec(), about.description.bytes().to_vec(), task.plan.when.kind)
+    };
+    let before = about(&d);
+    d.press("recycle-bin");
+    d.press("Edit");
+    sees(&mut d, "A part of the desktop");
+    d.press("Every day");
+    d.press("Every month");
+    d.press("Save");
+    sees(&mut d, "of the month at");
+    let after = about(&d);
+    assert_eq!((&before.0, &before.1), (&after.0, &after.1));
+    assert!(before.2 != after.2 && !before.1.is_empty());
+}
+
+/// Everything that the form can save, it can open again.
+#[test]
+fn every_timetable_comes_back_the_same() {
+    let lines = [
+        "once /sd 2026-12-24 /st 18:30",
+        "minute /mo 45",
+        "hourly /mo 5",
+        "daily /st 23:59",
+        "weekly /d sat,sun /st 09:05",
+        "monthly /d 31 /st 00:00",
+        "onstart",
+    ];
+    let mut d = desk(App::Schedule);
+    for line in lines {
+        commands(
+            &mut d,
+            &[&format!("schtasks /create /tn same /tr \"net start search\" /sc {line}")],
+        );
+        let when = |d: &Desk| {
+            let engine = d.apps.jobs.engine();
+            let task = &engine.tasks[engine.find_task(b"same").unwrap()];
+            let w = task.plan.when;
+            (w.kind, w.at, w.every_ms, w.second, w.days, task.about.options.bytes().to_vec())
+        };
+        let before = when(&d);
+        d.press("same");
+        d.press("Edit");
+        d.press("Save");
+        assert!(d.sees("What it runs"), "{line}: the form is still open");
+        assert!(before == when(&d), "{line} has changed");
+        commands(&mut d, &["schtasks /delete /f /tn same"]);
+    }
+}
+
+#[test]
+fn the_history_of_a_task_is_in_the_log() {
+    let mut d = desk(App::Schedule);
+    commands(&mut d, &["schtasks /create /tn wrong /tr \"cat nothing.txt\" /sc daily /st 23:00"]);
+    d.press("wrong");
+    d.press("Run now");
+    second(&mut d);
+    d.press("Log");
+    second(&mut d);
+    sees(&mut d, "cat: nothing.txt: There is no such file or folder.");
+    assert!(is_open(&d, App::Log));
+}
+
+// ---- Start-up Programs ----
+
+#[test]
+fn start_up_programs_open_after_a_restart() {
+    let mut d = desk(App::Startup);
+    // The calculator with the mouse, the text editor with the keyboard.
+    d.press("Calculator");
+    d.press("Turn on");
+    sees(&mut d, "Opens as number 1");
+    // A button leaves the keys to the list.
+    d.key(key::UP);
+    d.key(key::ENTER);
+    sees(&mut d, "Opens as number 2");
+    d.press("Files");
+    d.press("Turn on");
+    d.press("Turn off");
+    assert!(!d.sees("Opens as number 3"));
+    d.press("Restart chos");
+    d.press("Cancel");
+    assert!(is_open(&d, App::Startup));
+    d.press("Restart chos");
+    d.key(key::ENTER);
+    for _ in 0..5 {
+        second(&mut d);
+    }
+    assert!(is_open(&d, App::Calculator) && is_open(&d, App::Editor));
+    assert!(!is_open(&d, App::Files) && !is_open(&d, App::Startup));
+}
+
+#[test]
+fn start_up_programs_says_when_nothing_will_open() {
+    let mut d = desk(App::Startup);
+    sees(&mut d, "Choose what opens by itself");
+    commands(&mut d, &["sc config start-up start= demand"]);
+    sees(&mut d, "Nothing will open by itself");
 }
