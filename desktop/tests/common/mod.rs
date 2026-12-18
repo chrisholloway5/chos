@@ -31,6 +31,8 @@ pub struct Desk {
     state: Box<State>,
     list: Box<List>,
     ms: u32,
+    /// How many seconds the clock went on. It stands still unless a test wants otherwise.
+    ahead: i32,
 }
 
 impl Deref for Desk {
@@ -52,7 +54,7 @@ pub fn centre(r: Rect) -> (i32, i32) {
 
 impl Desk {
     pub fn new(width: i32, height: i32) -> Desk {
-        let mut desk = Desk { state: zeroed(), list: zeroed(), ms: 0 };
+        let mut desk = Desk { state: zeroed(), list: zeroed(), ms: 0, ahead: 0 };
         desk.state.start(width, height, &Font::new(font::file()));
         desk.state.check().unwrap();
         desk
@@ -65,7 +67,30 @@ impl Desk {
 
     pub fn wait(&mut self, ms: u32) {
         self.ms += ms;
-        self.send(Event::new(Kind::Tick, self.ms, NOW, 60));
+        let now = NOW + self.ahead;
+        self.send(Event::new(Kind::Tick, self.ms, now, 60));
+    }
+
+    /// Lets seconds go by, also on the clock.
+    pub fn later(&mut self, seconds: u32) {
+        for _ in 0..seconds {
+            self.ahead += 1;
+            self.wait(1000);
+        }
+    }
+
+    /// As after a few days of sleep.
+    pub fn days_later(&mut self, days: i32) {
+        self.ahead += days * 86_400;
+        self.later(5);
+    }
+
+    /// Lets the services start, which takes a few moments after the power goes on.
+    pub fn start_services(&mut self) {
+        for _ in 0..200 {
+            self.wait(10);
+        }
+        assert!(!self.state.apps.jobs.is_starting());
     }
 
     /// Saves a picture of the screen, if somebody asked for that.
@@ -230,6 +255,23 @@ impl Desk {
             self.send(event);
         }
         self.wait(600);
+    }
+
+    /// Goes on with the Tab key until the keyboard is on a part of this kind that shows these
+    /// words.
+    #[track_caller]
+    pub fn tab_to(&mut self, kind: Widget, words: &str) {
+        for _ in 0..40 {
+            self.key(key::TAB);
+            let part = apps::focused(&self.state, self.state.active);
+            if part.widget == kind {
+                let places = script::all(self.look_at(), words);
+                if words.is_empty() || places.iter().any(|&(x, y)| part.area.contains(x, y)) {
+                    return;
+                }
+            }
+        }
+        panic!("the Tab key does not come to {words:?}");
     }
 
     pub fn press(&mut self, words: &str) {

@@ -1,14 +1,19 @@
 //! The commands there are: their names, their options and their help.
 
-/// Packs a name of up to 8 letters into a number, so names are quick to compare.
-pub const fn pack(name: &[u8]) -> u64 {
-    if name.is_empty() || name.len() > 8 {
-        return 0;
+use crate::text::Text;
+
+/// The longest name of a command.
+pub const LONGEST: usize = 16;
+
+/// Packs a name of up to 16 letters into two numbers, so names are quick to compare.
+pub const fn pack(name: &[u8]) -> [u64; 2] {
+    let mut packed = [0; 2];
+    if name.len() > LONGEST {
+        return packed;
     }
-    let mut packed = 0;
     let mut i = 0;
     while i < name.len() {
-        packed |= (crate::text::lower(name[i]) as u64) << (8 * i);
+        packed[i / 8] |= (crate::text::lower(name[i]) as u64) << (8 * (i % 8));
         i += 1;
     }
     packed
@@ -61,15 +66,49 @@ pub const NOTIFY: u32 = 42;
 pub const ZIP: u32 = 43;
 pub const UNZIP: u32 = 44;
 pub const TAR: u32 = 45;
+// The desktop does these, see `request.rs`.
+pub const SYSTEMCTL: u32 = 46;
+pub const JOURNAL: u32 = 47;
+pub const SC: u32 = 48;
+pub const NET: u32 = 49;
+pub const SCHTASKS: u32 = 50;
+pub const CRONTAB: u32 = 51;
+pub const SHUTDOWN: u32 = 52;
+pub const ID: u32 = 53;
+pub const USERADD: u32 = 54;
+pub const GROUPADD: u32 = 55;
+pub const USERMOD: u32 = 56;
+pub const CHOWN: u32 = 57;
+pub const STARTUP: u32 = 58;
+
+/// True if the desktop has to do this command. It then gets the line as it is.
+pub const fn asks(command: u32) -> bool {
+    command >= SYSTEMCTL && command <= STARTUP
+}
 
 /// A name that can be typed.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Name {
-    pub packed: u64,
+    pub packed: [u64; 2],
     pub command: u32,
     /// 1 for the Windows name, which takes options such as `/s`.
     pub windows: u32,
+}
+
+impl Name {
+    pub fn write(&self, out: &mut Text<LONGEST>) {
+        out.clear();
+        let mut i = 0;
+        while i < LONGEST {
+            let letter = (self.packed[i / 8] >> (8 * (i % 8))) as u8;
+            if letter == 0 {
+                return;
+            }
+            out.push(letter);
+            i += 1;
+        }
+    }
 }
 
 const fn linux(name: &[u8], command: u32) -> Name {
@@ -80,18 +119,21 @@ const fn windows(name: &[u8], command: u32) -> Name {
     Name { packed: pack(name), command, windows: 1 }
 }
 
-pub const NAMES: usize = 64;
+pub const NAMES: usize = 84;
 
 /// Every name, in alphabetical order for Tab completion.
 static TABLE: [Name; NAMES] = [
     linux(b"cat", CAT),
     linux(b"cd", CD),
     windows(b"chdir", CD),
+    linux(b"chgrp", CHOWN),
     linux(b"chmod", CHMOD),
+    linux(b"chown", CHOWN),
     linux(b"clear", CLEAR),
     windows(b"cls", CLEAR),
     windows(b"copy", CP),
     linux(b"cp", CP),
+    linux(b"crontab", CRONTAB),
     linux(b"date", DATE),
     windows(b"del", RM),
     linux(b"df", DF),
@@ -106,10 +148,16 @@ static TABLE: [Name; NAMES] = [
     linux(b"find", FIND),
     windows(b"findstr", GREP),
     linux(b"free", FREE),
+    linux(b"gpasswd", USERMOD),
     linux(b"grep", GREP),
+    linux(b"groupadd", GROUPADD),
+    linux(b"groupdel", GROUPADD),
+    linux(b"groups", ID),
     linux(b"head", HEAD),
     linux(b"help", HELP),
     linux(b"history", HISTORY),
+    linux(b"id", ID),
+    linux(b"journalctl", JOURNAL),
     linux(b"kill", KILL),
     linux(b"ls", LS),
     linux(b"man", HELP),
@@ -117,19 +165,27 @@ static TABLE: [Name; NAMES] = [
     linux(b"mkdir", MKDIR),
     windows(b"move", MV),
     linux(b"mv", MV),
+    windows(b"net", NET),
     linux(b"notify", NOTIFY),
     linux(b"open", OPEN),
+    linux(b"poweroff", SHUTDOWN),
     linux(b"ps", PS),
     linux(b"pwd", PWD),
     windows(b"rd", RMDIR),
+    linux(b"reboot", SHUTDOWN),
     windows(b"ren", REN),
     windows(b"rename", REN),
     linux(b"restore", RESTORE),
     linux(b"rm", RM),
     linux(b"rmdir", RMDIR),
+    windows(b"sc", SC),
+    windows(b"schtasks", SCHTASKS),
     windows(b"set", SET),
+    linux(b"shutdown", SHUTDOWN),
     linux(b"sort", SORT),
     windows(b"start", OPEN),
+    linux(b"startup", STARTUP),
+    linux(b"systemctl", SYSTEMCTL),
     linux(b"tail", TAIL),
     linux(b"tar", TAR),
     windows(b"taskkill", KILL),
@@ -141,6 +197,9 @@ static TABLE: [Name; NAMES] = [
     linux(b"uname", UNAME),
     linux(b"unset", UNSET),
     linux(b"unzip", UNZIP),
+    linux(b"useradd", USERADD),
+    linux(b"userdel", USERADD),
+    linux(b"usermod", USERMOD),
     windows(b"ver", VER),
     linux(b"wc", WC),
     linux(b"whoami", WHOAMI),
@@ -160,12 +219,13 @@ pub fn find(word: &[u8]) -> Name {
     let packed = pack(word);
     let mut i = 0;
     while i < NAMES {
-        if packed != 0 && TABLE[i].packed == packed {
+        let name = TABLE[i].packed;
+        if packed[0] != 0 && name[0] == packed[0] && name[1] == packed[1] {
             return TABLE[i];
         }
         i += 1;
     }
-    Name { packed: 0, command: UNKNOWN, windows: 0 }
+    Name { packed: [0; 2], command: UNKNOWN, windows: 0 }
 }
 
 /// A set of letters, with `a` as bit 0.
@@ -286,7 +346,7 @@ pub fn least_names(command: u32) -> u32 {
 }
 
 /// The lines that `help` shows.
-pub const LIST_LINES: usize = 34;
+pub const LIST_LINES: usize = 41;
 
 pub fn list_line(line: usize) -> &'static [u8] {
     match line {
@@ -318,11 +378,18 @@ pub fn list_line(line: usize) -> &'static [u8] {
         25 => b"  history              List the commands you typed\n",
         26 => b"  clear, cls           Clear the screen\n",
         27 => b"  exit                 Close the command line\n",
-        28 => b"\nJoining commands:\n",
-        29 => b"  a | b        give the output of a to b\n",
-        30 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
-        31 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
-        32 => b"  *.txt        all names that fit (? is one letter)\n",
+        28 => b"  systemctl, sc, net   See, start and stop services\n",
+        29 => b"  journalctl           Show the system log\n",
+        30 => b"  schtasks, crontab    Run commands at set times\n",
+        31 => b"  startup              Choose what opens when chos starts\n",
+        32 => b"  useradd, usermod, id Manage accounts and groups\n",
+        33 => b"  chown, chgrp         Change who a file belongs to\n",
+        34 => b"  shutdown, reboot     Turn off, or start chos again\n",
+        35 => b"\nJoining commands:\n",
+        36 => b"  a | b        give the output of a to b\n",
+        37 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
+        38 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
+        39 => b"  *.txt        all names that fit (? is one letter)\n",
         _ => b"  $HOME        the value of a variable (%HOME% is the same)\n",
     }
 }
@@ -479,6 +546,59 @@ Put something from the Recycle Bin back where it was. If there are several with\
 this name, the last one deleted comes back.\n"
         }
         EXIT => b"exit\nClose the command line.\n",
+        SYSTEMCTL => {
+            b"systemctl [status|start|stop|restart|enable|disable|mask|unmask|cat] SERVICE\n\
+systemctl list-units    systemctl list-timers    systemctl link FILE\n\
+See and control services. enable starts one with chos, disable only when asked, and\n\
+mask never. link adds the service or task that a file describes.\n"
+        }
+        JOURNAL => {
+            b"journalctl [-u NAME] [-p err|warning] [-n 20] [-f]\n\
+Show the system log. -f goes on showing what is new, until you press Ctrl+C.\n"
+        }
+        SC => {
+            b"sc query|qc|start|stop NAME    sc config NAME start= auto|demand|disabled\n\
+sc create NAME binpath= \"COMMAND\" [start= auto] [depend= NAME/NAME]\n\
+sc delete NAME\n\
+See and control services. A service that you create runs one command line.\n"
+        }
+        NET => {
+            b"net start [SERVICE]    net stop SERVICE [/y]\n\
+net user [NAME [/add|/delete]]    net localgroup [GROUP [USER] [/add|/delete]]\n\
+Control services, and manage accounts and groups.\n"
+        }
+        SCHTASKS => {
+            b"schtasks /query    schtasks /run|/end|/delete /tn NAME\n\
+schtasks /change /tn NAME /enable|/disable, or a new /tr and /sc\n\
+schtasks /create /tn NAME /tr \"COMMAND\" /sc TYPE [/mo N] [/d DAYS] [/st HH:MM]\n\
+Run a command line at set times. TYPE is once, minute, hourly, daily, weekly,\n\
+monthly or onstart. once also needs /sd and a date such as 2026-12-24. DAYS is\n\
+mon,thu for weekly, or 1 to 31 for monthly. /f replaces a task that is there.\n"
+        }
+        CRONTAB => b"crontab -l\nList the scheduled tasks the way cron writes them.\n",
+        SHUTDOWN => {
+            b"shutdown [/s|/r]    poweroff    reboot\n\
+Turn off, or start chos again with /r. Programs with unsaved work ask first.\n"
+        }
+        ID => b"id [USER]    groups [USER]\nShow the number and the groups of an account.\n",
+        USERADD => {
+            b"useradd NAME    userdel [-r] NAME\n\
+Add an account with a home folder, or remove one. -r also deletes its files.\n\
+There are no passwords yet.\n"
+        }
+        GROUPADD => b"groupadd NAME    groupdel NAME\nAdd or remove a group of accounts.\n",
+        USERMOD => {
+            b"usermod -aG GROUP USER    gpasswd -a USER GROUP    gpasswd -d USER GROUP\n\
+Put an account in a group (-a) or take it out (-d).\n"
+        }
+        CHOWN => {
+            b"chown USER[:GROUP] NAME    chgrp GROUP NAME\n\
+Change who a file or folder belongs to. Only for administrators.\n"
+        }
+        STARTUP => {
+            b"startup    startup add PROGRAM    startup remove PROGRAM\n\
+List or choose the programs that open when chos starts, such as Calculator.\n"
+        }
         TRUE => b"true\nDo nothing, and succeed.\n",
         FALSE => b"false\nDo nothing, and fail.\n",
         _ => b"There is no such command. Type help to see them all.\n",

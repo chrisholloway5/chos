@@ -2,6 +2,7 @@
 //! fills this in and keeps it up to date. All zero bytes is a valid empty start.
 
 use crate::files::Id;
+use crate::request::Request;
 use crate::text::Text;
 
 pub const TASKS: usize = 64;
@@ -57,6 +58,8 @@ pub struct System {
     pub told: Text<TOLD>,
     /// The kind of processor the OS runs on, for `uname -m`. Such as `nvptx64`.
     pub machine: Text<32>,
+    /// What a command such as `systemctl` asks for. The desktop answers.
+    pub request: Request,
     pub tasks: [Task; TASKS],
 }
 

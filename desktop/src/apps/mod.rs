@@ -64,6 +64,7 @@ pub mod tasks;
 pub mod terminal;
 pub mod users;
 
+use chos_shell::accounts::ADMINS;
 use chos_shell::files::{ADMIN, Files, Id, Who};
 use chos_shell::system::{ASK_CLOSE, ASK_NOTHING, ASK_STOP, System};
 use chos_shell::text::{Text, same_word};
@@ -74,6 +75,8 @@ use crate::draw::Painter;
 use crate::event::key;
 use crate::geom::{Rect, limit, max};
 use crate::icon::{self, Icon};
+use crate::jobs::{self, Jobs};
+use crate::orders;
 use crate::place::Action;
 use crate::state::{ALT, CTRL, NONE, SHIFT, Spot, State, Target, WINDOWS};
 use crate::words;
@@ -285,6 +288,8 @@ pub struct Apps {
     /// set it to zero while it handles the press, and then nothing happens on release.
     pub pressed: u32,
     pub clipboard: Clipboard,
+    /// Services and scheduled tasks.
+    pub jobs: Jobs,
     pub folders: folders::Memory,
     pub terminals: terminal::Memory,
     pub editors: editor::Memory,
@@ -694,6 +699,11 @@ pub fn power_on(state: &mut State) {
         Ok(home) => home,
         Err(_) => Id::TOP,
     };
+    // The person who uses the PC looks after it too.
+    let accounts = &mut apps.files.accounts;
+    if let (Some(me), Some(admins)) = (accounts.user_row(ME.user), accounts.group_row(ADMINS)) {
+        let _ = accounts.join(me, admins);
+    }
     apps.seen = apps.files.changes;
     apps.system.machine.set(b"nvptx64");
     tasks::list(state);
@@ -781,7 +791,7 @@ pub fn is_working(state: &State, slot: u32) -> bool {
 
 /// True if any program has work to do, so more ticks are wanted soon.
 pub fn is_busy(state: &State) -> bool {
-    if state.is_reading() {
+    if state.is_reading() || state.apps.jobs.is_busy() {
         return true;
     }
     let mut slot = 0;
@@ -1267,7 +1277,7 @@ fn answer_kill(state: &mut State) {
     }
 }
 
-/// Does what `notify` and `describe` asked for in a terminal.
+/// Does what `notify`, `describe` and commands such as `systemctl` asked for in a terminal.
 fn answer_terminal(state: &mut State) {
     if !state.apps.system.notify.is_empty() {
         let mut text = Text::<120>::new();
@@ -1279,6 +1289,7 @@ fn answer_terminal(state: &mut State) {
         state.describe();
         state.apps.system.tell = chos_shell::system::TELL_READY;
     }
+    orders::answer(state);
 }
 
 /// The time became known. Files made before that get the right date.
@@ -1297,6 +1308,7 @@ pub fn clock_is_known(state: &mut State) {
 /// The programs' part of [`State::check`].
 pub fn check(state: &State) -> Result<(), &'static str> {
     state.apps.clipboard.check()?;
+    jobs::check(state)?;
     tasks::check_list(state)?;
     let mut slot = 0;
     while slot < WINDOWS as u32 {

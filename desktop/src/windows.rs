@@ -2,6 +2,7 @@
 
 use crate::apps::{self, App};
 use crate::geom::{Rect, SCALES, limit, max, min};
+use crate::jobs;
 use crate::state::{
     BOTTOM, Drag, Hold, LEFT, NONE, Popup, RIGHT, Snap, Spot, State, TOP, Target, WINDOWS, Window,
 };
@@ -87,7 +88,8 @@ impl State {
     /// Shuts down. If there is unsaved work, asks about that first. Called again
     /// after each answer.
     pub fn leave(&mut self) {
-        self.leaving = 1;
+        // 2 if chos should start again afterwards.
+        self.leaving = self.leaving.max(1);
         let mut slot = 0;
         while slot < WINDOWS as u32 {
             if self.window(slot).open != 0 && apps::is_unsaved(self, slot) {
@@ -97,7 +99,7 @@ impl State {
             }
             slot += 1;
         }
-        self.quit = 1;
+        jobs::shut_down(self, self.leaving == 2);
     }
 
     /// Closes a window at once. What was not saved is lost.
@@ -241,7 +243,7 @@ impl State {
     }
 
     /// The front or back window of an app, or [`NONE`].
-    fn find_window(&self, app: App, from_front: bool) -> u32 {
+    pub fn find_window(&self, app: App, from_front: bool) -> u32 {
         let mut i = 0;
         while i < self.count {
             let at = if from_front { self.count - 1 - i } else { i };

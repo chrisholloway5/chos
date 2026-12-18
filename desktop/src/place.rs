@@ -78,6 +78,15 @@ pub enum Action {
     // For ZIP files.
     Pack = 63,
     Unpack = 64,
+    // For services and tasks.
+    StartService = 65,
+    StopService = 66,
+    RestartService = 67,
+    ShowLog = 68,
+    RunNow = 69,
+    Edit = 70,
+    TurnOn = 71,
+    TurnOff = 72,
 }
 
 /// The longest menu.
@@ -138,6 +147,14 @@ impl Action {
             Action::Finish => words!("Finish"),
             Action::Pack => words!("Pack into a ZIP file"),
             Action::Unpack => words!("Unpack"),
+            Action::StartService => words!("Start"),
+            Action::StopService => words!("Stop"),
+            Action::RestartService => words!("Restart"),
+            Action::ShowLog => words!("Show its log"),
+            Action::RunNow => words!("Run now"),
+            Action::Edit => words!("Edit"),
+            Action::TurnOn => words!("Turn on"),
+            Action::TurnOff => words!("Turn off"),
         }
     }
 
@@ -182,6 +199,11 @@ impl Action {
             Action::SameGame => Icon::Back,
             Action::Finish => Icon::Tick,
             Action::Pack | Action::Unpack => Icon::ZipLine,
+            Action::StartService | Action::RunNow | Action::TurnOn => Icon::Right,
+            Action::StopService | Action::TurnOff => Icon::Stop,
+            Action::RestartService => Icon::Redo,
+            Action::ShowLog => Icon::Page,
+            Action::Edit => Icon::Rename,
         }
     }
 

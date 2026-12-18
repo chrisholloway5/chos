@@ -335,8 +335,10 @@ fn programs_can_be_pinned_and_unpinned() {
     d.press("All programs");
     // With many programs, this one is further down.
     d.go(centre(d.start_item(1)));
-    while !d.sees("About this PC") {
-        d.wheel(1);
+    for _ in 0..40 {
+        if !d.sees("About this PC") {
+            d.wheel(1);
+        }
     }
     d.on(Hand::Right, "About this PC");
     choose(&mut d, Action::PinToBar);
@@ -459,6 +461,7 @@ fn the_title_bar_is_dark_behind_a_question() {
 fn a_desktop_at_rest_draws_nothing() {
     for app in common::built() {
         let mut d = Desk::new(1600, 900);
+        d.start_services();
         let slot = d.open_app(app);
         // A typing mark blinks and Task Manager measures. Those are not at rest.
         d.minimise(slot);

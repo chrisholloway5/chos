@@ -58,7 +58,7 @@ finish
 see 9999
 time search for files
 key Super
-type h
+type huge
 see huge.txt
 key Escape
 time paste everything in Home
