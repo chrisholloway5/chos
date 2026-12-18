@@ -89,13 +89,13 @@ fn dir() {
         "dir documents",
         "\n Folder of C:\\Users\\me\\Documents\n\n\
          2026-12-18 05:10                 6 a b.txt\n\
-         \n 1 file (6 bytes), 0 folders, 259,072 bytes free\n",
+         \n 1 file (6 bytes), 0 folders, 2,048,000 bytes free\n",
     );
     pc.shows(
         "dir /home",
         "\n Folder of C:\\Users\n\n\
          2026-12-18 05:10    <DIR>          me\n\
-         \n 0 files (0 bytes), 1 folder, 259,072 bytes free\n",
+         \n 0 files (0 bytes), 1 folder, 2,048,000 bytes free\n",
     );
     pc.shows("dir /b *.txt", "list.txt\nnotes.txt\n");
     pc.shows(
@@ -516,10 +516,10 @@ fn free_and_df() {
     pc.shows(
         "df",
         "Drive         KiB      Used      Free  Use%  Files\n\
-         C:            256         3       253    2%  14 of 256\n\
+         C:           2048        48      2000    3%  14 of 256\n\
          This drive is kept in memory. Turning off the PC erases it.\n",
     );
-    assert!(pc.run("df -h").contains("C:           256K      3.0K      253K"));
+    assert!(pc.run("df -h").contains("C:           2.0M       48K      1.9M"));
 }
 
 #[test]

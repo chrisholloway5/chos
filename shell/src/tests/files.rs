@@ -663,7 +663,7 @@ fn random_path(random: &mut Random) -> String {
     path
 }
 
-/// 1,000,000 random operations, with every answer checked.
+/// More than 1,000,000 random operations, with every answer checked.
 #[test]
 fn a_million_random_operations_match_the_model() {
     const THREADS: u64 = 20;
@@ -673,7 +673,7 @@ fn a_million_random_operations_match_the_model() {
         let mut model = Model::start(&mut files);
         let mut worked = [0; 12];
         let mut refused = std::collections::BTreeMap::new();
-        for step in 0..1_000_000 / THREADS {
+        for step in 0..1_300_000 / THREADS {
             let who = [ROOT, ME, FRIEND, STRANGER, ME][random.below(5)];
             let mut text = random_path(&mut random);
             if random.below(4) > 0 {
@@ -737,10 +737,33 @@ fn a_million_random_operations_match_the_model() {
                     }
                     (real.map(|_| ()), right.map(|_| ()))
                 }
+                4 if !is_folder && random.below(3) == 0 => {
+                    // The copy shares its contents with the file, until something is
+                    // written to one of them.
+                    let name = format!("copy{}", random.below(30));
+                    let folder = model.nodes[at].parent;
+                    let to = model.nodes[folder].id;
+                    let real = files.copy_tree(who, id, to, name.as_bytes());
+                    let data = model.nodes[at].data.clone();
+                    let full = model.used_blocks() + data.len().div_ceil(BLOCK) > BLOCKS;
+                    let right = if !model.may(who, at, 4) {
+                        Err(Error::NotAllowed)
+                    } else if full {
+                        Err(Error::DiskFull)
+                    } else {
+                        model.create(who, folder, name.as_bytes(), false)
+                    };
+                    if let (Ok(id), Ok(new)) = (real, right) {
+                        let mode = model.nodes[at].mode;
+                        let node = &mut model.nodes[new];
+                        (node.id, node.data, node.mode) = (id, data, mode);
+                    }
+                    (real.map(|_| ()), right.map(|_| ()))
+                }
                 3 | 4 => {
                     let offset = [0, size, random.below(size + 2)][random.below(3)];
                     // Some big ones, to fill the disk.
-                    let most = [6000, 150_000][random.below(2)];
+                    let most = [6000, 1_000_000][random.below(2)];
                     let data = vec![random.next() as u8; random.below(most)];
                     (files.write(who, id, offset, &data), model.write(who, at, offset, &data))
                 }
@@ -951,4 +974,57 @@ fn every_kind_of_change_is_counted() {
     counted(&files, "restore");
     files.remove(ME, id).unwrap();
     counted(&files, "remove");
+}
+
+/// A copy takes no new contents, and still the two files part as soon as one is changed.
+#[test]
+fn copies_share_their_contents_until_they_change() {
+    let mut files = new_files();
+    let home = find(&files, "/home/me").unwrap();
+    let first = files.create(ME, home, b"first", FILE).unwrap();
+    let text: Vec<u8> = (0..BLOCK * 3 + 100).map(|i| (i / 7) as u8).collect();
+    files.write(ME, first, 0, &text).unwrap();
+    let second = files.copy_tree(ME, first, home, b"second").unwrap();
+    let mut places = [[0u16; 8]; 2];
+    assert_eq!(files.places(ME, first, READ, &mut places[0]), Ok(4));
+    assert_eq!(files.places(ME, second, READ, &mut places[1]), Ok(4));
+    assert_eq!(places[0], places[1]);
+    // It counts in full, so that there is room for both to change.
+    assert_eq!(files.usage().blocks, 8);
+    files.write(ME, second, BLOCK + 5, b"other").unwrap();
+    assert_eq!(contents(&files, first), text);
+    let mut other = text.clone();
+    other[BLOCK + 5..BLOCK + 10].copy_from_slice(b"other");
+    assert_eq!(contents(&files, second), other);
+    files.places(ME, second, READ, &mut places[1]).unwrap();
+    assert_ne!(places[0][1], places[1][1]);
+    assert_eq!(places[0][2], places[1][2]);
+    files.assert_sound();
+    files.remove(ME, first).unwrap();
+    assert_eq!(contents(&files, second), other);
+    files.assert_sound();
+}
+
+#[test]
+fn places_for_writing_belong_to_one_file_only() {
+    let mut files = new_files();
+    let home = find(&files, "/home/me").unwrap();
+    let first = files.create(ME, home, b"first", FILE).unwrap();
+    files.write(ME, first, 0, &[1; BLOCK + 1]).unwrap();
+    let second = files.copy_tree(ME, first, home, b"second").unwrap();
+    files.set_size(ME, second, 2 * BLOCK).unwrap();
+    let mut places = [0u16; 2];
+    assert_eq!(files.places(ME, second, READ | WRITE, &mut places), Ok(2));
+    for place in places {
+        assert!(files.is_used(place));
+        files.contents_mut(place).fill(9);
+    }
+    assert_eq!(contents(&files, second), vec![9; 2 * BLOCK]);
+    assert_eq!(contents(&files, first), vec![1; BLOCK + 1]);
+    // The same rules as for any other change.
+    assert_eq!(files.places(STRANGER, second, WRITE, &mut places), Err(Error::NotAllowed));
+    assert_eq!(files.set_size(STRANGER, second, 1), Err(Error::NotAllowed));
+    assert_eq!(files.set_size(ME, second, BLOCK * BLOCKS + 1), Err(Error::DiskFull));
+    assert_eq!(files.places(ME, home, READ, &mut places), Err(Error::IsFolder));
+    files.assert_sound();
 }
