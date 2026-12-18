@@ -67,11 +67,16 @@ fn load(d: &mut Desk, slot: u32, file: Id) -> Result<(u32, u32, Vec<u32>, bool),
 
 /// What the `png` crate sees in a file, laid over white.
 fn expected(file: &[u8]) -> (u32, u32, Vec<u32>) {
+    seen(file).unwrap()
+}
+
+/// The same, or nothing if the crate refuses the file.
+fn seen(file: &[u8]) -> Option<(u32, u32, Vec<u32>)> {
     let mut decoder = png::Decoder::new(Cursor::new(file));
     decoder.set_transformations(Transformations::normalize_to_color8() | Transformations::ALPHA);
-    let mut reader = decoder.read_info().unwrap();
-    let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut bytes).unwrap();
+    let mut reader = decoder.read_info().ok()?;
+    let mut bytes = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut bytes).ok()?;
     let mix = |part: u8, solid: u8| {
         ((part as u32 * solid as u32) + 255 * (255 - solid as u32) + 127) / 255
     };
@@ -85,7 +90,7 @@ fn expected(file: &[u8]) -> (u32, u32, Vec<u32>) {
             .collect(),
         other => panic!("{other:?}"),
     };
-    (info.width, info.height, colours)
+    Some((info.width, info.height, colours))
 }
 
 fn parts(kind: ColorType) -> usize {
@@ -353,7 +358,7 @@ fn thousands_of_damaged_files_do_no_harm() {
     for _ in 0..8 {
         whole.push(ours.clone());
     }
-    let mut counts = [0; 3];
+    let (mut counts, mut refused) = ([0; 3], 0);
     for round in 0..40_000 {
         let mut bytes = whole[dice.roll(whole.len())].clone();
         match dice.roll(4) {
@@ -381,6 +386,13 @@ fn thousands_of_damaged_files_do_no_harm() {
                 let area = d.picture(number).w * d.picture(number).h;
                 assert!(ticks <= limit(bytes.len() + area as usize * 8), "{round}: {ticks} ticks");
                 counts[1 + d.is_damaged(number) as usize] += 1;
+                if !d.is_damaged(number) && !has_odd_key(&bytes) {
+                    // Whatever it accepts must look the same elsewhere.
+                    match seen(&bytes) {
+                        Some((_, _, colours)) => assert!(colours == d.colours(number), "{round}"),
+                        None => refused += 1,
+                    }
+                }
                 d.close_picture(number);
             }
             Err(_) => counts[0] += 1,
@@ -389,6 +401,43 @@ fn thousands_of_damaged_files_do_no_harm() {
     }
     // Every outcome is common, so each way through the code was used.
     assert!(counts.iter().all(|&count| count > 500), "{counts:?}");
+    println!("{counts:?}, and the crate refused {refused} of the undamaged ones");
+}
+
+/// With few bits for each colour, the rest of the byte of a clear colour must be ignored, says
+/// the standard. The crate does not do that.
+fn has_odd_key(file: &[u8]) -> bool {
+    let key = file.windows(4).position(|name| name == b"tRNS");
+    key.is_some_and(|at| file[24] < 8 && file[at + 5] >> file[24] != 0)
+}
+
+/// A match can only copy what is already there.
+#[test]
+fn a_match_from_before_the_start_is_damage() {
+    let (mut d, slot) = desk();
+    for far in [0, 1, 4] {
+        let (mut packed, mut at) = (vec![0x78, 0x01], 16);
+        // From the first bit of a code to its last: the last block, with the usual codes. A zero,
+        // four more from `far` + 1 bytes ago, and the end.
+        let place = format!("{far:05b}");
+        for bit in ["1", "10", "00110000", "0000010", &place, "0000000"].concat().bytes() {
+            if at % 8 == 0 {
+                packed.push(0);
+            }
+            *packed.last_mut().unwrap() |= (bit - b'0') << (at % 8);
+            at += 1;
+        }
+        packed.extend([0, 5, 0, 1]);
+        let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+        add_part(&mut file, b"IHDR", &[0, 0, 0, 4, 0, 0, 0, 1, 8, 0, 0, 0, 0]);
+        add_part(&mut file, b"IDAT", &packed);
+        add_part(&mut file, b"IEND", &[]);
+        assert_eq!(seen(&file).is_some(), far == 0, "the crate agrees");
+        let file = write(&mut d, "match.png", &file);
+        let (_, _, colours, damaged) = load(&mut d, slot, file).unwrap();
+        assert_eq!(damaged, far > 0, "{far}");
+        assert!(damaged || colours == [0; 4]);
+    }
 }
 
 /// Makes the sums of all parts right again, so that the damage gets further.

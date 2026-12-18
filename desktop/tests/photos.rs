@@ -189,9 +189,11 @@ fn a_turned_picture_can_be_saved_or_not() {
     assert_eq!(colour(&mut d, 39, 19), 0x271301, "the file is as it was");
 
     // Four times is no change at all.
-    for _ in 0..4 {
+    for _ in 0..3 {
         d.press("Rotate");
+        assert!(d.sees("*a.png"));
     }
+    d.press("Rotate");
     assert!(!d.sees("*a.png") && colour(&mut d, 39, 19) == 0x271301);
     d.press("Rotate");
     d.with(key::ALT, key::F4);

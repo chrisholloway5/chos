@@ -2,7 +2,7 @@
 
 mod common;
 
-use chos_desktop::apps::App;
+use chos_desktop::apps::{self, App};
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::list::Form;
 use chos_desktop::state::{NONE, WINDOWS};
@@ -460,6 +460,48 @@ fn every_pixel_is_where_the_mouse_is_at_every_zoom() {
         d.release(key::SHIFT);
         d.check().unwrap();
     }
+}
+
+/// Also on the smallest screen with the largest letters, no two parts are in the same place.
+#[test]
+fn nothing_is_on_top_of_something_else() {
+    for (width, height) in [(1600, 900), (1000, 640), (800, 600), (640, 480)] {
+        for scale in 0..3 {
+            let mut d = Desk::new(width, height);
+            d.look.scale = scale;
+            let slot = d.open_app(App::Paint);
+            let parts: Vec<_> = (0..200)
+                .map(|id| apps::part(&d, slot, id).area)
+                .filter(|area| area.w > 0 && area.h > 0)
+                .collect();
+            assert!(parts.len() > 20);
+            for (i, a) in parts.iter().enumerate() {
+                for b in &parts[..i] {
+                    let both = a.meet(b);
+                    assert!(
+                        both.w <= 0 || both.h <= 0,
+                        "{a:?} and {b:?} at {width} by {height}, size {scale}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn plus_and_minus_zoom_in_and_out() {
+    let mut d = desk();
+    let wide = |d: &mut Desk| {
+        let (_, area) = canvas(d);
+        area[2] - area[0]
+    };
+    let first = wide(&mut d);
+    d.type_text("+");
+    let larger = wide(&mut d);
+    d.type_text("--");
+    assert!(larger > first && wide(&mut d) < first);
+    d.type_text("+");
+    assert_eq!(wide(&mut d), first);
 }
 
 #[test]
