@@ -188,12 +188,21 @@ fn empty_place(scale: Scale, list: Rect) -> Rect {
     Rect { x: list.x + scale.px(16), w: max(list.w - scale.px(32), 0), h, ..list }
 }
 
+/// What is left of the first column for its words, after the dot.
+fn after_mark(scale: Scale, at: Rect) -> Rect {
+    let by = scale.px(18);
+    Rect { x: at.x + by, w: max(at.w - by, 0), ..at }
+}
+
 pub fn draw<T: Table>(state: &State, slot: u32, area: Rect, p: &mut Painter) {
     let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
     let head = Rect { h: p.px(HEAD), ..area };
     let mut i = 0;
     while i < T::COLUMNS {
-        let at = place::<T>(p.scale, head, i);
+        let mut at = place::<T>(p.scale, head, i);
+        if i == 0 && T::MARKS {
+            at = after_mark(p.scale, at);
+        }
         p.text(Face::Caption, at, Align::Left, T::column(i).name, quiet);
         i += 1;
     }
@@ -223,8 +232,7 @@ pub fn draw<T: Table>(state: &State, slot: u32, area: Rect, p: &mut Painter) {
                     let dot = Rect::new(here.x, here.y + (here.h - size) / 2, size, size);
                     p.fill(dot, size / 2, colour);
                 }
-                let by = p.px(18);
-                here = Rect { x: here.x + by, w: max(here.w - by, 0), ..here };
+                here = after_mark(p.scale, here);
             }
             if here.w > 0 {
                 let mut cell = Cell::new();

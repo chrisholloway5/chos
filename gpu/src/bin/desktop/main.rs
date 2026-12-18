@@ -77,12 +77,14 @@ fn play(script: &Path, folder: &Path) -> Result<(), Box<dyn Error>> {
                     card.send(&event)?;
                 }
             }
+            Command::Finish => {
+                while card.step()?.busy != 0 {
+                    ms += 8;
+                    card.send(&tick(ms))?;
+                }
+            }
             // Only the tests check what is on the screen.
-            Command::See(_)
-            | Command::Not(_)
-            | Command::Finish
-            | Command::Time(_)
-            | Command::End => {}
+            Command::See(_) | Command::Not(_) | Command::Time(_) | Command::End => {}
             Command::Shot(name) => {
                 let (note, _) = card.frame(&mut Times::default())?;
                 let path = folder.join(name).with_extension("png");

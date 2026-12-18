@@ -76,7 +76,7 @@ const fn own_file(number: u32) -> Words {
         0 => words!(
             "[service]\n\
              name = notifications\n\
-             description = Shows messages from programs, and keeps the list behind the clock\n\
+             description = Shows messages from programs, and keeps a list\n\
              program = /system/notifications\n\
              account = root\n\
              start = startup\n"
@@ -120,7 +120,7 @@ const fn own_file(number: u32) -> Words {
         5 => words!(
             "[service]\n\
              name = reminders\n\
-             description = Lets alarms, the timer and reminders from Calendar go off\n\
+             description = Lets alarms, the timer and reminders go off\n\
              program = /system/reminders\n\
              account = root\n\
              start = startup\n\

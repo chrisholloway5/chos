@@ -306,9 +306,9 @@ fn rule_parts(state: &Desktop, plan: &Plan, scroll: i32, ui: &mut Ui) {
     let off = chosen == NONE;
     ui.add(Part::new(Widget::Button, NEW, tool(scale, plan.tools, 0)), words!("New rule"));
     let edit = Part::new(Widget::Button, EDIT, tool(scale, plan.tools, 1));
-    ui.add(edit.when(off, OFF), words!("Change"));
+    ui.add(edit.when(off, OFF), words!("Edit"));
     let remove = Part::new(Widget::Button, DROP, tool(scale, plan.tools, 2));
-    ui.add(remove.when(off, OFF), words!("Remove"));
+    ui.add(remove.when(off, OFF), words!("Delete"));
     if ui.open(Part::new(Widget::List, LIST, plan.view).with(OWN), words!("Rules")) {
         let old = ui.narrow(plan.view, true);
         let count = guard::rule_count(state);
