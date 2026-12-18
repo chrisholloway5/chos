@@ -6,7 +6,7 @@ Built from the owner's plan. Facts were checked on 18 December 2026.
 
 **Who does what:** Claude writes the OS. The owner makes the decisions and does anything that needs hands on the PC.
 
-**Status:** nothing is built yet. Next is Phase 0.
+**Status:** Phase 0 is built and passing. Next is Phase 1.
 
 ## How it fits together
 
@@ -21,6 +21,10 @@ NVMe partition --> RAM --> VRAM --> OS running on the GPU
 | **The OS** | GPU | Everything that makes it an OS: security, memory, scheduling, system calls, files, driver logic, desktop |
 | **Helper** | Processor | A small piece the loader leaves behind. It carries out hardware requests for the OS and makes no OS decisions, apart from restarting it after a freeze |
 | **Program runner** | Processor | Runs Windows and Linux programs, under the control of the OS |
+
+### What it is written in
+
+Rust, on both the GPU and the processor. The GPU code uses NVIDIA's [cuda-oxide](https://github.com/NVIDIA/cuda-rust), pinned to version 0.5.0 because it is still alpha. CUDA C++ is the fallback if it lets us down.
 
 ### Limits we have to design around
 
@@ -47,13 +51,16 @@ Each phase ends with a test. We don't move on until it passes. The target number
 
 ### Phase 0: Set up
 
-- [ ] Install Rust, Clang, QEMU and the CUDA toolkit inside WSL
-- [ ] Set up folders for the loader, the OS and the tests
-- [ ] Write a one-page trust statement: what we trust and what we don't
-- [ ] Fix the formats everything depends on: messages, capability handles and a first list of system calls
+- [x] Install Rust, Clang, QEMU and the CUDA toolkit inside WSL
+- [x] Set up folders for the loader, the OS and the tests
+- [x] Write a one-page trust statement: what we trust and what we don't ([trust.md](docs/trust.md))
+- [x] Fix the formats everything depends on: messages, capability handles and a first list of system calls ([formats.md](docs/formats.md))
+- [x] Prove that Rust on the GPU can answer system calls
 - [ ] Agree what "built like Linux" means. Our working answer: open source, small replaceable parts, a command line, and a name for every resource
 
-**Done when:** one command builds everything and runs an empty test.
+**Done when:** one command builds everything and runs an empty test. From Windows: `wsl -d Ubuntu-24.04 -- ./check.sh`
+
+**Result, 18 December 2026:** passed. The GPU answered one million requests correctly. Under WSL, a single request took 5.0 microseconds (median). This is an early figure with both queues in ordinary RAM and no tuning. The 3 microsecond target applies to Phase 3, on native Linux with requests kept in VRAM.
 
 ### Phase 1: Boot loader in a virtual PC
 
