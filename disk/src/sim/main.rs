@@ -90,6 +90,9 @@ fn main() {
     if kind == "hostile" {
         return hostile(seconds, first, threads);
     }
+    if kind == "together" {
+        return together(seconds, first, threads);
+    }
     let next = Arc::new(AtomicU64::new(first));
     let total = Arc::new(Mutex::new((Tally::default(), 0u64)));
     let end = Instant::now() + Duration::from_secs(seconds);
@@ -114,6 +117,29 @@ fn main() {
     }
     let total = total.lock().unwrap();
     println!("{kind}: {} runs, {:?}", total.1, total.0);
+}
+
+/// Several programs at once. See `sim::together`.
+fn together(seconds: u64, first: u64, threads: u64) {
+    use chos_disk::sim::together::{Share, run};
+    let next = AtomicU64::new(first);
+    let total = Mutex::new(Share::default());
+    let end = Instant::now() + Duration::from_secs(seconds);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while Instant::now() < end {
+                    let seed = next.fetch_add(1, Ordering::Relaxed);
+                    SEED.set(seed);
+                    let small = seed.is_multiple_of(2);
+                    let run = if small { run::<512> } else { run::<2048> };
+                    let share = run(seed, 10_000);
+                    total.lock().unwrap().add(&share);
+                }
+            });
+        }
+    });
+    println!("together: {:?}", total.lock().unwrap());
 }
 
 /// Drives with harmful contents and good checksums. See `sim::hostile`.

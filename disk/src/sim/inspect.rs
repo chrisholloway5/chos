@@ -220,7 +220,7 @@ impl Inspector<'_> {
         let node = self.read(pointer.addr[0], &pointer.check, "a node")?;
         self.read(pointer.addr[1], &pointer.check, "the second copy of a node")?;
         ensure!(
-            node.is_node(pointer.level, self.shape.blocks),
+            node.is_node(pointer.level, &self.shape),
             "the node at {} makes no sense",
             pointer.addr[0]
         );

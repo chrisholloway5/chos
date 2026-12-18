@@ -20,7 +20,7 @@
 //! counts as lower than everything.
 
 use crate::block::{Block, WORDS};
-use crate::head::Fields;
+use crate::head::{Fields, Shape};
 use crate::names::{NAME_MAX, check_name, order};
 
 pub const MAGIC: u32 = 0x6e73_6863; // "chsn"
@@ -69,6 +69,9 @@ pub const RUN: usize = 60;
 pub const INLINE: usize = 960;
 /// The largest item in a level above the leaves.
 pub const BRANCH_MAX: usize = FRONT + NAME_MAX.div_ceil(4) + Pointer::WORDS + 1;
+
+/// Places, numbers of files and snapshots, and counts are all lower than this.
+pub const NUMBER_END: u64 = 1 << 62;
 
 /// What items are sorted by.
 #[derive(Clone, Copy)]
@@ -356,9 +359,8 @@ impl Block {
     }
 
     /// Checks everything that the rest of the code relies on. A drive may hold anything,
-    /// and a checksum only says that it is what was written. `last` is the first address
-    /// that is outside the drive.
-    pub fn is_node(&self, level: u32, last: u64) -> bool {
+    /// and a checksum only says that it is what was written.
+    pub fn is_node(&self, level: u32, shape: &Shape) -> bool {
         let count = self.count();
         if self.words[0] != MAGIC || self.level() != level || count > ROOM / (FRONT + 1) {
             return false;
@@ -382,9 +384,9 @@ impl Block {
             }
             let item = self.item(slot);
             let good = if level > 0 {
-                value == Pointer::WORDS && self.is_pointer(item.value, level, last)
+                value == Pointer::WORDS && self.is_pointer(item.value, level, shape)
             } else {
-                self.is_value(&item, last)
+                self.is_value(&item, shape)
             };
             // See `find_child` about the first one.
             let first = (level > 0) as usize;
@@ -395,17 +397,19 @@ impl Block {
         used == self.used() && used <= ROOM && (count > 0 || level == 0)
     }
 
-    fn is_pointer(&self, at: usize, level: u32, last: u64) -> bool {
-        let pointer = Pointer::load(self, at);
-        let inside = |addr: u64| addr > 0 && addr < last;
-        pointer.level == level - 1 && inside(pointer.addr[0]) && inside(pointer.addr[1])
+    fn is_pointer(&self, at: usize, level: u32, shape: &Shape) -> bool {
+        let Pointer { addr, level: below, .. } = Pointer::load(self, at);
+        below == level - 1 && shape.holds(addr[0], 1) && shape.holds(addr[1], 1)
     }
 
-    fn is_value(&self, item: &Item, last: u64) -> bool {
+    fn is_value(&self, item: &Item, shape: &Shape) -> bool {
         use crate::files::{RECORD_WORDS, Record};
         let (at, words) = (item.value, item.value_words);
-        let inside = |addr: u64, count: u64| addr > 0 && addr < last && count <= last - addr;
         if item.kind != kind::ENTRY && item.name_len != 0 {
+            return false;
+        }
+        // Others add one to it, to find what comes next.
+        if item.at >= NUMBER_END {
             return false;
         }
         match item.kind {
@@ -435,24 +439,25 @@ impl Block {
                 self.words[at] & 0xff == 1
                     && (1..=RUN).contains(&count)
                     && words == 9 + 4 * count
-                    && inside(self.long(at + 1), count as u64)
+                    && shape.holds(self.long(at + 1), count as u64)
                     && item.at < 1 << 52
             }
             kind::SHARE => {
                 words == 4
                     && item.id == 0
                     && self.long(at) > 0
-                    && inside(item.at, self.long(at))
+                    && shape.holds(item.at, self.long(at))
                     && self.long(at + 2) < 1 << 48
             }
             kind::SNAP => {
-                use crate::snapshots::SNAP_WORDS;
+                use crate::snapshots::{ENTRIES, SNAP_WORDS};
                 let root = item.id == 0 && words == SNAP_WORDS + NAME_MAX.div_ceil(4);
                 root && {
                     let pointer = Pointer::load(self, at);
                     pointer.level < LEVELS as u32
-                        && inside(pointer.addr[0], 1)
-                        && inside(pointer.addr[1], 1)
+                        && shape.holds(pointer.addr[0], 1)
+                        && shape.holds(pointer.addr[1], 1)
+                        && self.long(at + ENTRIES) < NUMBER_END
                         && self.words[at + SNAP_WORDS - 1] as usize <= NAME_MAX
                 }
             }
@@ -463,8 +468,8 @@ impl Block {
                 let count = self.words[at + 6] as u64;
                 let second = self.long(at + 2);
                 (1..=RUN as u64).contains(&count)
-                    && inside(self.long(at), count)
-                    && (second == 0 || inside(second, count))
+                    && shape.holds(self.long(at), count)
+                    && (second == 0 || shape.holds(second, count))
             }
             _ => false,
         }

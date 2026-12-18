@@ -18,7 +18,7 @@ use crate::error::Error;
 use crate::files::{Id, Who};
 use crate::head::{BOOKS, FILES, LEFT};
 use crate::names::{NAME_MAX, Name, check_name};
-use crate::node::{Key, Pointer, kind};
+use crate::node::{Key, NUMBER_END, Pointer, kind};
 use crate::tree::Found;
 
 /// Words of a snapshot in the books, without its name: the root (16), when it was made
@@ -28,7 +28,7 @@ pub(crate) const SNAP_WORDS: usize = 24;
 const MADE: usize = 16;
 const DEAD_FROM: usize = 18;
 const GOING: usize = 20;
-const ENTRIES: usize = 21;
+pub(crate) const ENTRIES: usize = 21;
 const NAME_LEN: usize = 23;
 
 pub(crate) const fn snap_key(number: u64) -> Key<'static> {
@@ -57,6 +57,8 @@ pub(crate) struct Asked {
     pub name_len: u32,
     /// The snapshot that was made, or the one to go back to.
     pub number: u64,
+    /// When it was done.
+    pub done: u64,
     pub name: [u8; NAME_MAX + 1],
 }
 
@@ -76,15 +78,29 @@ pub(crate) enum Ask {
 
 impl Asked {
     pub const NONE: Asked =
-        Asked { what: Ask::Nothing, name_len: 0, number: 0, name: [0; NAME_MAX + 1] };
+        Asked { what: Ask::Nothing, name_len: 0, number: 0, done: 0, name: [0; NAME_MAX + 1] };
 }
 
+/// After so many seconds, an answer is too old for whoever asks now: the program that asked
+/// first was closed.
+const FRESH: u64 = 30;
+
 impl<const F: usize> Disk<F> {
+    /// The last answer, or nothing if it is too old.
+    fn answered(&self) -> Ask {
+        let done = matches!(self.asked.what, Ask::Made | Ask::WentBack | Ask::Failed);
+        if done && self.now.abs_diff(self.asked.done) > FRESH {
+            Ask::Nothing
+        } else {
+            self.asked.what
+        }
+    }
+
     /// Keeps everything as it is now. Only user 0 may do this. Asked for once, it is made
     /// with the next save, and then the answer is its number.
     pub fn snapshot(&mut self, who: Who, name: &[u8]) -> Result<u64, Error> {
         self.may_snapshot(who)?;
-        match self.asked.what {
+        match self.answered() {
             Ask::Made if self.asked.is_named(name) => {
                 self.asked.what = Ask::Nothing;
                 Ok(self.asked.number)
@@ -138,7 +154,7 @@ impl<const F: usize> Disk<F> {
     /// After a save.
     pub(crate) fn saved_snapshot(&mut self) {
         if self.asked.what == Ask::Written {
-            self.asked.what = Ask::Made;
+            (self.asked.what, self.asked.done) = (Ask::Made, self.now);
         }
     }
 
@@ -176,7 +192,7 @@ impl<const F: usize> Disk<F> {
         self.check_usable()?;
         self.step = self.step.wrapping_add(1);
         let root = self.head.roots[BOOKS];
-        let mut number = after;
+        let mut number = after.min(NUMBER_END);
         // Those that are being deleted are passed over, but not too many at once.
         for _ in 0..64 {
             let Some(found) = self.seek(&root, &snap_key(number + 1))? else { return Ok(None) };
@@ -221,11 +237,11 @@ impl<const F: usize> Disk<F> {
     pub fn go_back(&mut self, who: Who, number: u64) -> Result<(), Error> {
         self.may_snapshot(who)?;
         self.step = self.step.wrapping_add(1);
-        if self.asked.what == Ask::WentBack && self.asked.number == number {
+        if self.answered() == Ask::WentBack && self.asked.number == number {
             self.asked.what = Ask::Nothing;
             return Ok(());
         }
-        if self.asked.what == Ask::Failed && self.asked.number == number {
+        if self.answered() == Ask::Failed && self.asked.number == number {
             self.asked.what = Ask::Nothing;
             let full = self.not_cleared == Error::DiskFull as u32;
             return Err(if full { Error::DiskFull } else { Error::Damaged });
@@ -287,7 +303,8 @@ impl<const F: usize> Disk<F> {
         self.head.changes += 1;
         self.leave();
         self.copying = crate::copying::Copying::NONE;
-        (self.asked.what, self.cleaning, self.want_save) = (Ask::WentBack, 1, 1);
+        (self.asked.what, self.asked.done) = (Ask::WentBack, self.now);
+        (self.cleaning, self.want_save) = (1, 1);
         Ok(())
     }
 

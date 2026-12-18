@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::hash::Sum;
 use crate::head::{FILES, Fields};
 use crate::names::{NAME_MAX, Name, check_name, same_name};
-use crate::node::{INLINE, Item, Key, Pointer, kind};
+use crate::node::{INLINE, Item, Key, NUMBER_END, Pointer, kind};
 use crate::tree::Found;
 
 /// Permission bits for [`Disk::allowed`].
@@ -127,6 +127,7 @@ pub(crate) struct Record {
     pub created: u64,
     pub changed: u64,
     pub version: u64,
+    /// In the bin: the folder it came from. In a copy that is not complete: the original.
     pub old_parent: u64,
     pub deleted_at: u64,
     pub deleted_by: u32,
@@ -197,6 +198,7 @@ impl Record {
         (self.kind == FILE || self.kind == FOLDER)
             && self.mode <= STICKY | 0o777
             && self.size <= SIZE_MAX
+            && self.place < NUMBER_END
             && self.below <= DEPTH_MAX
     }
 
@@ -444,6 +446,26 @@ impl<const F: usize> Disk<F> {
         }
     }
 
+    /// The same, but `Gone` for something in a folder that is not there for anyone: a copy
+    /// that is not complete, or was given up.
+    pub(crate) fn known(&mut self, root: &Pointer, id: u64) -> Result<Record, Error> {
+        let record = self.record(root, id)?;
+        let mut at = record.parent;
+        for _ in 0..=DEPTH_MAX {
+            if at == Id::TOP.number || at >= Id::BINS {
+                return Ok(record);
+            }
+            if at == Id::DOOMED {
+                return Err(Error::Gone);
+            }
+            let Some(found) = self.get_in(root, &record_key(at))? else {
+                return Err(Error::Damaged);
+            };
+            at = self.record_at(&found).parent;
+        }
+        Err(Error::Damaged)
+    }
+
     /// Copies the name of something, because it moves when the tree changes.
     pub(crate) fn name_of(
         &mut self,
@@ -513,7 +535,7 @@ impl<const F: usize> Disk<F> {
     /// The file that has this [`Id::number`], or [`Id::NONE`] if it is gone.
     pub fn with_number(&mut self, number: u64) -> Result<Id, Error> {
         let root = self.ask(Id::TOP)?;
-        match self.record(&root, number) {
+        match self.known(&root, number) {
             Ok(_) => Ok(Id::now(number)),
             Err(Error::Gone) => Ok(Id::NONE),
             Err(error) => Err(error),
@@ -547,6 +569,7 @@ impl<const F: usize> Disk<F> {
     pub fn info(&mut self, id: Id) -> Result<Info, Error> {
         let root = self.ask(id)?;
         let record = self.record(&root, id.number)?;
+        let binned = record.parent >= Id::BINS;
         Ok(Info {
             kind: record.kind,
             owner: record.owner,
@@ -556,8 +579,12 @@ impl<const F: usize> Disk<F> {
             created: record.created,
             changed: record.changed,
             version: record.version,
-            deleted_at: record.deleted_at,
-            old_parent: Id { number: record.old_parent, when: id.when },
+            deleted_at: if binned { record.deleted_at } else { 0 },
+            old_parent: if binned {
+                Id { number: record.old_parent, when: id.when }
+            } else {
+                Id::NONE
+            },
         })
     }
 
@@ -1226,7 +1253,7 @@ impl<const F: usize> Disk<F> {
                     self.save_record(at, &record)?;
                 }
             }
-            if at == Id::TOP.number {
+            if at == Id::TOP.number || record.parent == Id::DOOMED {
                 break;
             }
             (at, below) = (record.parent, below + 1);
@@ -1377,7 +1404,7 @@ impl<const F: usize> Disk<F> {
         }
         self.begin(NODES)?;
         let root = self.head.roots[FILES];
-        let record = self.record(&root, id.number)?;
+        let record = self.known(&root, id.number)?;
         self.check_takeable(who, id.number, &record)?;
         if self.entry_after(&root, &entry_key(id.number, b"", 0))? != 0 {
             return Err(Error::NotEmpty);
@@ -1545,7 +1572,7 @@ impl<const F: usize> Disk<F> {
         }
         self.begin(NODES)?;
         let root = self.head.roots[FILES];
-        self.record(&root, id.number)
+        self.known(&root, id.number)
     }
 
     fn change_record(&mut self, id: Id, record: &Record) -> Result<(), Error> {

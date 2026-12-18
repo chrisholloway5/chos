@@ -257,7 +257,15 @@ impl Shape {
     }
 
     pub fn is_fixed(&self, block: u64) -> bool {
-        block < self.fixed || block >= self.blocks - self.fixed
+        !self.holds(block, 1)
+    }
+
+    /// True if all these blocks are between the heads and the map at both ends. Nodes and
+    /// contents are only there. If a drive could say otherwise, then repairing the second
+    /// copy of a node would write over a head.
+    pub fn holds(&self, first: u64, count: u64) -> bool {
+        let end = self.blocks - self.fixed;
+        first >= self.fixed && first < end && count <= end - first
     }
 
     /// The bits of one word of the map that are for blocks at the two ends, or after them.

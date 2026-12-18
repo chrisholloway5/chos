@@ -177,7 +177,7 @@ EOF
 ' '' "believes a space map that gives away the head"
     plant hostile head.rs '        self.place &= 1;
 ' '' "looks for the space map outside the drive"
-    plant hostile disk.rs 'let inside = addr[0] < head.blocks && addr[1] < head.blocks;' \
+    plant hostile disk.rs 'let inside = shape.holds(addr[0], 1) && shape.holds(addr[1], 1);' \
         'let inside = true;' "believes any address in the head"
     plant unit:checks scrub.rs 'self.scrub.report.damaged += 1;' '' \
         "does not tell about a damaged file"
@@ -195,6 +195,35 @@ EOF
         "looks on the wrong side of a key"
     plant unit:formatting disk.rs 'self.frames[frame as usize].addr = self.shape.head(place);' \
         'self.frames[frame as usize].addr = self.shape.head(0);' "leaves old heads behind"
+    plant unit:together disk.rs 'if self.read_only != 0 {
+            (self.safe, self.safe_changes)' 'if true {
+            (self.safe, self.safe_changes)' \
+        "promises what a drive that kept running has not flushed"
+    plant unit:together copying.rs 'child = self.entry_after(&root, &key)?;' \
+        'child = self.next_entry(&root, here.old_parent)?;' \
+        "goes on in another folder when a file moves while it is copied"
+    plant unit:together copying.rs 'if self.copying.root != 0 && self.drain > 0 {' 'if false {' \
+        "two copies stop each other for ever"
+    plant unit:together files.rs '            if at == Id::DOOMED {
+                return Err(Error::Gone);
+            }
+            let Some' '            if at == Id::DOOMED {
+                return Ok(record);
+            }
+            let Some' "lets people change half a copy"
+    plant together copying.rs 'self.raise(folder, 1, 1)?;' '' "a copy does not know how deep it is"
+    plant unit:together snapshots.rs 'if done && self' 'if false && done && self' \
+        "gives an old answer to a new question"
+    plant unit:last_number files.rs '            && self.place < NUMBER_END
+' '' "lists the bin for ever"
+    plant unit:last_number node.rs 'if item.at >= NUMBER_END {' 'if false {' \
+        "lists the snapshots for ever"
+    plant unit:no_pointer node.rs 'shape.holds(addr[0], 1) && shape.holds(addr[1], 1)' \
+        'addr[0] < shape.blocks && addr[1] < shape.blocks' "writes over a head when it repairs a node"
+    plant unit:a_missing_save disk.rs 'self.older = self.is_head_broken((best.commit + 1) % HEADS) as u32;' \
+        '' "does not say that the newest save is gone"
+    plant unit:a_missing_save cache.rs 'self.blocks[frame as usize].words[0] = !0;' '' \
+        "takes a head that cannot be read for an empty place"
     exit $missed
 fi
 
@@ -207,7 +236,7 @@ cargo clippy -q -p chos-disk --lib -- -D warnings
 cargo test -q --release -p chos-disk --lib
 build_sim disk
 sim="$target/release/disk-sim"
-for kind in work forgetful deep cold large full cuts full-cuts faults hostile; do
+for kind in work together forgetful deep cold large full cuts full-cuts faults hostile; do
     random_work "$sim" $kind $seconds
 done
 if random_work "$sim" liar 3 > "$work/liar.log" 2>&1; then

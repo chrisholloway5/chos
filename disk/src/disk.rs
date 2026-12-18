@@ -100,7 +100,10 @@ pub struct Disk<const F: usize> {
     pub(crate) drain: u32,
     /// 1 if this save is the last one before closing.
     pub(crate) closing: u32,
-    pub(crate) spare: u32,
+    /// 1 if the newest save may be missing: both copies of the head after the opened one are
+    /// damaged. A power cut during a save does this too, and then nothing that was promised
+    /// is missing. Whoever opens a drive that was not cut off should tell its owner.
+    pub older: u32,
 
     pub(crate) salt: u32,
     /// 1 once the drive says that it is in use. Nothing changes before that.
@@ -180,7 +183,7 @@ impl<const F: usize> Disk<F> {
         self.stage = Stage::Idle;
         (self.epoch, self.safe, self.step, self.changing) = (0, 0, 1, 0);
         (self.want_save, self.want_flush, self.unwritten, self.sealing) = (0, 0, 0, 0);
-        (self.opened, self.closing, self.safe_changes) = (0, 0, 0);
+        (self.opened, self.closing, self.older, self.safe_changes) = (0, 0, 0, 0);
         (self.level, self.changed, self.saving_changes, self.drain) = (0, 0, 0, 0);
         (self.next_unique, self.held, self.mended, self.damaged) = (0, 0, 0, 0);
         (self.going_from, self.doomed_from) = (0, 0);
@@ -241,6 +244,9 @@ impl<const F: usize> Disk<F> {
 
     /// Opens the file system on a drive, as it was at its last save. `random` is a new
     /// random number. With `read_only` not 0, nothing on the drive is changed.
+    ///
+    /// If this memory was in use before, as after [`Error::Stopped`], the drive must have
+    /// ended or dropped all older requests. Their late answers would be taken for new ones.
     pub fn open(
         &mut self,
         blocks: u64,
@@ -322,18 +328,40 @@ impl<const F: usize> Disk<F> {
             self.trouble = why as u32;
             return;
         }
+        self.older = self.is_head_broken((best.commit + 1) % HEADS) as u32;
         self.head = best;
         self.shape = Shape::new(best.blocks);
-        self.safe = best.commit;
+        if self.read_only != 0 {
+            (self.safe, self.safe_changes) = (best.commit, best.changes);
+        }
         // A save after this one may have been cut off, with some of it on the drive. Its
         // number is not used again, and its place is the first to be written over.
         self.epoch = best.commit + 1 + HEADS;
         self.next_unique = best.unique_limit;
-        self.safe_changes = best.changes;
         self.state = State::Ready;
         self.cleaning = 1;
-        // Says on the drive that it is in use, before anything else is written.
+        // Says on the drive that it is in use, before anything else is written. Nothing counts
+        // as safe before that: if only the program was stopped and not the drive, this head
+        // may never have been flushed.
         self.want_save = 1;
+    }
+
+    /// True if there was a head in this place, and no copy of it is good.
+    fn is_head_broken(&self, place: u64) -> bool {
+        let mut broken = false;
+        for copy in 0..2 {
+            let frame = self.lookup(Kind::Head, place, copy);
+            if frame == NONE {
+                continue;
+            }
+            if self.frames[frame as usize].phase != Phase::Bad {
+                return false;
+            }
+            for word in &self.blocks[frame as usize].words {
+                broken |= *word != 0;
+            }
+        }
+        broken
     }
 
     fn is_head(&self, head: &Head, place: u64) -> bool {
@@ -349,15 +377,18 @@ impl<const F: usize> Disk<F> {
             && head.unique_limit < 1 << 62
             && head.changes < 1 << 62
             && head.newest <= head.commit
+            && head.left_after <= head.commit
+            && head.left_until <= head.commit
             && head.entries < 1 << 62;
         if !sane {
             return false;
         }
+        let shape = Shape::new(head.blocks);
         for tree in 0..TREES {
             let Pointer { addr, level, .. } = head.roots[tree];
-            let inside = addr[0] < head.blocks && addr[1] < head.blocks;
-            let there = addr[0] != 0 && addr[1] != 0;
-            if level as usize >= LEVELS || !inside || (!there && tree != crate::head::LEFT) {
+            let inside = shape.holds(addr[0], 1) && shape.holds(addr[1], 1);
+            let none = tree == crate::head::LEFT && addr[0] == 0 && addr[1] == 0;
+            if level as usize >= LEVELS || !(inside || none) {
                 return false;
             }
         }
@@ -468,7 +499,7 @@ impl<const F: usize> Disk<F> {
     pub(crate) fn makes_sense(&self, frame: u32) -> bool {
         let this = &self.frames[frame as usize];
         match this.kind {
-            Kind::Node => self.blocks[frame as usize].is_node(this.level, self.shape.blocks),
+            Kind::Node => self.blocks[frame as usize].is_node(this.level, &self.shape),
             Kind::Map => self.is_map(frame),
             _ => true,
         }
@@ -553,12 +584,13 @@ impl<const F: usize> Disk<F> {
         self.head.changes
     }
 
-    /// Everything up to this number of [`Disk::changes`] is safe from a power cut.
+    /// Everything up to this number of [`Disk::changes`] is safe from a power cut. 0 until
+    /// the first save after opening.
     pub fn safe_changes(&self) -> u64 {
         self.safe_changes
     }
 
-    /// The number of the last save that is safe.
+    /// The number of the last save that is safe, or 0 as above.
     pub fn safe_save(&self) -> u64 {
         self.safe
     }

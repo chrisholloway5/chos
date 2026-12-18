@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use super::Random;
 use crate::block::{Block, WORDS};
-use crate::cache::{Act, Request};
+use crate::cache::{Act, Kind, Request};
 use crate::disk::Disk;
 
 /// Words of a sector. A drive writes at least this much at once, but not always more.
@@ -55,6 +55,10 @@ pub struct Drive {
     pub safe: HashMap<u64, Rc<Block>>,
     /// What can be read now.
     pub now: HashMap<u64, Rc<Block>>,
+    /// Blocks that a crash has left half written, with what it left there.
+    torn: HashMap<u64, Rc<Block>>,
+    /// Blocks that cannot be read any more.
+    pub dead: Vec<u64>,
     /// Written since the last flush, in order.
     cache: Vec<(u64, Rc<Block>)>,
     waiting: Vec<Waiting>,
@@ -84,6 +88,8 @@ impl Clone for Drive {
             blocks: self.blocks,
             safe: self.safe.clone(),
             now: self.now.clone(),
+            torn: self.torn.clone(),
+            dead: self.dead.clone(),
             cache: self.cache.clone(),
             waiting,
             random: self.random.clone(),
@@ -98,6 +104,8 @@ impl Drive {
             blocks,
             safe: HashMap::new(),
             now: HashMap::new(),
+            torn: HashMap::new(),
+            dead: Vec::new(),
             cache: Vec::new(),
             waiting: Vec::new(),
             random: Random::new(seed),
@@ -112,6 +120,12 @@ impl Drive {
 
     pub fn take<const F: usize>(&mut self, request: Request, disk: &Disk<F>) {
         assert!(request.block < self.blocks, "a request outside the drive");
+        let kind = disk.frames[request.frame as usize].kind;
+        if request.act == Act::Write && matches!(kind, Kind::Node | Kind::Data | Kind::Page) {
+            let fixed = disk.shape.fixed;
+            let ours = fixed..disk.shape.blocks - fixed;
+            assert!(ours.contains(&request.block), "{kind:?} over the head or the space map");
+        }
         let data = (request.act == Act::Write)
             .then(|| Rc::new(Block { words: disk.block(request.frame).words }));
         self.waiting.push(Waiting { request, data, done: self.cache.len() });
@@ -152,7 +166,7 @@ impl Drive {
         match act {
             Act::Read => {
                 self.reads += 1;
-                if self.random.happens(self.faults.read_fails) {
+                if self.dead.contains(&block) || self.random.happens(self.faults.read_fails) {
                     return 0;
                 }
                 let mut data = self.now.get(&block).cloned().unwrap_or(Rc::new(Block::empty()));
@@ -225,10 +239,34 @@ impl Drive {
                         *word = data.words[i];
                     }
                 }
-                self.safe.insert(block, Rc::new(Block { words }));
+                let data = Rc::new(Block { words });
+                self.torn.insert(block, data.clone());
+                self.safe.insert(block, data);
             }
         }
         self.now = self.safe.clone();
+    }
+
+    /// Whether a crash has left this block half written. A later write that gets lost brings
+    /// it back, so the content is remembered, and not only the place.
+    pub fn is_torn(&self, block: u64) -> bool {
+        match (self.torn.get(&block), self.now.get(&block)) {
+            (Some(torn), Some(now)) => Rc::ptr_eq(torn, now),
+            _ => false,
+        }
+    }
+
+    /// The program that used it was stopped, and the drive kept running. All that was written
+    /// can be read, but nothing of it is certain before the next flush.
+    pub fn restart(&mut self) {
+        for one in std::mem::take(&mut self.waiting) {
+            if let Some(data) = one.data
+                && self.random.below(2) == 0
+            {
+                self.now.insert(one.request.block, data.clone());
+                self.cache.push((one.request.block, data));
+            }
+        }
     }
 
     /// Switching off in a proper way, or asking what would be left without new writes.

@@ -1,11 +1,12 @@
 //! Damage of every kind, and what the checking tool says about it.
 
-use crate::block::BLOCK_BYTES;
+use crate::block::{BLOCK_BYTES, Block};
 use crate::disk::State;
 use crate::error::Error;
 use crate::files::{Id, Who};
 use crate::hash;
 use crate::head::{HEADS, Head, MAGIC, SUM_AT, Shape};
+use crate::node::Item;
 use crate::scrub::Report;
 use crate::sim::drive::Drive;
 use crate::sim::hostile::example;
@@ -309,4 +310,109 @@ fn formatting_ends_the_old_file_system() {
         }
     }
     assert!(none > 10 && new > 10, "{none} {new}");
+}
+
+/// The number after the last one does not exist, so asking for the next thing must not begin
+/// again at the first. Here the place in the bin is the last number there is, once only in the
+/// record of the file, and once in the bin too.
+#[test]
+fn a_place_that_is_the_last_number() {
+    use crate::files::{FILE, RECORD_WORDS, Record};
+    use crate::node::kind;
+    for both in [false, true] {
+        let mut machine = Machine::<512>::formatted(4096, 1);
+        let id = machine.call(|disk| disk.create(ADMIN, Id::TOP, b"file", FILE)).unwrap();
+        machine.call(|disk| disk.recycle(ADMIN, id)).unwrap();
+        machine.close();
+        let mut drive = machine.drive;
+        change_items(&mut drive, crate::head::FILES, |data, item| {
+            if item.kind == kind::ENTRY && item.id >= Id::BINS && both {
+                data.set_long(item.first + 3, u64::MAX);
+            } else if item.kind == kind::RECORD && item.id == id.number {
+                assert!(Record::load(data, item.value).place < 1 << 62);
+                data.set_long(item.value + RECORD_WORDS - 8, u64::MAX);
+                assert_eq!(Record::load(data, item.value).place, u64::MAX);
+            }
+        });
+        let mut machine = Machine::<512>::new(drive);
+        machine.reopen(1);
+        let next = machine.call(|disk| disk.next_in_bin(ADMIN, id));
+        assert_eq!(next, Err(Error::Damaged));
+        if let Ok(first) = machine.call(|disk| disk.first_in_bin(ADMIN)) {
+            assert_eq!(machine.call(|disk| disk.next_in_bin(ADMIN, first)), Ok(Id::NONE));
+        }
+    }
+}
+
+/// The same for a list of snapshots.
+#[test]
+fn a_snapshot_with_the_last_number() {
+    let mut machine = Machine::<512>::formatted(4096, 1);
+    machine.call(|disk| disk.snapshot(ADMIN, b"now")).unwrap();
+    machine.close();
+    let mut drive = machine.drive;
+    change_items(&mut drive, crate::head::BOOKS, |data, item| {
+        if item.kind == crate::node::kind::SNAP {
+            data.set_long(item.first + 3, u64::MAX);
+        }
+    });
+    let mut machine = Machine::<512>::new(drive);
+    machine.reopen(1);
+    let mut after = 0;
+    while let Ok(Some(snapshot)) = machine.call(|disk| disk.next_snapshot(after)) {
+        assert!(snapshot.number > after, "the list has no end");
+        after = snapshot.number;
+    }
+}
+
+/// Changes a tree that is one block, and makes the checksums right again.
+fn change_items(drive: &mut Drive, tree: usize, mut change: impl FnMut(&mut Block, Item)) {
+    drive.settle();
+    let mut head = newest_head(drive).unwrap();
+    assert_eq!(head.roots[tree].level, 0);
+    for addr in head.roots[tree].addr {
+        drive.plant(addr, |data| {
+            for slot in 0..data.count() {
+                let item = data.item(slot);
+                change(data, item);
+            }
+        });
+        head.roots[tree].check = hash::sum(&drive.now[&addr]);
+    }
+    write_head(drive, head);
+}
+
+/// Without its newest head, a drive opens as it was one save earlier. That must not go
+/// unnoticed. But nothing may be reported while all is well, also not on a new drive.
+#[test]
+fn a_missing_save_is_reported() {
+    let mut machine = Machine::<512>::formatted(4096, 1);
+    for round in 0..12u32 {
+        let name = [b'a' + round as u8];
+        machine.call(|disk| disk.create(ADMIN, Id::TOP, &name, crate::files::FOLDER)).unwrap();
+        if round % 3 == 0 {
+            machine.save();
+            machine.drive.crash();
+        } else {
+            machine.close();
+        }
+        let head = newest_head(&machine.drive).unwrap();
+        let places = Shape::new(head.blocks).head(head.commit % HEADS);
+        for way in 0..4 {
+            let mut other = Machine::<512>::new(machine.drive.clone());
+            other.disk.now = machine.disk.now;
+            match way {
+                1 => other.drive.plant(places[0], |data| data.words[900] ^= 1),
+                2 => places.map(|addr| other.drive.plant(addr, |data| data.words[900] ^= 1))[0],
+                3 => other.drive.dead = places.to_vec(),
+                _ => {}
+            }
+            other.reopen(1);
+            let older = other.call(|disk| Ok(disk.older)).unwrap();
+            assert_eq!(older, (way > 1) as u32, "round {round}, way {way}");
+            assert_eq!(other.disk.head.commit < head.commit, way > 1);
+        }
+        machine.reopen(0);
+        assert_eq!(machine.call(|disk| Ok(disk.older)), Ok(0));
+    }
 }
