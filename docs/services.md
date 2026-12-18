@@ -4,6 +4,30 @@ A service is a program that works in the background, such as the one that prints
 
 **It runs on the desktop now.** The engine in `services/` only decides, with the same answers on the processor and on the GPU, and the desktop carries that out and reports back. The kernel can't run separate programs yet, so a service is one of two things: a part of the desktop, or a line for the Terminal. Memory limits and `allow` are kept but not enforced until the kernel can do that. Restarting chos keeps your services, tasks and accounts. Shutting down erases them, because nothing is saved to a drive until Phase 7.
 
+## One file for each service
+
+```
+[service]
+name = print-queue
+description = Sends documents to printers
+program = /system/print-queue
+account = print
+start = delayed 3m
+needs = files, network
+ready = signal
+restart = on-failure
+restart-limit = 3 in 10m
+memory = 256M
+allow = folder /print read write
+```
+
+- **`name`, `program` and `account`** are the only settings you must give. A mistake in a file is reported with its line number, and that file is not used.
+- **`allow`** lists everything the service may touch. Once the kernel keeps to it, it gets nothing else.
+- **`start`** is `startup`, `delayed`, `demand` (only when asked), `used` (when something first uses its port or channel) or `disabled` (never). A service that you disable while it runs goes on until it stops.
+- **`needs`** must be ready first. `wants` is nice to have, `after` only sets the order, and `conflicts` never run at the same time. Services that need each other in a circle are refused.
+
+A task begins with `[task]` and has a `when`: `once 2026-12-24 18:00`, `every 15m`, `daily 02:30`, `weekly mon,thu 09:00`, `monthly 31 04:00`, `startup` or `event name`. It runs its own `program`, or starts a service with `service = name`. `missed = run` makes up for a run that was due while the PC was off.
+
 ## What runs today
 
 | Name | What it does | Without it |
@@ -25,30 +49,6 @@ schtasks /create /tn tea /tr "notify Tea is ready" /sc daily /st 16:00
 
 - Commands of services and tasks run one after another, not at the same time. One that never ends is stopped.
 - There are accounts and groups, but no passwords and no signing in. They keep people out of each other's files by mistake, not on purpose.
-
-## One file for each service
-
-```
-[service]
-name = print-queue
-description = Sends documents to printers
-program = /system/print-queue
-account = print
-start = delayed 3m
-needs = files, network
-ready = signal
-restart = on-failure
-restart-limit = 3 in 10m
-memory = 256M
-allow = folder /print read write
-```
-
-- **`name`, `program` and `account`** are the only settings you must give. A mistake in a file is reported with its line number, and that file is not used.
-- **`allow`** lists everything the service may touch. It gets nothing else.
-- **`start`** is `startup`, `delayed`, `demand` (only when asked), `used` (when something first uses its port or channel) or `disabled` (never). A service that you disable while it runs goes on until it stops.
-- **`needs`** must be ready first. `wants` is nice to have, `after` only sets the order, and `conflicts` never run at the same time. Services that need each other in a circle are refused.
-
-A task begins with `[task]` and has a `when`: `once 2026-12-24 18:00`, `every 15m`, `daily 02:30`, `weekly mon,thu 09:00`, `monthly 31 04:00`, `startup` or `event name`. It runs its own `program`, or starts a service with `service = name`. `missed = run` makes up for a run that was due while the PC was off.
 
 ## When something goes wrong
 
