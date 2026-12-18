@@ -118,11 +118,7 @@ impl<const F: usize> Disk<F> {
     /// Checks the target, as [`Disk::create`] does, and returns how deep it is.
     fn check_target(&mut self, who: Who, to: u64, name: &[u8]) -> Result<u32, Error> {
         let root = self.head.roots[FILES];
-        let parent = self.record(&root, to)?;
-        let depth = self.climb(&root, to, 0, &mut 0)?;
-        if parent.kind != FOLDER {
-            return Err(Error::NotFolder);
-        }
+        let (parent, depth) = self.live_folder(&root, to)?;
         check_name(name)?;
         if !parent.may(who, WRITE | PASS) {
             return Err(Error::NotAllowed);
@@ -134,14 +130,11 @@ impl<const F: usize> Disk<F> {
     }
 
     fn begin_copy(&mut self, who: Who, id: Id, to: Id, name: &[u8]) -> Result<(), Error> {
-        let source = self.root_at(id.when)?;
-        let record = self.record(&source, id.number)?;
-        let (mut met, root) = (0, self.head.roots[FILES]);
-        self.record(&root, to.number)?;
-        self.climb(&root, to.number, id.number, &mut met)?;
-        if met != 0 && id.when == 0 {
+        if self.is_inside(to, id)? {
             return Err(Error::IntoItself);
         }
+        let source = self.root_at(id.when)?;
+        let record = self.record(&source, id.number)?;
         check_readable(&record, who)?;
         let depth = self.check_target(who, to.number, name)?;
         let record = Record { below: self.height(id, &record, depth)?, ..record };

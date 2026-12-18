@@ -486,7 +486,7 @@ impl<const F: usize> Disk<F> {
         Err(Error::Damaged)
     }
 
-    fn live_folder(&mut self, root: &Pointer, id: u64) -> Result<(Record, u32), Error> {
+    pub(crate) fn live_folder(&mut self, root: &Pointer, id: u64) -> Result<(Record, u32), Error> {
         let record = self.record(root, id)?;
         if record.kind != FOLDER {
             return Err(Error::NotFolder);
@@ -669,6 +669,12 @@ impl<const F: usize> Disk<F> {
         let root = self.ask(id)?;
         if id.when != top.when {
             return Ok(false);
+        }
+        for one in [id, top] {
+            match self.record(&root, one.number) {
+                Err(Error::Gone) => return Ok(false),
+                other => other?,
+            };
         }
         let mut met = 0;
         match self.climb(&root, id.number, top.number, &mut met) {

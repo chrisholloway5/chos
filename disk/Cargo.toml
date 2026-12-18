@@ -13,3 +13,7 @@ sim = []
 name = "disk-sim"
 path = "src/sim/main.rs"
 required-features = ["sim"]
+
+[dev-dependencies]
+# The file tree that the desktop uses until now. Both must give the same answers.
+chos-shell = { path = "../shell" }

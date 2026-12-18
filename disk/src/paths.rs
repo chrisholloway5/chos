@@ -3,7 +3,7 @@
 use crate::disk::Disk;
 use crate::error::Error;
 use crate::files::{DEPTH_MAX, FOLDER, Id, PASS, RECORD_WORDS, Who};
-use crate::names::{is_separator, lower, same_name};
+use crate::names::{Name, is_separator, lower, same_name};
 
 /// The longest path, in bytes.
 pub const PATH_MAX: usize = 4096;
@@ -62,10 +62,7 @@ impl<const F: usize> Disk<F> {
         let mut here = Id::TOP.number;
         if at >= path.len() || !is_separator(path[at]) {
             here = from.number;
-            self.climb(&root, here, 0, &mut 0)?;
-            if self.record(&root, here)?.kind != FOLDER {
-                return Err(Error::NotFolder);
-            }
+            self.live_folder(&root, here)?;
         }
         loop {
             while at < path.len() && is_separator(path[at]) {
@@ -123,6 +120,15 @@ impl<const F: usize> Disk<F> {
     pub fn find(&mut self, who: Who, from: Id, path: &[u8]) -> Result<Id, Error> {
         let place = self.locate(who, from, path)?;
         if place.found.exists() { Ok(place.found) } else { Err(Error::NotFound) }
+    }
+
+    /// Copies the name as Windows people know it: `/home` is `C:\Users`.
+    pub fn windows_name(&mut self, id: Id, name: &mut Name) -> Result<(), Error> {
+        self.name(id, name)?;
+        if same_name(name.bytes(), b"home") && self.parent(id)?.number == Id::TOP.number {
+            name.set(b"Users");
+        }
+        Ok(())
     }
 
     /// Writes the full path of something, and says how long it is. Fails for things in the
