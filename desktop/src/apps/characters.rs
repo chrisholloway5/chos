@@ -33,6 +33,8 @@ pub struct State {
     count: u32,
     /// The chosen one of those.
     chosen: u32,
+    /// How many stood in a row when it was last looked at.
+    columns: i32,
     message: Text<32>,
 }
 
@@ -93,8 +95,16 @@ impl Program for This {
     }
 
     fn sized(state: &mut Desktop, slot: u32) {
-        // It stands in another row now.
-        show(state, slot);
+        let now = columns(state.scale(), plan(state.scale(), state.body(slot)).grid);
+        if state.apps.characters[slot as usize].columns != now {
+            // The chosen character stands in another row.
+            state.apps.characters[slot as usize].columns = now;
+            // `show` would come back here. What is too far is put right after this.
+            let grid = plan(state.scale(), state.body(slot)).grid;
+            let cell = cell(state.scale(), grid, state.apps.characters[slot as usize].chosen);
+            let window = state.window_mut(slot);
+            window.scroll = limit(window.scroll, cell.bottom() - grid.h, cell.y);
+        }
     }
 
     fn check(state: &Desktop, slot: u32) -> Result<(), &'static str> {

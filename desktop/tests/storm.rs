@@ -66,6 +66,12 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
         seen.insert(format!("preview {:?}", state.drag.preview));
         seen.insert(format!("scale {}", state.look.scale));
         seen.insert(format!("{} windows", state.count));
+        for slot in 0..WINDOWS as u32 {
+            // These are never the one in use.
+            if state.shows(slot) && !state.window(slot).app.takes_keys() {
+                seen.insert(format!("app {:?}", state.window(slot).app));
+            }
+        }
         if state.active != NONE {
             seen.insert(format!("app {:?}", state.window(state.active).app));
             seen.insert(format!("snap {:?}", state.window(state.active).snap));

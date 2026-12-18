@@ -136,6 +136,18 @@ impl State {
         }
     }
 
+    /// True if a window stands in front of what is open on top of all windows: an on-screen
+    /// keyboard must be able to type there, too.
+    pub fn floats(&self, slot: u32) -> bool {
+        let its_own = matches!(self.popup, Popup::Menu | Popup::List)
+            && matches!(self.menu_for.spot, Spot::Body | Spot::Title | Spot::Part)
+            && self.menu_for.index == slot;
+        self.shows(slot)
+            && !self.window(slot).app.takes_keys()
+            && matches!(self.popup, Popup::Start | Popup::Menu | Popup::List | Popup::Notes)
+            && !its_own
+    }
+
     /// Puts a window that is in no place yet in front, but not before the ones on top.
     fn put_in_order(&mut self, slot: u32) {
         let mut at = self.count as usize - 1;
