@@ -147,7 +147,6 @@ impl Pair {
 }
 
 pub fn scripts(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
-    println!("\"time\" is the longest GPU run for what a script did in that part.");
     for script in scripts {
         play(script).map_err(|e| format!("{script}: {e}"))?;
     }
@@ -167,7 +166,7 @@ pub fn stress() -> Result<(), Box<dyn Error>> {
 fn end_timing(pair: &mut Pair, name: &str) -> Result<(), Box<dyn Error>> {
     let slowest = std::mem::take(&mut pair.card.slowest).as_secs_f64() * 1e3;
     if !name.is_empty() {
-        println!("  time {slowest:5.2} ms: {name}");
+        println!("  longest GPU run {slowest:5.2} ms: {name}");
     }
     if slowest > LONGEST_MS {
         return Err(format!("one GPU run took {slowest:.0} ms").into());

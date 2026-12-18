@@ -654,11 +654,7 @@ fn start_row(state: &State, number: u32, cell: Rect, p: &mut Painter) {
         app.name().bytes()
     } else {
         let id = state.start_file(number);
-        if files.is_folder(id) {
-            icon::picture(p, Icon::YellowFolder, picture);
-        } else {
-            icon::picture(p, Icon::Paper, picture);
-        }
+        icon::picture(p, apps::thing_icon(files.name(id), files.is_folder(id)), picture);
         if let Ok(folder) = files.parent(id) {
             let _ = files.path(folder, Style::Windows, &mut about);
         }

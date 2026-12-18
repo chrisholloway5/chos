@@ -106,6 +106,34 @@ fn alarms_are_the_work_of_a_service() {
     assert_eq!(d.notes.count, 3);
 }
 
+/// How many notifications come from a timer of one minute and an event in half an hour.
+fn timer_and_event(stopped: bool) -> u32 {
+    let mut d = desk();
+    if stopped {
+        ask(&mut d, "systemctl stop reminders", &[]);
+    }
+    d.open_app(App::Clock);
+    d.press("Timer");
+    d.press("1 min");
+    d.press("Start");
+    assert_eq!(d.sees("the service reminders is stopped"), stopped);
+    d.open_app(App::Calendar);
+    d.press("New event");
+    d.type_text("Dentist");
+    assert_eq!(d.sees("No reminder comes"), stopped);
+    d.key(key::ENTER);
+    let before = d.notes.count;
+    d.later(70);
+    d.minutes_later(50);
+    d.notes.count - before
+}
+
+#[test]
+fn the_timer_and_the_calendar_need_that_service_too() {
+    assert_eq!(timer_and_event(false), 2);
+    assert_eq!(timer_and_event(true), 0);
+}
+
 #[test]
 fn notifications_stop_and_say_so() {
     let mut d = desk();

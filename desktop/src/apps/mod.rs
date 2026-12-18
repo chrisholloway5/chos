@@ -1180,6 +1180,18 @@ pub fn opener(name: &[u8]) -> App {
     App::Editor
 }
 
+/// The small picture next to the name of a file or a folder, the same in every list.
+pub fn thing_icon(name: &[u8], folder: bool) -> Icon {
+    if folder {
+        return Icon::YellowFolder;
+    }
+    match opener(name) {
+        App::Archive => Icon::Zip,
+        App::Photos => Icon::Photos,
+        _ => Icon::Paper,
+    }
+}
+
 /// Opens a folder in Files, or a file in the program for it.
 pub fn open_thing(state: &mut State, id: Id) {
     if !state.apps.files.is_there(id) {

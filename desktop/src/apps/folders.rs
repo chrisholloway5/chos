@@ -1387,13 +1387,7 @@ fn draw_rows(state: &Desktop, slot: u32, me: &State, list: Rect, p: &mut Painter
         }
         let [name, date, kind, size] = columns(p.scale, place);
         let picture = Rect::new(name.x, name.y + (h - p.px(16)) / 2, p.px(16), p.px(16));
-        if info.kind == FOLDER {
-            icon::picture(p, Icon::YellowFolder, picture);
-        } else if is_archive(state, id) {
-            icon::picture(p, Icon::Zip, picture);
-        } else {
-            icon::picture(p, Icon::Paper, picture);
-        }
+        icon::picture(p, apps::thing_icon(files.name(id), info.kind == FOLDER), picture);
         if me.editing == NAME && me.renaming == id {
             continue;
         }
