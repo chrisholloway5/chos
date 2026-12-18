@@ -66,9 +66,7 @@ pub mod users;
 
 use chos_shell::accounts::ADMINS;
 use chos_shell::files::{ADMIN, Files, Id, Who};
-use chos_shell::system::{
-    ASK_CLOSE, ASK_NOTHING, ASK_STOP, System, TELL_ASKED, TELL_FIREWALL, TELL_READY,
-};
+use chos_shell::system::{ASK_CLOSE, ASK_NOTHING, ASK_STOP, System, TELL_ASKED, TELL_READY};
 use chos_shell::text::{Text, same_word};
 
 use crate::clipboard::Clipboard;
@@ -1283,7 +1281,7 @@ fn answer_kill(state: &mut State) {
     }
 }
 
-/// Does what `notify`, `describe`, `firewall` and commands such as `systemctl` asked for in a
+/// Does what `notify`, `describe` and commands such as `systemctl` asked for in a
 /// terminal.
 fn answer_terminal(state: &mut State) {
     if !state.apps.system.notify.is_empty() {
@@ -1292,17 +1290,9 @@ fn answer_terminal(state: &mut State) {
         state.apps.system.notify.clear();
         state.notify(App::Terminal, words!("Message from Terminal").bytes(), text.bytes());
     }
-    match state.apps.system.tell {
-        TELL_ASKED => {
-            state.describe();
-            state.apps.system.wrong = 0;
-            state.apps.system.tell = TELL_READY;
-        }
-        TELL_FIREWALL => {
-            guard::command::answer(state);
-            state.apps.system.tell = TELL_READY;
-        }
-        _ => {}
+    if state.apps.system.tell == TELL_ASKED {
+        state.describe();
+        state.apps.system.tell = TELL_READY;
     }
     orders::answer(state);
 }

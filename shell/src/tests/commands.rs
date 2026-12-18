@@ -919,22 +919,23 @@ fn describe_waits_for_the_screen() {
 }
 
 #[test]
-fn firewall_passes_its_words_on() {
+fn the_desktop_gets_the_whole_line() {
     let mut pc = Pc::new();
-    pc.fails("firewall", "There is no firewall here.");
-    pc.wall = true;
+    pc.fails("firewall", "Nothing here can answer this.");
+    pc.system.request.state = 0;
+    pc.desktop = true;
     pc.shows("firewall", "firewall\n");
     pc.shows(
         "firewall block 'task manager'  to $HOME",
-        "firewall\nblock\ntask manager\nto\n/home/me\n",
+        "firewall block \"task manager\" to /home/me\n",
     );
-    pc.shows("ufw deny 22/tcp | wc -l", "3\n");
-    pc.shows("firewall no || echo failed", "firewall\nno\nfailed\n");
-    pc.shows("firewall no; ufw; echo $?", "firewall\nno\nufw\n0\n");
-    // More than fits is cut off, and the shell goes on.
-    let long = "x".repeat(400);
-    pc.run(&format!("firewall {long}"));
-    pc.shows("ufw on", "ufw\non\n");
+    pc.shows("systemctl stop 'a \"b\" c'", "systemctl stop \"a \"\"b\"\" c\"\n");
+    pc.shows("ufw deny 22/tcp | wc -w", "3\n");
+    pc.shows("firewall no || echo failed", "firewall no\nfailed\n");
+    pc.shows("firewall no; ufw; echo $?", "firewall no\nufw\n0\n");
+    // Half an order could mean something else, so too much is refused.
+    pc.fails(&format!("firewall {}", "x".repeat(600)), "This line is too long.");
+    pc.shows("ufw on", "ufw on\n");
 }
 
 #[test]

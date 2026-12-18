@@ -66,7 +66,7 @@ fn a_changed_file_takes_effect_at_once() {
     write(&mut d, "echo '# mine' >> .config/settings.txt");
     write(&mut d, "echo 'double-click-ms = 700' >> .config/settings.txt");
     write(&mut d, "echo 'time-zone = utc+05:30' >> .config/settings.txt");
-    assert_eq!((d.look.accent, d.habits.double_ms, d.habits.zone), (1, 700, 23));
+    assert_eq!((d.look.accent, d.habits.double_ms, d.habits.zone), (1, 700, 102));
     d.wait(10);
     assert!(d.sees("10:40"), "05:10 UTC is 10:40 there");
     assert!(file(&d).contains("# mine\n"), "notes stay");
@@ -329,10 +329,20 @@ fn a_chosen_time_zone_beats_that_of_the_machine() {
     let mut d = Desk::new(1600, 900);
     d.wait(10);
     assert!(d.sees("06:10"));
-    Pref::Zone.set(&mut d, 1);
+    Pref::Zone.set(&mut d, 80);
     d.wait(10);
     assert!(d.sees("17:10"), "UTC-12:00");
     d.send(Event::new(Kind::Tick, 100, common::NOW, 60 * 9));
     assert!(d.sees("17:10"));
+    // A city has summer time, which comes by itself.
+    write(&mut d, "echo 'time-zone = New York' > .config/settings.txt");
+    const WEEK: i32 = 7 * 24 * 60 * 60;
+    for (weeks, clock) in [(0, "00:10"), (20, "01:10")] {
+        d.send(Event::new(Kind::Tick, 200, common::NOW + weeks * WEEK, 60 * 9));
+        assert!(d.sees(clock), "{weeks}");
+    }
+    Pref::Accent.set(&mut d, 2);
+    d.wait(10);
+    assert!(file(&d).contains("time-zone = New York\n"));
     assert_eq!(d.icon, NONE);
 }

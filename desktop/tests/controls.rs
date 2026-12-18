@@ -50,7 +50,7 @@ fn tabs_open_with_the_mouse_and_the_arrow_keys() {
     d.key(key::RIGHT);
     assert!(d.sees("Your folder"));
     d.key(key::DOWN);
-    assert!(d.sees("Programs that start by themselves"));
+    assert!(d.sees("No programs open together with chos."));
     for _ in 0..9 {
         d.key(key::RIGHT);
     }

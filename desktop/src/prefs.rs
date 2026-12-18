@@ -21,6 +21,7 @@ use crate::state::{DATE_FORMS, DOUBLE_MS, Hold, State, TOAST_SECONDS};
 use crate::theme::{ACCENTS, TINTS};
 use crate::words;
 use crate::words::Words;
+use crate::zones::{self, CITIES};
 
 pub const FOLDER_NAME: Words = words!(".config");
 pub const FILE_NAME: Words = words!("settings.txt");
@@ -50,12 +51,28 @@ pub enum Pref {
 
 pub const COUNT: usize = Pref::ALL.len();
 
-/// The clocks of the world, in minutes ahead of UTC.
-pub const ZONES: [i16; 38] = [
+/// Time zones without a city, in minutes ahead of UTC. For the places that `zones.rs` has not.
+const FIXED: [i16; 38] = [
     -720, -660, -600, -570, -540, -480, -420, -360, -300, -240, -210, -180, -120, -60, 0, 60, 120,
     180, 210, 240, 270, 300, 330, 345, 360, 390, 420, 480, 525, 540, 570, 600, 630, 660, 720, 765,
     780, 840,
 ];
+
+/// The choices for the time zone: the PC's own, the cities, and the fixed ones.
+const CITY: i32 = 1;
+const FIRST_FIXED: i32 = CITY + CITIES.len() as i32;
+
+/// How many minutes ahead of UTC the clock is in the chosen zone. `None` for the PC's own.
+pub fn ahead(zone: u32, now: u64) -> Option<i32> {
+    let zone = zone as i32;
+    if zone >= FIRST_FIXED {
+        Some(FIXED[(zone - FIRST_FIXED) as usize % FIXED.len()] as i32)
+    } else if zone >= CITY {
+        Some(zones::ahead((zone - CITY) as u32, now))
+    } else {
+        None
+    }
+}
 
 /// The limits of how far the wheel scrolls, in percent.
 pub const WHEEL: [i32; 2] = [25, 300];
@@ -133,7 +150,7 @@ impl Pref {
             Pref::WheelBack => words!("The page follows your finger, as on a phone."),
             Pref::DateForm => words!("How the clock on the taskbar writes the date."),
             Pref::HalfDays => words!("2:05 pm instead of 14:05."),
-            Pref::Zone => words!("A fixed one does not follow summer time."),
+            Pref::Zone => words!("Cities follow summer time. Those with a number do not."),
             Pref::Notices => words!("If off, they go straight to the list behind the clock."),
             Pref::NoticeTime => words!("How long a notification stays before it goes to the list."),
             Pref::Contrast => words!("Black on white or white on black, with clear edges."),
@@ -194,7 +211,7 @@ impl Pref {
             Pref::WheelSpeed => [WHEEL[0], WHEEL[1], 25],
             Pref::DateForm => [0, DATE_FORMS as i32 - 1, 1],
             // The first one follows the PC that chos runs on.
-            Pref::Zone => [0, ZONES.len() as i32, 1],
+            Pref::Zone => [0, FIRST_FIXED + FIXED.len() as i32 - 1, 1],
             Pref::NoticeTime => [TOAST_SECONDS[0], TOAST_SECONDS[1], 1],
             Pref::Pointer => [0, POINTERS.len() as i32 - 1, 1],
             _ => [0, 1, 1],
@@ -294,7 +311,10 @@ impl Pref {
                 _ => b"Year-month-day",
             }),
             Pref::Zone if value == 0 => out.add(b"As on this PC"),
-            Pref::Zone => zone_name(ZONES[value as usize - 1] as i32, out),
+            Pref::Zone if value < FIRST_FIXED => {
+                out.add(CITIES[(value - CITY) as usize].name.bytes());
+            }
+            Pref::Zone => zone_name(FIXED[(value - FIRST_FIXED) as usize] as i32, out),
             Pref::Pointer => out.add(match value {
                 0 => b"Normal".as_slice(),
                 1 => b"Large",
@@ -697,15 +717,15 @@ fn put(state: &mut State, pref: Pref, done: &mut u32) {
     *done |= 1 << pref as u32;
     let mut value = Label::new();
     pref.say(pref.get(state), &mut value);
+    // Only the names of time zones keep their capitals.
+    let name = matches!(pref, Pref::Zone) && pref.get(state) != 0;
     let text = &mut state.prefs.new_text;
     text.add(pref.key().bytes());
     text.add(b" = ");
     let mut i = 0;
     while i < value.len() {
-        // Only the zones keep their capitals.
         let letter = value.bytes()[i];
-        let zone = matches!(pref, Pref::Zone) && value.bytes()[0] == b'U';
-        text.push(if zone { letter } else { letter.to_ascii_lowercase() });
+        text.push(if name { letter } else { letter.to_ascii_lowercase() });
         i += 1;
     }
     text.push(b'\n');
@@ -776,8 +796,10 @@ mod tests {
         assert_eq!(Pref::with_key(b"colour"), None);
         assert_eq!(Pref::DoubleClick.parse(b"901"), None);
         assert_eq!(Pref::DoubleClick.parse(b"450"), Some(450));
-        assert_eq!(words(Pref::Zone, 23), "UTC+05:30");
-        assert_eq!(words(Pref::Zone, 4), "UTC-09:30");
+        assert_eq!(words(Pref::Zone, 1), "Amsterdam");
+        assert_eq!(words(Pref::Zone, 79), "Zurich");
+        assert_eq!(words(Pref::Zone, 80), "UTC-12:00");
+        assert_eq!(words(Pref::Zone, 102), "UTC+05:30");
     }
 
     #[test]
