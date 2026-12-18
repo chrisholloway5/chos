@@ -22,6 +22,7 @@ const APPS: &[&[u8]] = &[
     b"screenshot",
     b"character",
     b"on-screen",
+    b"magnifier",
 ];
 const LINES: &[&[u8]] = &[
     b"ls -la /",
@@ -61,7 +62,7 @@ const LINES: &[&[u8]] = &[
     "Grüße, 東京 – ok".as_bytes(),
 ];
 /// Letters that mean something together with Ctrl or the Windows key.
-const COMBINED: &[u8] = b"ACVXZYSNOWLEKDIT19";
+const COMBINED: &[u8] = b"ACVXZYSNOWLEKDIT19+-";
 
 /// Always gives the same events for the same seed.
 pub struct Storm {

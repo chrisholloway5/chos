@@ -63,6 +63,10 @@ fn key_code(k: Key) -> Option<u32> {
         Key::LeftSuper | Key::RightSuper => key::SUPER,
         Key::Space => b' ' as u32,
         Key::Backquote => b'`' as u32,
+        // These are only needed together with the Windows key.
+        Key::Equal => b'=' as u32,
+        Key::Minus | Key::NumPadMinus => b'-' as u32,
+        Key::NumPadPlus => b'+' as u32,
         _ => return None,
     })
 }

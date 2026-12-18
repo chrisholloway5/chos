@@ -211,9 +211,13 @@ impl Field {
         // So wide that the text is never shortened. The clip cuts it off instead.
         let place = Rect { x: left, w: 1 << 14, ..area };
         p.text(Face::Body, place, Align::Left, self.bytes(), p.colour(Role::Text));
-        if mark {
+        if here {
             let x = left + p.width(Face::Body, &self.bytes()[..self.at as usize]);
-            p.fill(Rect { x, w: p.px(1), ..line }, 0, p.colour(Role::Text));
+            let place = Rect { x, w: p.px(1), ..line };
+            p.mark_at(place);
+            if mark {
+                p.fill(place, 0, p.colour(Role::Text));
+            }
         }
         p.widen(old);
     }

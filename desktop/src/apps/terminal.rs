@@ -340,10 +340,14 @@ pub fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
         row += 1;
     }
     let cursor = console.cursor();
-    if state.active == slot && state.caret_on() && cursor.row != u32::MAX {
+    if state.active == slot && cursor.row != u32::MAX {
         let x = body.x + pad + cursor.column as i32 * w;
         let y = body.y + pad + cursor.row as i32 * h;
-        p.fill(Rect::new(x, y + p.px(1), p.px(2), h - p.px(2)), 0, INK);
+        let mark = Rect::new(x, y + p.px(1), p.px(2), h - p.px(2));
+        p.mark_at(mark);
+        if state.caret_on() {
+            p.fill(mark, 0, INK);
+        }
     }
 }
 
