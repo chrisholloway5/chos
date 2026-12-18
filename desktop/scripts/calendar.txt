@@ -1,0 +1,127 @@
+# Calendar: events, repeats, reminders and files, by mouse and by keyboard.
+# The script starts at 09:41:00 on Friday 18 December 2026.
+wait 20
+open Calendar
+wait 20
+see December 2026
+shot 01-month
+click New event
+wait 20
+type Dentist
+key Tab
+type Main Street 5
+see 15 minutes before
+shot 02-form
+click Save
+wait 20
+see 10:00 Dentist
+# An event that comes again, with the keyboard: a new one, then five stops to its repeats.
+type n
+type Swimming
+click Never
+wait 20
+see Monthly on the third Friday
+shot 03-repeats
+click Weekly
+wait 20
+click Mon
+click For ever
+wait 20
+see 1 month, to 18 Jan 2027
+click 2 weeks, to 1 Jan 2027
+wait 20
+click December
+wait 20
+click December
+click Save
+wait 20
+see 10:00 Swimming
+click New event
+type Holiday
+click Whole day
+wait 20
+see 1 day
+key Escape
+key Enter
+wait 20
+see Holiday
+see 2 more
+shot 04-full
+key PageDown
+wait 20
+see January 2027
+key PageUp
+key t
+click Week
+wait 20
+see 14 – 20 Dec 2026
+shot 05-week
+# Once to leave the tab, and once to go back to the month.
+key Escape
+key Escape
+key Down
+key Enter
+wait 20
+see Fri 25 Dec 2026
+type t
+wait 20
+shot 06-day
+# To a file, which the Terminal shows.
+click Export
+wait 20
+shot 07-export
+key Enter
+wait 100
+see Wrote 3 events to the file.
+open Terminal
+wait 20
+enter cat Documents/Calendar.ics | grep SUMMARY
+finish
+see SUMMARY:Swimming
+key Alt+F4
+# A file with an event that is here already, one that is new and one that is broken.
+open Terminal
+wait 20
+enter cat Documents/Calendar.ics > new.ics
+enter echo BEGIN:VCALENDAR >> new.ics
+enter echo BEGIN:VEVENT >> new.ics
+enter echo DTSTART:20261222T180000Z >> new.ics
+enter echo SUMMARY:Concert >> new.ics
+enter echo END:VEVENT >> new.ics
+enter echo BEGIN:VEVENT >> new.ics
+enter echo DTSTART:20269922T180000Z >> new.ics
+enter echo END:VEVENT >> new.ics
+enter open new.ics
+finish
+wait 200
+see Added 1 event
+see 3 were here already, 1 left out.
+type m
+wait 20
+see 19:00 Concert
+shot 08-import
+# The reminder comes without the window.
+key Alt+F4
+wait 240000
+key Alt+F4
+click 09:45
+wait 20
+see Dentist
+see Today at 10:00, Main Street 5
+shot 09-reminder
+key Escape
+# Dark and large, in the smallest window.
+click 1480 876
+open Settings
+wait 20
+click 150%
+key Alt+F4
+open Calendar
+wait 20
+shot 10-large
+click New event
+wait 20
+shot 11-large
+key Escape
+key Alt+F4
+key Alt+F4

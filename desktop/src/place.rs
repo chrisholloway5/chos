@@ -71,6 +71,13 @@ pub enum Action {
     StopOnTop = 44,
     SaveScreen = 45,
     HangPicture = 46,
+    // For games.
+    NewGame = 60,
+    SameGame = 61,
+    Finish = 62,
+    // For ZIP files.
+    Pack = 63,
+    Unpack = 64,
 }
 
 /// The longest menu.
@@ -126,6 +133,11 @@ impl Action {
             Action::StopOnTop => words!("Stop keeping on top"),
             Action::SaveScreen => words!("Save a picture of the screen"),
             Action::HangPicture => words!("Use as wallpaper"),
+            Action::NewGame => words!("New game"),
+            Action::SameGame => words!("Start again"),
+            Action::Finish => words!("Finish"),
+            Action::Pack => words!("Pack into a ZIP file"),
+            Action::Unpack => words!("Unpack"),
         }
     }
 
@@ -166,6 +178,10 @@ impl Action {
             Action::UnpinFromBar | Action::UnpinFromStart | Action::StopOnTop => Icon::Unpin,
             Action::SaveScreen => Icon::Camera,
             Action::HangPicture => Icon::Picture,
+            Action::NewGame => Icon::Plus,
+            Action::SameGame => Icon::Back,
+            Action::Finish => Icon::Tick,
+            Action::Pack | Action::Unpack => Icon::ZipLine,
         }
     }
 
@@ -189,6 +205,7 @@ impl Action {
             Action::Rename => words!("F2"),
             Action::NewFolder => words!("Ctrl+Shift+N"),
             Action::Clear => words!("Ctrl+L"),
+            Action::NewGame => words!("F2"),
             _ => words!(""),
         }
     }

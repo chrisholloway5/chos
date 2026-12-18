@@ -12,12 +12,14 @@
 //! To add an app, see [`apps`].
 #![allow(dead_code)]
 
+pub mod agenda;
 pub mod apps;
 pub mod art;
 pub mod ask;
 pub mod behave;
 pub mod buffer;
 pub mod canvas;
+pub mod chance;
 pub mod clipboard;
 pub mod control;
 pub mod dates;
@@ -30,12 +32,14 @@ pub mod font;
 pub mod geom;
 pub mod icon;
 pub mod inflate;
+pub mod ics;
 pub mod layout;
 pub mod list;
 pub mod listing;
 pub mod lists;
 pub mod metrics;
 pub mod notices;
+pub mod page;
 pub mod parts;
 pub mod picker;
 pub mod pictures;
@@ -50,3 +54,4 @@ pub mod theme;
 pub mod toolbar;
 pub mod windows;
 pub mod words;
+pub mod zones;

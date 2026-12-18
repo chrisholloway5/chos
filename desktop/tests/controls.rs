@@ -333,9 +333,11 @@ fn programs_can_be_pinned_and_unpinned() {
     assert_eq!(d.task_button(App::About), Rect::default());
     d.key(key::SUPER);
     d.press("All programs");
-    // It is near the end, which may be out of sight.
-    d.go(centre(d.start_item(0)));
-    (0..40).for_each(|_| d.wheel(1));
+    // With many programs, this one is further down.
+    d.go(centre(d.start_item(1)));
+    while !d.sees("About this PC") {
+        d.wheel(1);
+    }
     d.on(Hand::Right, "About this PC");
     choose(&mut d, Action::PinToBar);
     assert!(d.task_button(App::About).w > 0);

@@ -1,0 +1,73 @@
+# Patience: with the keyboard and the mouse, light and dark, large and small.
+seed 618615
+wait 20
+open Patience
+wait 20
+see Draw one
+see 0 moves, 0:00
+shot 01-dealt
+# Aces and twos go home with a double click.
+double 760 450
+double 878 470
+see 2 moves
+# The 8 of spades goes on the 9 of hearts.
+move 1114 470
+down
+move 1000 480
+move 700 450
+shot 02-dragging
+move 642 440
+up
+wait 600
+see 3 moves
+shot 03-moved
+# The stock, one card at a time and then three.
+click 406 220
+click 406 220
+see 5 moves
+click Draw one
+click Draw three
+click 406 220
+see Draw three
+see 6 moves
+shot 04-drawn
+click Undo
+click Undo
+see 4 moves
+key Ctrl+Z
+see 3 moves
+# The same with the keyboard: the 9 of spades has nowhere to go, the draw pile has cards.
+key Home
+key Space
+type d
+see 4 moves
+key Escape
+key Right
+type h
+key Home
+key Up
+key Enter
+see 5 moves
+shot 05-keyboard
+# Small, dark and large.
+click 1480 876
+open Settings
+wait 20
+click 150%
+key Alt+F4
+wait 20
+shot 06-large
+open Settings
+wait 20
+click 100%
+key Alt+F4
+wait 20
+move 1178 714
+down
+move 900 600
+move 500 300
+up
+wait 20
+shot 07-small
+click New game
+see 0 moves, 0:00

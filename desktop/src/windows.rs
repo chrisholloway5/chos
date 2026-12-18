@@ -366,6 +366,25 @@ impl State {
         self.gather();
     }
 
+    /// Makes a window at least this large, at 100%, as far as the screen has room. One that
+    /// fills a part of the screen stays as it is.
+    pub fn grow_to(&mut self, slot: u32, [w, h]: [i32; 2]) {
+        let window = *self.window(slot);
+        if window.open == 0 || window.snap as u32 != Snap::Free as u32 {
+            return;
+        }
+        let work = self.work();
+        let w = min(max(window.area.w, self.px(w)), work.w);
+        let h = min(max(window.area.h, self.px(h)), work.h);
+        let x = limit(window.area.x, 0, work.w - w);
+        let y = limit(window.area.y, 0, work.h - h);
+        let area = self.keep_reachable(window.app, Rect::new(x, y, w, h));
+        let window = self.window_mut(slot);
+        window.area = area;
+        window.free = area;
+        self.settle_scroll(slot);
+    }
+
     /// Scrolls just far enough to show `part` of what is in a window's view.
     pub fn scroll_to(&mut self, slot: u32, part: Rect) {
         let shown = apps::view(self, slot).h;

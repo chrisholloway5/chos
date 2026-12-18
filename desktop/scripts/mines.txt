@@ -1,0 +1,82 @@
+# Mine Finder: by mouse, by keyboard, at all three sizes, light and dark.
+seed 12
+wait 20
+open Mine Finder
+wait 20
+see Small, 10 mines
+see Right-click or F sets a flag.
+shot 01-new
+# The middle square opens a part of the field.
+key Enter
+wait 600
+see 0:00
+move 300 300
+shot 02-opened
+# The corner, with a flag.
+key Home
+key PageUp
+type f
+see 9
+shot 03-flag
+type F
+see 10
+wait 3000
+see 0:03
+key Tab
+key Down
+wait 20
+see Medium, 40 mines
+key Escape
+key Enter
+wait 20
+shot 04-medium
+key Tab
+key Down
+wait 20
+see Large, 99 mines
+key Escape
+key Enter
+type f
+key Left
+key Left
+type f
+key Down
+type f
+shot 05-large
+click New game
+wait 20
+see Large, 99 mines
+see 99
+# Lose on purpose: open everything along the bottom.
+key Escape
+key PageDown
+key Home
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+key Right
+key Enter
+see That was a mine.
+shot 06-lost

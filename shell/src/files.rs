@@ -1284,6 +1284,13 @@ impl Files {
         Ok(())
     }
 
+    /// Sets the change time, for a file that keeps the time it had in an archive.
+    pub fn set_changed(&mut self, who: Who, id: Id, time: u64) -> Result<(), Error> {
+        self.touch(who, id)?;
+        self.entries[id.index as usize].changed = time;
+        Ok(())
+    }
+
     // ---- Whole folders at once ----
 
     /// Copies a file, or a folder with everything in it. If that fails, nothing is left

@@ -23,6 +23,13 @@ const APPS: &[&[u8]] = &[
     b"character",
     b"on-screen",
     b"magnifier",
+    b"mine finder",
+    b"patience",
+    b"run",
+    b"clock",
+    b"sticky",
+    b"calendar",
+    b"zip files",
 ];
 const LINES: &[&[u8]] = &[
     b"ls -la /",
@@ -50,6 +57,11 @@ const LINES: &[&[u8]] = &[
     b"describe",
     b"notify Tea is ready",
     b"notify '' ; notify A much longer message, which needs more than one line of a small box",
+    b"zip box Documents Pictures",
+    b"unzip box.zip",
+    b"tar czf box.tgz /home",
+    b"start box.zip",
+    b"start Pictures",
     b"12.5*4=",
     // Letters that choose a tool in Paint, and change it.
     b"+o",

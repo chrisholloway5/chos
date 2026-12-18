@@ -101,6 +101,11 @@ impl Program for This {
         work(state, slot);
     }
 
+    fn closed(state: &mut Desktop, slot: u32) {
+        let apps = &mut state.apps;
+        apps.terminals[slot as usize].stop(&mut apps.files, &mut apps.system);
+    }
+
     fn menu(_state: &Desktop, _slot: u32) -> &'static [Action] {
         &MENU
     }
@@ -141,6 +146,12 @@ pub fn go(state: &mut Desktop, slot: u32, folder: Id) {
     let apps = &mut state.apps;
     apps.terminals[slot as usize].start_in(&apps.files, folder);
     follow(state, slot);
+}
+
+/// Types a line and runs it, in a window that was just opened.
+pub fn run(state: &mut Desktop, slot: u32, line: &[u8]) {
+    state.apps.terminals[slot as usize].paste(line);
+    press(state, slot, Key::Enter, false);
 }
 
 pub fn height(state: &Desktop, slot: u32) -> i32 {
