@@ -78,6 +78,9 @@ fn main() {
     if args.get(1).is_some_and(|word| word == "open") {
         return open(&args[2]);
     }
+    if args.get(1).is_some_and(|word| word == "bad-drives") {
+        return bad_drives(&args[2], args[3].parse().unwrap());
+    }
     let number = |at: usize, or: u64| args.get(at).map_or(or, |text| text.parse().unwrap());
     let kind = args.get(1).cloned().unwrap_or("work".into());
     let (seconds, first, threads) = (number(2, 5), number(3, 1), number(4, 4));
@@ -158,6 +161,23 @@ fn hostile(seconds: u64, first: u64, threads: u64) {
         }
     });
     println!("hostile: {:?}", total.lock().unwrap());
+}
+
+/// Writes drives for `chos-disk-gpu bad` to a folder: `bad-drives <folder> <count>`.
+fn bad_drives(folder: &str, count: u64) {
+    use chos_disk::sim::Random;
+    use chos_disk::sim::hostile::{Spoiler, example};
+    for seed in 0..count {
+        let mut drive = example::<512>(seed);
+        let mut random = Random::new(seed ^ 0x99);
+        Spoiler::spoil(&mut drive, &mut random, [100, 1000, 10_000][seed as usize % 3]);
+        let mut file = drive.blocks.to_le_bytes().to_vec();
+        for (number, block) in &drive.now {
+            file.extend(number.to_le_bytes());
+            file.extend(block.bytes());
+        }
+        std::fs::write(format!("{folder}/{seed}"), file).expect("the folder");
+    }
 }
 
 /// Looks at a drive that is in a file, without changing the file.

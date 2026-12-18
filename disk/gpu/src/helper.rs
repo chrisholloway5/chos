@@ -60,6 +60,9 @@ impl Drive {
     /// Carries out all requests. The data of each is in the block with the same number.
     pub fn work(&mut self, requests: &[Request], data: &mut [Block]) -> Result<(), Box<dyn Error>> {
         self.requests += requests.len() as u64;
+        if requests.iter().any(|request| request.block >= self.blocks) {
+            return Err("a request outside the drive".into());
+        }
         if self.lossy.is_some() {
             return self.work_lossy(requests, data);
         }

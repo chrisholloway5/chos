@@ -66,7 +66,8 @@ pub struct Player {
     pub file: Id,
     pub ids: [Id; 32],
     pub job_count: u32,
-    pub spare: u32,
+    /// 1 if the drive may be damaged, so that any error is an answer like others.
+    pub rough: u32,
     pub jobs: [Job; CHUNKS * PIECES],
     pieces: [Piece; PIECES],
     scratch: [u8; SCRATCH],
@@ -160,7 +161,8 @@ impl Player {
     fn note(&mut self, result: Result<(), Error>) -> Result<(), Error> {
         let code = match result {
             Ok(()) => 0,
-            Err(error @ (Error::Later | Error::Damaged | Error::Stopped)) => return Err(error),
+            Err(Error::Later) => return Err(Error::Later),
+            Err(error @ (Error::Damaged | Error::Stopped)) if self.rough == 0 => return Err(error),
             Err(error) => error as u64,
         };
         self.sum = mix(self.sum.rotate_left(9) ^ code);
@@ -241,12 +243,17 @@ impl Player {
                 self.note(result.map(|_| ()))?;
             }
             96 => {
-                if let Some(old) = disk.next_snapshot(0)? {
-                    let result = disk.delete_snapshot(ADMIN, old.number);
-                    self.note(result)?;
-                }
+                let result = match disk.next_snapshot(0) {
+                    Ok(Some(old)) => disk.delete_snapshot(ADMIN, old.number),
+                    Ok(None) => Ok(()),
+                    Err(error) => Err(error),
+                };
+                self.note(result)?;
             }
-            97 => disk.save()?,
+            97 => {
+                let result = disk.save();
+                self.note(result)?;
+            }
             _ => {
                 let first = disk.first(who, folder);
                 if let Ok(id) = first {

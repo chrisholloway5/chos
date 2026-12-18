@@ -197,8 +197,9 @@ pub fn speed(path: &Path) -> Result<(), Box<dyn Error>> {
         }
         println!(
             "{how}: 2 GB in one file, written at {wrote:.1} GB/s and read at {read:.1} GB/s. The \
-             longest turn took {:.1} ms",
-            machine.card.longest.as_secs_f64() * 1e3
+             longest turn took {:.1} ms, and in it one thread decided for {:.1} ms at most",
+            machine.card.longest.as_secs_f64() * 1e3,
+            machine.card.mail().longest as f64 / 1e6
         );
     }
     std::fs::remove_file(path)?;
