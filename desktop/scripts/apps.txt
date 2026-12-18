@@ -1,0 +1,134 @@
+# Uses every app the way a person would. All apps share one file tree and one
+# clipboard, so a file made in one app must turn up in the others.
+screen 1600 900
+wait 1000
+
+# Make a file in Terminal and read it back with a Linux and a Windows command.
+open terminal
+enter echo Buy milk > list.txt
+enter cat list.txt
+see Buy milk
+shot 01-terminal
+
+# Files shows it.
+open files
+see list.txt
+click list.txt
+shot 02-files
+
+# Change it in the editor and save.
+double list.txt
+see Buy milk
+key Ctrl+End
+type and 3 eggs
+key Enter
+type and bread
+see *list.txt
+shot 03-editor-unsaved
+key Ctrl+S
+not *list.txt
+wait 100
+
+# Both worlds read the new text.
+open terminal
+enter cat ~/list.txt
+see and 3 eggs
+see and bread
+enter cls
+enter type C:\home\me\list.txt
+see and 3 eggs
+see and bread
+shot 04-read-back
+
+# One clipboard: from the editor to Terminal.
+open text editor
+type echo copied text
+key Ctrl+A
+key Ctrl+C
+open terminal
+enter cls
+key Ctrl+V
+key Enter
+wait 50
+see copied text
+
+# The calculator, with a result pasted into the editor.
+open calculator
+type 12.5*4=
+see 50
+shot 05-calculator
+key Ctrl+C
+open text editor
+key Ctrl+V
+see 50
+shot 06-pasted
+
+# Closing without saving asks first.
+key Alt+F4
+see Don't save
+shot 07-ask
+click Cancel
+see 50
+
+# Files: a new folder, rename, copy, paste, delete and put back.
+open files
+click New folder
+type Plans
+key Enter
+see Plans
+click list.txt
+key Ctrl+C
+double Plans
+key Ctrl+V
+see list.txt
+key F2
+key Ctrl+A
+type shopping.txt
+key Enter
+see shopping.txt
+right shopping.txt
+shot 08-file-menu
+click Delete
+not shopping.txt
+click Recycle Bin
+see shopping.txt
+shot 09-recycle-bin
+click shopping.txt
+click Put back
+not shopping.txt
+
+# The search finds it.
+key Super
+type shop
+see shopping.txt
+shot 10-search-files
+key Enter
+see Buy milk
+
+# Task Manager ends a task, and `ps` agrees.
+key Ctrl+Shift+Escape
+see Task Manager
+measure 2400 700 1300
+wait 1000
+measure 5200 900 3900
+measure 3600 800 2400
+wait 1000
+measure 1900 600 900
+wait 1000
+see 1.90 ms
+click Calculator
+shot 11-task-manager
+click End task
+open terminal
+enter ps | grep Calculator || echo it "has" ended
+wait 200
+see it has ended
+
+# Shutting down asks about each unsaved text and only then ends.
+key Super
+click Shut down
+see Save changes to Untitled?
+click Don't save
+see Save changes to Untitled?
+click Don't save
+end

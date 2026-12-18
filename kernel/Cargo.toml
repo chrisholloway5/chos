@@ -1,0 +1,16 @@
+[package]
+name = "chos-kernel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chos-abi = { path = "../abi" }
+
+[features]
+# The simulator. It needs the standard library, so the kernel itself never uses it.
+sim = []
+
+[[bin]]
+name = "simulate"
+required-features = ["sim"]

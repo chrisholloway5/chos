@@ -1,0 +1,39 @@
+//! The chos desktop: windows, taskbar, start menu and apps.
+//!
+//! All of it runs on the GPU. The same code also runs on the processor, but only
+//! in tests.
+//!
+//! - [`behave::event`] changes the [`state::State`] when something happens. Every
+//!   decision is made there.
+//! - [`layout::layout`] turns the state into a [`list::List`] of shapes.
+//! - [`shade::shade`] gives the colour of one pixel. The GPU does this for every
+//!   pixel at once.
+//!
+//! To add an app, see [`apps`].
+#![cfg_attr(not(test), no_std)]
+
+pub mod apps;
+pub mod art;
+pub mod ask;
+pub mod behave;
+pub mod buffer;
+pub mod clipboard;
+pub mod decimal;
+pub mod draw;
+pub mod event;
+pub mod field;
+pub mod font;
+pub mod geom;
+pub mod icon;
+pub mod layout;
+pub mod list;
+pub mod listing;
+pub mod metrics;
+pub mod picker;
+pub mod place;
+pub mod shade;
+pub mod state;
+pub mod storm;
+pub mod theme;
+pub mod windows;
+pub mod words;

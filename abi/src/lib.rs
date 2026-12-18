@@ -6,6 +6,7 @@
 
 pub mod call;
 pub mod capability;
+pub mod image;
 pub mod message;
 pub mod ring;
 

@@ -1,0 +1,61 @@
+# Every app in the dark theme, and the larger sizes.
+screen 1600 900
+wait 1000
+click 1480 876
+open terminal
+enter ls -l /
+enter cat nothing.txt
+shot 01-dark-terminal
+open files
+click Documents
+key Alt+Up
+see Users
+shot 02-dark-files
+open calculator
+type 2+2=
+move 840 400
+shot 03-dark-calculator
+open task
+measure 2400 700 1300
+wait 1000
+measure 5200 900 3900
+wait 1000
+measure 16000 900 13900
+wait 1000
+shot 04-dark-task-manager
+open about
+shot 05-dark-about
+open text editor
+type An unsaved note
+key Enter
+type with two lines
+key Shift+Up
+shot 06-dark-editor
+key Ctrl+S
+shot 07-dark-save-as
+key Escape
+key Alt+F4
+shot 08-dark-question
+
+# At 150% on a small screen, where little fits.
+screen 1280 800
+click Cancel
+open settings
+key Tab
+key Tab
+key Right
+key Right
+shot 09-small-settings
+key Alt+F4
+open files
+shot 10-small-files
+open calculator
+type 1234567.891*1000=
+shot 11-small-calculator
+open text editor
+shot 12-small-editor
+key Ctrl+Shift+Escape
+shot 13-small-task-manager
+key Super
+type e
+shot 14-small-search

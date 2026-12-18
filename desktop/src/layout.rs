@@ -1,0 +1,752 @@
+//! Turns the state into a list of shapes, from back to front. It decides nothing:
+//! the same state always gives the same picture.
+
+use crate::apps::{self, App, ME, MY_NAME, Title};
+use chos_shell::files::{PATH_TEXT, Style};
+use chos_shell::text::Text;
+
+use crate::draw::{AWAY, Align, Line, Painter};
+use crate::font::{Face, Font};
+use crate::geom::{Rect, max, min};
+use crate::icon::{self, Control, Icon, WEIGHT};
+use crate::list::List;
+use crate::place::{Action, ICONS};
+use crate::state::{
+    BOTTOM, Hold, LEFT, NONE, Popup, RIGHT, Snap, Spot, State, TOP, Target, WINDOWS,
+};
+use crate::theme::{CLOSE, Role, WHITE, fade};
+use crate::words;
+use crate::words::Words;
+
+/// How far a picture has got. One picture can be more work than fits in one start of the
+/// GPU, so it is made in parts. All zero bytes means that the next one is still to begin.
+#[repr(C)]
+pub struct Progress {
+    /// The next part: 0 for the desktop, then each window, then what is on top of them.
+    part: u32,
+    /// What is under the pointer.
+    on: Target,
+    /// Which shapes belong to each window, for the small copies in the switcher.
+    drawn: [[u32; 2]; WINDOWS],
+}
+
+impl Progress {
+    pub const START: Progress = Progress { part: 0, on: Target::NONE, drawn: [[0; 2]; WINDOWS] };
+}
+
+/// Draws the whole screen into `list`.
+pub fn layout(state: &State, font: &Font, list: &mut List) {
+    let mut progress = Progress::START;
+    while !layout_part(state, font, list, &mut progress) {}
+}
+
+/// Draws the next part of the screen. Returns true after the last one, and is then ready
+/// for another picture. The state must not change in between.
+pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut Progress) -> bool {
+    let part = progress.part;
+    if part == 0 {
+        list.clear(state.screen_w, state.screen_h, state.look);
+        progress.on = hovered(state);
+    }
+    let on = progress.on;
+    let mut painter = Painter::new(list, font);
+    let p = &mut painter;
+    // After the windows come the things on top, and then each window in the switcher.
+    let switching = matches!(state.popup, Popup::Switcher);
+    let last = state.count + 1 + if switching { state.count } else { 0 };
+    if part == 0 {
+        p.wallpaper();
+        cover(state, 0, p);
+        icons(state, &on, p);
+    } else if part <= state.count {
+        let slot = state.order[part as usize - 1];
+        progress.drawn[slot as usize] = [0; 2];
+        if state.shows(slot) {
+            progress.drawn[slot as usize] = layered(state, slot, part, switching, &on, p);
+        }
+    } else if part == state.count + 1 {
+        bar(state, &on, p);
+        notice(state, p);
+        match state.popup {
+            Popup::None => hint(state, &on, p),
+            Popup::Start => start(state, &on, p),
+            Popup::Menu => menu(state, p),
+            Popup::Switcher => panel(state.switcher(), p.px(10), p),
+        }
+    } else {
+        switch_item(state, part - state.count - 2, &progress.drawn, p);
+    }
+    if part == last {
+        pointer(state, p);
+    }
+    progress.part = if part == last { 0 } else { part + 1 };
+    part == last
+}
+
+/// Draws a window, without what the ones from place `next` in the order will hide. Returns
+/// which shapes it is made of, or nothing if some were left out.
+fn layered(
+    state: &State,
+    slot: u32,
+    next: u32,
+    switching: bool,
+    on: &Target,
+    p: &mut Painter,
+) -> [u32; 2] {
+    // The small copies in the switcher need all of a window. Many large windows full of
+    // text are too much for that, and the ones in front must not lose theirs.
+    let whole = switching && p.has_room(letters(state, slot, p));
+    if !whole {
+        cover(state, next, p);
+    }
+    // The highlight for snapping goes behind the window being dragged.
+    if state.drag.window == slot {
+        preview(state, p);
+    }
+    let first = p.count();
+    window(state, slot, on, p);
+    if whole { [first, p.count()] } else { [0; 2] }
+}
+
+/// How many letters a window can have: full of text, and some for titles and buttons.
+fn letters(state: &State, slot: u32, p: &Painter) -> i32 {
+    let area = state.window(slot).area;
+    let [w, h] = state.metrics.cell(p.scale);
+    (area.w / w + 1) * (area.h / h + 1) + 2000
+}
+
+/// Tells the painter which windows come later, from place `from` in the order. What
+/// they hide completely does not need to be drawn.
+fn cover(state: &State, from: u32, p: &mut Painter) {
+    p.forget_covers();
+    let mut i = from;
+    while i < state.count {
+        let slot = state.order[i as usize];
+        if state.shows(slot) {
+            let window = state.window(slot);
+            let area = window.area;
+            // The round corners show a little of what is behind.
+            let round = if window.snap as u32 == Snap::Free as u32 { p.px(8) } else { 0 };
+            p.cover(Rect { y: area.y + round, h: area.h - 2 * round, ..area });
+        }
+        i += 1;
+    }
+}
+
+/// What to show as being under the pointer. While a button is held, only the
+/// thing it went down on counts.
+fn hovered(state: &State) -> Target {
+    let held = !matches!(state.pressed.spot, Spot::Nothing);
+    if !matches!(state.drag.hold, Hold::None) {
+        return state.pressed;
+    }
+    let on = state.hit(state.pointer_x, state.pointer_y);
+    if held && !on.same(&state.pressed) { Target::NONE } else { on }
+}
+
+/// The soft highlight behind something that can be clicked.
+fn highlight(state: &State, on: &Target, what: Target, area: Rect, p: &mut Painter) {
+    if on.same(&what) {
+        let role = if state.pressed.same(&what) { Role::Press } else { Role::Hover };
+        p.fill(area, p.px(5), p.colour(role));
+    }
+}
+
+/// Shows where the keyboard is.
+fn focus_ring(area: Rect, p: &mut Painter) {
+    p.outline(area, p.px(6), p.px(2) as f32, p.colour(Role::Text));
+}
+
+// ---- The desktop ----
+
+fn icons(state: &State, on: &Target, p: &mut Painter) {
+    let mut i = 0;
+    while i < ICONS {
+        let name =
+            if i < apps::COUNT { App::ALL[i as usize].name() } else { words!("Recycle Bin") };
+        let cell = state.icon_cell(i);
+        let selected = state.icon == i;
+        if selected {
+            p.fill(cell, p.px(5), 0x40ffffff);
+            p.outline(cell, p.px(5), 1.0, 0x66ffffff);
+        } else if on.is(Spot::Icon, i) {
+            p.fill(cell, p.px(5), 0x26ffffff);
+        }
+        let size = p.px(48);
+        let picture = Rect::new(cell.x + (cell.w - size) / 2, cell.y + p.px(8), size, size);
+        if i < apps::COUNT {
+            apps::icon(p, App::ALL[i as usize], picture);
+        } else if state.apps.files.first_in_bin(ME).exists() {
+            icon::picture(p, Icon::FullBin, picture);
+        } else {
+            icon::picture(p, Icon::EmptyBin, picture);
+        }
+        let place = Rect::new(cell.x + p.px(2), cell.y + p.px(60), cell.w - p.px(4), p.px(22));
+        // White text needs something dark around it to be readable on any wallpaper.
+        let wide = min(p.width(Face::Caption, name), place.w);
+        p.shadow(place.middle(wide, p.px(6)), p.px(3), p.px(9), 0x48101828);
+        const AROUND: [[i32; 2]; 5] = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]];
+        let mut k = 0;
+        while k < AROUND.len() {
+            let [dx, dy] = AROUND[k];
+            p.text(Face::Caption, place.moved(dx, dy), Align::Middle, name, 0x59081020);
+            k += 1;
+        }
+        p.text(Face::Caption, place, Align::Middle, name, WHITE);
+        i += 1;
+    }
+}
+
+fn preview(state: &State, p: &mut Painter) {
+    let area = state.preview();
+    if area.w > 0 {
+        p.fill(area, p.px(8), fade(p.look.accent(), 22));
+        p.fill(area, p.px(8), 0x38ffffff);
+        p.outline(area, p.px(8), p.px(2) as f32, fade(p.look.accent(), 80));
+    }
+}
+
+// ---- Windows ----
+
+fn window(state: &State, slot: u32, on: &Target, p: &mut Painter) {
+    let window = state.window(slot);
+    let area = window.area;
+    let active = state.active == slot;
+    let free = window.snap as u32 == Snap::Free as u32;
+    let full = window.snap as u32 == Snap::Full as u32;
+    let round = if free { p.px(8) } else { 0 };
+    // Terminal is dark in both themes, and its title bar belongs to it.
+    let look = p.look;
+    let terminal = matches!(window.app, App::Terminal);
+    if terminal {
+        p.look.dark = 1;
+    }
+    if !full {
+        let (reach, down) = if active { (p.px(30), p.px(8)) } else { (p.px(16), p.px(3)) };
+        p.shadow(area.moved(0, down), round, reach, p.colour(Role::Shadow));
+    }
+    if terminal {
+        p.fill(
+            area,
+            round,
+            if active { apps::terminal::TITLE } else { apps::terminal::TITLE_IDLE },
+        );
+    } else {
+        p.glass(area, round, if active { Role::Glass } else { Role::GlassIdle });
+    }
+
+    let title = state.title(slot);
+    let ink = p.colour(if active { Role::Text } else { Role::Quiet });
+    let size = p.px(16);
+    let picture = Rect::new(title.x + p.px(10), title.y + (title.h - size) / 2, size, size);
+    apps::icon(p, window.app, picture);
+    let left = picture.right() + p.px(8);
+    let room = state.title_button(slot, 2).x - left - p.px(8);
+    let name = Rect::new(left, title.y, max(room, 0), title.h);
+    let mut words = Title::new();
+    apps::title(state, slot, &mut words);
+    p.text(Face::Caption, name, Align::Left, words.bytes(), ink);
+
+    p.clip(area, round);
+    let body = state.body(slot);
+    p.fill(body, 0, p.colour(Role::Page));
+    title_button(state, on, Target::new(Spot::Minimise, slot), 2, Control::Minimise, ink, p);
+    let middle = if full { Control::Restore } else { Control::Maximise };
+    title_button(state, on, Target::new(Spot::Maximise, slot), 1, middle, ink, p);
+    title_button(state, on, Target::new(Spot::Close, slot), 0, Control::Close, ink, p);
+
+    // The clip has round corners only where they match the window's own, so apps
+    // can draw right up to the edge.
+    p.clip_below(body.y);
+    let held = matches!(state.drag.hold, Hold::App) && state.drag.window == slot;
+    if held || on.is(Spot::Body, slot) {
+        p.mouse = [state.pointer_x, state.pointer_y];
+    }
+    apps::draw(state, slot, body, p);
+    p.mouse = AWAY;
+    p.unclip();
+
+    let thumb = state.scroll_thumb(slot);
+    if thumb.h > 0 {
+        let held = matches!(state.drag.hold, Hold::Scroll) && state.drag.window == slot;
+        // Thin while resting, wider while in use.
+        let wide = held || on.is(Spot::ScrollBar, slot);
+        let w = if wide { p.px(6) } else { p.px(3) };
+        let line = Rect::new(thumb.right() - p.px(3) - w, thumb.y, w, thumb.h);
+        p.fill(line, w / 2, fade(p.colour(Role::Quiet), if wide { 90 } else { 55 }));
+    }
+    if !full {
+        p.outline(area, round, 1.0, p.colour(Role::Edge));
+    }
+    p.look = look;
+}
+
+fn title_button(
+    state: &State,
+    on: &Target,
+    what: Target,
+    number: i32,
+    mark: Control,
+    ink: u32,
+    p: &mut Painter,
+) {
+    let button = state.title_button(what.index, number);
+    let mut ink = ink;
+    if on.same(&what) {
+        let pressed = state.pressed.same(&what);
+        if matches!(mark, Control::Close) {
+            p.fill(button, 0, if pressed { fade(CLOSE, 85) } else { CLOSE });
+            ink = WHITE;
+        } else {
+            p.fill(button, 0, p.colour(if pressed { Role::Press } else { Role::Hover }));
+        }
+    }
+    icon::control(p, mark, button, ink);
+}
+
+// ---- The taskbar ----
+
+fn bar(state: &State, on: &Target, p: &mut Painter) {
+    let bar = state.bar();
+    p.glass(bar, 0, Role::Glass);
+    p.fill(Rect { h: 1, ..bar }, 0, fade(p.colour(Role::Edge), 50));
+
+    let button = state.bar_button(0).middle(min(p.px(40), state.bar_button(0).w), p.px(40));
+    let open = matches!(state.popup, Popup::Start);
+    if open {
+        p.fill(button, p.px(5), p.colour(Role::Hover));
+    }
+    highlight(state, on, Target::new(Spot::Start, 0), button, p);
+    let size = p.px(28);
+    p.icon(Icon::Mark, button.middle(size, size), 3.4, p.look.accent());
+
+    let mut i = 0;
+    while i < apps::COUNT {
+        task(state, i, on, p);
+        i += 1;
+    }
+
+    let theme = state.theme_button();
+    highlight(state, on, Target::new(Spot::Theme, 0), theme, p);
+    let picture = if state.look.dark != 0 { Icon::Sun } else { Icon::Moon };
+    let size = p.px(18);
+    p.icon(picture, theme.middle(size, size), WEIGHT, p.colour(Role::Text));
+    clock(state, p);
+
+    let corner = state.corner();
+    if on.is(Spot::ShowDesktop, 0) {
+        let line = corner.middle(max(p.px(1), 1), p.px(18));
+        p.fill(line, 0, p.colour(Role::Quiet));
+    }
+}
+
+fn task(state: &State, number: u32, on: &Target, p: &mut Painter) {
+    let app = App::ALL[number as usize];
+    let place = state.bar_button(number + 1);
+    let button = place.middle(min(p.px(40), place.w), p.px(40));
+    let count = state.windows_of(app);
+    let active = state.active != NONE && state.window(state.active).app as u32 == app as u32;
+    if active {
+        p.fill(button, p.px(5), p.colour(Role::Hover));
+    }
+    highlight(state, on, Target::new(Spot::Task, number), button, p);
+    let size = p.px(26);
+    apps::icon(p, app, button.middle(size, size));
+    // The mark that shows an app is running: long for the one in use.
+    if count > 0 {
+        let w = if active { p.px(16) } else { p.px(6) };
+        let mark = Rect::new(button.x + (button.w - w) / 2, button.bottom() - p.px(3), w, p.px(3));
+        let colour = if active { p.look.accent() } else { p.colour(Role::Quiet) };
+        p.fill(mark, p.px(1), colour);
+    }
+}
+
+/// The name of a button on the taskbar, while the pointer is on it.
+fn hint(state: &State, on: &Target, p: &mut Painter) {
+    let (button, name) = match on.spot {
+        Spot::Start => (state.bar_button(0), words!("Start")),
+        Spot::Task => (state.bar_button(on.index + 1), App::ALL[on.index as usize].name()),
+        Spot::Theme => (state.theme_button(), Action::SwitchTheme.name(state)),
+        Spot::ShowDesktop => (state.corner(), Action::ShowDesktop.name(state)),
+        _ => return,
+    };
+    let (w, h) = (p.width(Face::Caption, name) + p.px(20), p.px(30));
+    let x = button.x + (button.w - w) / 2;
+    let x = max(min(x, state.screen_w - w - p.px(6)), p.px(6));
+    let area = Rect::new(x, state.bar().y - h - p.px(8), w, h);
+    panel(area, p.px(5), p);
+    p.text(Face::Caption, area, Align::Middle, name, p.colour(Role::Text));
+}
+
+fn clock(state: &State, p: &mut Painter) {
+    if state.minutes == 0 {
+        return; // Better no time than a wrong one.
+    }
+    let mut time = Line::EMPTY;
+    time.number(state.minutes / 60 % 24, 2);
+    time.add(words!(":"));
+    time.number(state.minutes % 60, 2);
+
+    // Three letters each, starting with the day of 1 January 1970.
+    let names = |all: Words, number: u32| &all.bytes()[number as usize * 3..][..3];
+    const DAYS: Words = Words::new("ThuFriSatSunMonTueWed");
+    const MONTHS: Words = Words::new("JanFebMarAprMayJunJulAugSepOctNovDec");
+    let days = state.minutes / (24 * 60);
+    let [day, month, _] = date(days);
+    let mut line = Line::EMPTY;
+    line.add(names(DAYS, days % 7));
+    line.add(words!(" "));
+    line.number(day, 1);
+    line.add(words!(" "));
+    line.add(names(MONTHS, month - 1));
+
+    let place = state.clock();
+    let place = Rect { w: place.w - p.px(8), ..place };
+    let half = p.px(17);
+    let top = Rect::new(place.x, place.y + p.px(7), place.w, half);
+    let ink = p.colour(Role::Text);
+    p.text(Face::Caption, top, Align::Right, time.bytes(), ink);
+    p.text(Face::Caption, top.moved(0, half), Align::Right, line.bytes(), ink);
+}
+
+/// Day, month and year of a day counted from 1 January 1970.
+pub fn date(days: u32) -> [u32; 3] {
+    // Years are counted from March, so that the leap day comes last. 719,468 days
+    // lie between 1 March of the year 0 and 1 January 1970.
+    let days = days + 719_468;
+    let era = days / 146_097;
+    let day_of_era = days % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * from_march + 2) / 5 + 1;
+    let month = if from_march < 10 { from_march + 3 } else { from_march - 9 };
+    let year = era * 400 + year_of_era + (month <= 2) as u32;
+    [day, month, year]
+}
+
+// ---- Things on top of the windows ----
+
+/// The background of the start menu, menus and the switcher.
+fn panel(area: Rect, round: i32, p: &mut Painter) {
+    p.shadow(area.moved(0, p.px(6)), round, p.px(26), p.colour(Role::Shadow));
+    p.fill(area, round, p.colour(Role::Menu));
+    p.outline(area, round, 1.0, p.colour(Role::Edge));
+}
+
+fn start(state: &State, on: &Target, p: &mut Painter) {
+    let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
+    let whole = state.start_panel();
+    p.shadow(whole.moved(0, p.px(8)), p.px(10), p.px(34), p.colour(Role::Shadow));
+    p.glass(whole, p.px(10), Role::Glass);
+    p.outline(whole, p.px(10), 1.0, p.colour(Role::Edge));
+
+    let search = state.start_search();
+    let wanted = &state.search[..state.search_len as usize];
+    p.fill(search, p.px(6), p.colour(Role::Control));
+    p.outline(search, p.px(6), 1.0, p.colour(Role::Outline));
+    // The line under the box shows that typing goes here.
+    let line =
+        Rect::new(search.x + p.px(4), search.bottom() - p.px(2), search.w - p.px(8), p.px(2));
+    p.fill(line, p.px(1), p.look.accent());
+    let size = p.px(16);
+    let glass = Rect::new(search.x + p.px(12), search.y + (search.h - size) / 2, size, size);
+    p.icon(Icon::Search, glass, WEIGHT, quiet);
+    let left = glass.right() + p.px(10);
+    let typing = Rect::new(left, search.y, search.right() - left - p.px(12), search.h);
+    if wanted.is_empty() {
+        p.text(
+            Face::Body,
+            typing.moved(p.px(4), 0),
+            Align::Left,
+            words!("Type to find apps and files"),
+            quiet,
+        );
+    } else {
+        p.text(Face::Body, typing, Align::Left, wanted, text);
+    }
+    if state.caret_on() {
+        let x = min(typing.x + p.width(Face::Body, wanted), typing.right());
+        p.fill(Rect::new(x, search.y + p.px(9), max(p.px(1), 1), p.px(18)), 0, text);
+    }
+
+    let heading = Rect::new(search.x, search.bottom() + p.px(14), search.w, p.px(24));
+    let name = if wanted.is_empty() { words!("Apps") } else { words!("Results") };
+    p.text(Face::Strong, heading, Align::Left, name, text);
+
+    let foot = state.start_foot();
+    p.clip(Rect { h: whole.h - foot.h, ..whole }, 0);
+    let count = state.start_count();
+    let mut i = 0;
+    while i < count {
+        let cell = state.start_item(i);
+        if cell.w > 0 {
+            if state.choice == i {
+                // The pointer moves this highlight as well as the keyboard.
+                let pressed = state.pressed.is(Spot::StartItem, i);
+                p.fill(cell, p.px(6), p.colour(if pressed { Role::Press } else { Role::Hover }));
+                if !wanted.is_empty() {
+                    // Enter opens this one.
+                    let mark = Rect { x: cell.x, w: p.px(3), ..cell.middle(p.px(3), p.px(16)) };
+                    p.fill(mark, p.px(1), p.look.accent());
+                } else if state.by_keyboard != 0 {
+                    focus_ring(cell, p);
+                }
+            }
+            if wanted.is_empty() {
+                start_tile(state, i, cell, p);
+            } else {
+                start_row(state, i, cell, p);
+            }
+        }
+        i += 1;
+    }
+    if count == 0 {
+        let place = Rect { h: p.px(40), ..state.start_space() }.moved(p.px(4), 0);
+        p.text(Face::Body, place, Align::Left, words!("Nothing found. Try another word."), quiet);
+    }
+    p.unclip();
+
+    p.fill(Rect { x: foot.x + 1, w: foot.w - 2, h: 1, ..foot }, 0, p.colour(Role::Edge));
+    // Who is using the PC.
+    let size = p.px(32);
+    let badge = Rect::new(search.x, foot.y + (foot.h - size) / 2, size, size);
+    p.fill(badge, size / 2, p.look.accent());
+    let first = [MY_NAME.bytes()[0].to_ascii_uppercase()];
+    p.text(Face::Strong, badge, Align::Middle, first, p.look.on_accent());
+    let left = badge.right() + p.px(12);
+    let label = Rect::new(left, foot.y, search.w / 2, foot.h);
+    p.text(Face::Body, label, Align::Left, MY_NAME, text);
+    let power = state.power();
+    highlight(state, on, Target::new(Spot::Power, 0), power, p);
+    let size = p.px(18);
+    let mark = Rect::new(power.x + p.px(12), power.y + (power.h - size) / 2, size, size);
+    p.icon(Icon::Power, mark, WEIGHT, text);
+    let left = mark.right() + p.px(8);
+    let name = Rect::new(left, power.y, power.right() - left, power.h);
+    p.text(Face::Body, name, Align::Left, words!("Shut down"), text);
+}
+
+/// An app in the start menu.
+fn start_tile(state: &State, number: u32, cell: Rect, p: &mut Painter) {
+    if let Some(app) = state.start_app(number) {
+        let size = p.px(40);
+        let x = cell.x + (cell.w - size) / 2;
+        apps::icon(p, app, Rect::new(x, cell.y + p.px(12), size, size));
+        let name = Rect::new(cell.x + p.px(2), cell.y + p.px(58), cell.w - p.px(4), p.px(22));
+        p.text(Face::Caption, name, Align::Middle, app.name(), p.colour(Role::Text));
+    }
+}
+
+/// Something the search found: an app, or a file and the folder it is in.
+fn start_row(state: &State, number: u32, cell: Rect, p: &mut Painter) {
+    let size = p.px(24);
+    let picture = Rect::new(cell.x + p.px(10), cell.y + (cell.h - size) / 2, size, size);
+    let left = picture.right() + p.px(12);
+    let room = Rect { x: left, w: cell.right() - left - p.px(10), ..cell };
+    let files = &state.apps.files;
+    let mut about = Text::<PATH_TEXT>::new();
+    let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
+    let name = if let Some(app) = state.start_app(number) {
+        apps::icon(p, app, picture);
+        about.add(b"App");
+        app.name().bytes()
+    } else {
+        let id = state.start_file(number);
+        if files.is_folder(id) {
+            icon::picture(p, Icon::YellowFolder, picture);
+        } else {
+            icon::picture(p, Icon::Paper, picture);
+        }
+        if let Ok(folder) = files.parent(id) {
+            let _ = files.path(folder, Style::Windows, &mut about);
+        }
+        files.windows_name(id)
+    };
+    let half = room.w / 2;
+    p.text(Face::Body, Rect { w: half, ..room }, Align::Left, name, text);
+    let rest = Rect { x: room.x + half + p.px(8), w: room.w - half - p.px(8), ..room };
+    p.text(Face::Caption, rest, Align::Right, about.bytes(), quiet);
+}
+
+/// A short message above the taskbar.
+fn notice(state: &State, p: &mut Painter) {
+    if state.notice.is_empty() {
+        return;
+    }
+    let work = state.work();
+    let wide = p.width(Face::Body, state.notice.bytes()) + p.px(32);
+    let (w, h) = (min(wide, work.w - p.px(32)), p.px(44));
+    let area = Rect::new(work.right() - p.px(16) - w, work.bottom() - p.px(16) - h, w, h);
+    panel(area, p.px(8), p);
+    let inside = Rect { x: area.x + p.px(16), w: w - p.px(30), ..area };
+    p.text(Face::Body, inside, Align::Left, state.notice.bytes(), p.colour(Role::Text));
+}
+
+fn menu(state: &State, p: &mut Painter) {
+    panel(state.menu(), p.px(8), p);
+    let mut i = 0;
+    while i < state.menu_count() {
+        let row = state.menu_row(i);
+        let action = state.menu_item(i);
+        if state.menu_line(i) {
+            let menu = state.menu();
+            let y = row.y - p.px(5);
+            p.fill(Rect::new(menu.x + 1, y, menu.w - 2, 1), 0, p.colour(Role::Outline));
+        }
+        if state.choice == i {
+            let on = Target::new(Spot::MenuItem, i);
+            let role = if state.pressed.same(&on) { Role::Press } else { Role::Hover };
+            p.fill(row.inset(1), p.px(5), p.colour(role));
+        }
+        let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
+        let size = p.px(16);
+        let mark = Rect::new(row.x + p.px(12), row.y + (row.h - size) / 2, size, size);
+        p.icon(action.icon(state), mark, WEIGHT, text);
+        let left = mark.right() + p.px(12);
+        let name = Rect { x: left, w: row.right() - left - p.px(12), ..row };
+        p.text(Face::Body, name, Align::Left, action.name(state), text);
+        p.text(Face::Caption, name, Align::Right, action.keys(), quiet);
+        i += 1;
+    }
+}
+
+/// One window in the switcher.
+fn switch_item(state: &State, number: u32, drawn: &[[u32; 2]; WINDOWS], p: &mut Painter) {
+    let cell = state.switch_item(number);
+    if cell.w == 0 {
+        return;
+    }
+    let slot = state.switch_window(number);
+    if state.choice == number {
+        p.fill(cell, p.px(8), p.colour(Role::Hover));
+        p.outline(cell, p.px(8), p.px(3) as f32, p.look.accent());
+    }
+    let size = p.px(16);
+    let picture = Rect::new(cell.x + p.px(14), cell.y + p.px(12), size, size);
+    apps::icon(p, state.window(slot).app, picture);
+    let left = picture.right() + p.px(8);
+    let name = Rect { x: left, w: cell.right() - left - p.px(12), ..picture };
+    let mut words = Title::new();
+    apps::title(state, slot, &mut words);
+    p.text(Face::Caption, name, Align::Left, words.bytes(), p.colour(Role::Text));
+    small_window(state, slot, drawn[slot as usize], state.switch_view(cell, slot), p);
+}
+
+/// A live copy of a window, as small as `view`. If the whole window is on the screen,
+/// `drawn` says which shapes it is made of.
+fn small_window(state: &State, slot: u32, drawn: [u32; 2], view: Rect, p: &mut Painter) {
+    let area = state.window(slot).area;
+    let whole = drawn[1] > 0 && area.meet(&Rect::new(0, 0, state.screen_w, state.screen_h)) == area;
+    if whole && p.has_room(0) {
+        p.shrink(area, view);
+        p.repeat(drawn);
+        p.grow();
+    } else if p.has_room(letters(state, slot, p)) {
+        p.shrink(area, view);
+        window(state, slot, &Target::NONE, p);
+        p.grow();
+    } else {
+        let size = min(p.px(64), view.h);
+        apps::icon(p, state.window(slot).app, view.middle(size, size));
+    }
+    p.outline(view, p.px(2), 1.0, p.colour(Role::Edge));
+}
+
+// ---- The mouse pointer ----
+
+fn pointer(state: &State, p: &mut Painter) {
+    let on = hovered(state);
+    if matches!(on.spot, Spot::Edge) {
+        resize_pointer(state, on.edges, p);
+    } else if is_on_text(state, &on) {
+        text_pointer(state, p);
+    } else {
+        p.arrow(state.pointer_x, state.pointer_y);
+    }
+}
+
+/// True if a click here would put the typing mark between two letters.
+fn is_on_text(state: &State, on: &Target) -> bool {
+    let (x, y) = (state.pointer_x, state.pointer_y);
+    match on.spot {
+        Spot::StartPanel => state.start_search().contains(x, y),
+        Spot::Body => apps::is_text(state, on.index, x, y),
+        _ => false,
+    }
+}
+
+/// The upright bar that shows between which letters a click lands.
+fn text_pointer(state: &State, p: &mut Painter) {
+    let (x, y) = (state.pointer_x, state.pointer_y);
+    let (half, arm, thin) = (p.px(8), p.px(3), max(p.px(1), 1));
+    let bar = Rect::new(x, y - half, thin, 2 * half);
+    let top = Rect::new(x - arm, bar.y - thin, 2 * arm + thin, thin);
+    let bottom = Rect { y: bar.bottom(), ..top };
+    // A light edge keeps it visible on dark text and dark pages.
+    let parts = [bar, top, bottom];
+    let mut i = 0;
+    while i < 6 {
+        let part = parts[i % 3];
+        if i < 3 {
+            p.fill(part.inset(-1), 0, 0xd0ffffff);
+        } else {
+            p.fill(part, 0, 0xff15181d);
+        }
+        i += 1;
+    }
+}
+
+/// A line with an arrow head at both ends, along the way the edge can move.
+fn resize_pointer(state: &State, edges: u32, p: &mut Painter) {
+    let (dx, dy) = match edges {
+        LEFT | RIGHT => (1.0, 0.0),
+        TOP | BOTTOM => (0.0, 1.0),
+        e if e == LEFT | TOP || e == RIGHT | BOTTOM => (0.707, 0.707),
+        _ => (0.707, -0.707),
+    };
+    let size = p.scale.percent() as f32 / 100.0;
+    let (x, y) = (state.pointer_x as f32 + 0.5, state.pointer_y as f32 + 0.5);
+    let at = |along: f32, aside: f32| {
+        [x + (along * dx - aside * dy) * size, y + (along * dy + aside * dx) * size]
+    };
+    // First the dark edge, then the white middle.
+    let mut pass = 0;
+    while pass < 2 {
+        let (width, colour) = if pass == 0 { (4.2, 0xff15181d) } else { (1.9, WHITE) };
+        let mut line = |a: [f32; 2], b: [f32; 2]| {
+            p.line([a[0], a[1], b[0], b[1]], width * size, colour);
+        };
+        line(at(-9.0, 0.0), at(9.0, 0.0));
+        line(at(-9.0, 0.0), at(-5.0, 4.0));
+        line(at(-9.0, 0.0), at(-5.0, -4.0));
+        line(at(9.0, 0.0), at(5.0, 4.0));
+        line(at(9.0, 0.0), at(5.0, -4.0));
+        pass += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_right() {
+        assert_eq!(date(0), [1, 1, 1970]);
+        assert_eq!(date(59), [1, 3, 1970]);
+        assert_eq!(date(11_016), [29, 2, 2000]);
+        assert_eq!(date(11_017), [1, 3, 2000]);
+        assert_eq!(date(20_805), [18, 12, 2026]);
+        // Every day follows the one before it, for 100 years.
+        let mut last = date(0);
+        for day in 1..36_525 {
+            let now = date(day);
+            let next_day = now == [last[0] + 1, last[1], last[2]] && now[0] <= 31;
+            let next_month = now == [1, last[1] + 1, last[2]] && last[0] >= 28;
+            let next_year = now == [1, 1, last[2] + 1] && last[..2] == [31, 12];
+            assert!(next_day || next_month || next_year, "{last:?} then {now:?}");
+            last = now;
+        }
+    }
+}

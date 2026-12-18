@@ -1,0 +1,72 @@
+# A walk through the desktop itself. `tools/desktop.sh play` saves the pictures, and
+# `tools/check-desktop.sh` compares each one with the same picture made by the
+# processor. The commands are explained in desktop/tests/common/script.rs.
+screen 1600 900
+wait 1000
+move 700 420
+shot 01-desktop
+
+# Open two apps from their icons.
+double Settings
+double About this PC
+see Kept in memory only. Shutting down erases them
+move 1200 780
+shot 02-two-windows
+
+# The start menu, then a search.
+key Super
+move 700 610
+see Type to find apps and files
+shot 03-start-menu
+type gra
+see Results
+shot 04-search
+key Escape
+
+# Right-click on the desktop.
+right 1440 500
+move Personalise
+shot 05-menu
+key Escape
+
+# Drag a window to the left edge: first the preview, then let go.
+move 700 146
+down
+move 400 420
+move 0 420
+shot 06-snap-preview
+up
+shot 07-snapped
+
+hold Alt
+key Tab
+see Settings
+shot 08-alt-tab
+release Alt
+
+# Choose with the keyboard: dark, another accent colour and another wallpaper.
+key Right
+key Tab
+key Right
+key Right
+key Right
+key Right
+key Right
+key Right
+key Tab
+key Tab
+key Right
+key Right
+key Right
+shot 09-violet-dusk
+
+# Everything at 150% on a large screen.
+screen 2560 1440
+key Shift+Tab
+key Right
+key Right
+key Tab
+key Left
+key Left
+move 1700 1000
+shot 10-large

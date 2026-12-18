@@ -1,0 +1,5 @@
+# Left behind by cargo oxide
+.oxide-artifacts/
+.*.oxide-pipeline.lock
+*.ll
+*.ptx

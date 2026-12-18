@@ -1,0 +1,23 @@
+[package]
+name = "chos-net-vm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Two programs in one, both only for tools/check-net.sh:
+# - with --target x86_64-unknown-uefi, the test program for the virtual PC;
+# - otherwise, the pretend network that the virtual PCs are connected to.
+[[bin]]
+name = "chos-net-vm"
+test = false
+bench = false
+
+[dependencies]
+sha2 = { version = "=0.11.3", default-features = false }
+
+[target.'cfg(target_os = "uefi")'.dependencies]
+chos-abi = { path = "../../abi" }
+chos-bus = { path = "../bus" }
+chos-firewall = { path = "../../firewall" }
+chos-net = { path = "../net" }
+uefi = { version = "=0.42.0", default-features = false }

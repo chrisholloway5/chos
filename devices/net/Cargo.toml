@@ -1,0 +1,39 @@
+[package]
+name = "chos-net"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chos-bus = { path = "../bus" }
+chos-firewall = { path = "../../firewall" }
+
+[dev-dependencies]
+chos-abi = { path = "../../abi" }
+
+# Another TCP/IP, which ours is tested against. chos itself does not contain it.
+# Licence: 0BSD.
+[dev-dependencies.smoltcp]
+version = "=0.14.0"
+default-features = false
+features = [
+    "medium-ethernet",
+    "proto-ipv4",
+    "proto-ipv6",
+    "proto-dhcpv4",
+    "socket-tcp",
+    "socket-tcp-reno",
+    "socket-udp",
+    "socket-icmp",
+    "socket-dhcpv4",
+    "socket-dns",
+    "multicast",
+    "auto-icmp-echo-reply",
+    "iface-max-addr-count-4",
+    "iface-max-route-count-2",
+    "iface-max-multicast-group-count-8",
+    "iface-neighbor-cache-count-32",
+    "assembler-max-segment-count-32",
+    "dns-max-result-count-8",
+    "dns-max-server-count-3",
+]

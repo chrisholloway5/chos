@@ -15,6 +15,15 @@ A message is 56 bytes: an id, a call number (or a result), flags, one handle, th
 
 A queue goes one way and has 64 slots. Each side assumes the other may be hostile: messages are copied once before being checked, and impossible positions are detected.
 
+There are two ways to use the same queue, and both sides must use the same one:
+
+- **Stamped** ([`ring.rs`](../abi/src/ring.rs)): the stamp is the position, and it is written last. The reader must see the stamp before it fetches the words.
+- **Sealed** ([`ring/sealed.rs`](../abi/src/ring/sealed.rs)): the stamp is a sum over the position and all words. The reader takes all 64 bytes in one look, in any order, and if the sum is wrong the message is not complete yet. This saves the GPU a slow trip to far memory, so **the kernel uses this one**.
+
+The sum notices messages that are half written. It does not stop a program from lying in its own queue, and it does not need to.
+
+`send` also promises that the reader sees everything written before the message. `send_alone` does not, and saves a GPU about 0.4 microseconds. The kernel gives this promise for every call that another program can notice.
+
 ## Handles and capabilities
 
 A program holds a **handle**: a row number and a generation number. The kernel holds the matching **capability**: what it refers to, which bytes, and which rights.
@@ -24,8 +33,6 @@ A program holds a **handle**: a row number and a generation number. The kernel h
 - Cancelling raises the row's generation, so old handles stop working. If the numbers run out, the row is retired rather than starting again at 1.
 - A copy cannot be used until the table gives it a row of its own.
 - Each capability records the machine and the boot that issued it. A restart makes older ones stale, and a cluster needs no new format.
-
-Not built yet: the table, cancelling every copy at once, and remembering past requests (all Phase 2). Checking that both sides use the same `ABI_VERSION` comes in Phase 1, when the parts become separate files.
 
 ## System calls
 
@@ -38,5 +45,6 @@ Not built yet: the table, cancelling every copy at once, and remembering past re
 | 4 | HandleNarrow | 11 | ChannelReceive |
 | 5 | HandleRevoke | 12 | ClockRead |
 | 6 | TaskStart | 13 | Log |
+| 14 | HandleClose | 15 | Random |
 
-Only `Nop` works today. Files, network, screen and input are services outside the kernel, reached through channels. That is what keeps the kernel small.
+[The kernel core](kernel.md#using-the-calls) says how to use them. Files, network, screen and input are services outside the kernel, reached through channels. That is what keeps the kernel small.
