@@ -34,7 +34,9 @@ pub struct Slot {
 pub struct Ring {
     /// How many messages the receiver has taken. Written only by the receiver.
     taken: AtomicU64,
-    _pad: [u64; 7],
+    /// Only for [`sealed`] queues. Written once, before the queue is used.
+    key: AtomicU64,
+    _pad: [u64; 6],
     slots: [Slot; SLOTS],
 }
 
@@ -45,7 +47,8 @@ impl Ring {
     pub const fn new() -> Self {
         Ring {
             taken: AtomicU64::new(0),
-            _pad: [0; 7],
+            key: AtomicU64::new(0),
+            _pad: [0; 6],
             slots: [const {
                 Slot { stamp: AtomicU64::new(0), words: [const { AtomicU64::new(0) }; WORDS] }
             }; SLOTS],

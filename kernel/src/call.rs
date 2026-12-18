@@ -74,6 +74,17 @@ fn rights(bits: u64) -> Result<Rights, Status> {
     Rights::from_bits(bits as u32).ok_or(Status::BadArgument)
 }
 
+/// Completes a reply, and gives back what to remember of it.
+#[inline(always)]
+fn result(status: Status, reply: &mut Message) -> (u32, u64, [u64; 3]) {
+    reply.code = status as u32;
+    if status != Status::Ok {
+        reply.handle = 0;
+        reply.args = [0; 3];
+    }
+    (status as u32, reply.handle, reply.args)
+}
+
 impl Kernel {
     /// Handles one request. Returns true if there is an answer in `reply`.
     ///
@@ -81,7 +92,11 @@ impl Kernel {
     /// has ended gets no answer, and nothing is done for it.
     ///
     /// If [`reaches_others`] says so, there must be a fence before the program can see the
-    /// reply. [`Kernel::answer`] has one.
+    /// reply. [`Kernel::answer`] says when.
+    ///
+    /// A GPU thread waits 50 steps for everything it reads, but hardly longer for ten things
+    /// at once. So this first reads all it needs, and writes each thing once.
+    #[inline(always)]
     pub fn submit(
         &mut self,
         run: &mut Run,
@@ -89,35 +104,40 @@ impl Kernel {
         request: &Message,
         reply: &mut Message,
     ) -> bool {
+        let request = *request;
+        let found = &self.programs[program];
+        let (seen, last_id) = (found.requests, found.last_id);
+        let (waiting, most) = (found.waiting, found.limits.waits);
         if !self.is_running(program) {
             return false;
         }
         *reply = Message::new(request.id, Status::Ok as u32, [0; 3]);
         let words = request.to_words();
-        let seen = self.programs[program].requests;
-        if seen > 0 && request.id <= self.past(program, seen - 1).request[0] {
-            return self.answer_again(program, &words, reply);
+        if seen > 0 && request.id <= last_id {
+            return self.answer_again(program, &{ words }, reply);
         }
-        *self.past_mut(program, seen) =
-            Past { request: words, code: 0, answered: 0, handle: 0, args: [0; 3] };
         self.programs[program].requests = seen + 1;
+        self.programs[program].last_id = request.id;
 
-        let waiting = self.programs[program].waiting;
         let asking = Asking { program, before: waiting as usize, number: seen, late: false };
         self.made = 0;
-        let status = match self.perform(run, &asking, request, reply) {
+        let status = match self.perform(run, &asking, &request, reply) {
             Ok(()) => Status::Ok,
             Err(Stop::Refused(status)) => status,
-            Err(Stop::Later) if waiting >= self.programs[program].limits.waits => Status::NoSpace,
+            Err(Stop::Later) if waiting >= most => Status::NoSpace,
             Err(stop) => {
+                *self.past_mut(program, seen) =
+                    Past { request: words, code: 0, answered: 0, handle: 0, args: [0; 3] };
                 let state = if matches!(stop, Stop::Asked) { ASKED } else { NEW };
                 let deadline = self.deadline(request.time_limit_us);
                 let object = self.waits_for(program, request.handle);
-                let made = self.made;
+                let (since, made) = (self.clock, self.made);
                 let found = &mut self.programs[program];
                 found.waits[waiting as usize] = Wait {
-                    request: *request,
+                    request,
                     deadline,
+                    since,
+                    look_at: u64::MAX,
                     object,
                     number: seen,
                     state,
@@ -127,10 +147,14 @@ impl Kernel {
                 };
                 found.waiting = waiting + 1;
                 self.waiting_programs |= 1 << program;
+                if state == NEW {
+                    self.rest(program, waiting as usize);
+                }
                 return false;
             }
         };
-        self.finish(program, seen, status, reply);
+        let (code, handle, args) = result(status, reply);
+        *self.past_mut(program, seen) = Past { request: words, code, answered: 1, handle, args };
         true
     }
 
@@ -143,6 +167,7 @@ impl Kernel {
         which: usize,
         reply: &mut Message,
     ) -> bool {
+        self.unmark(program, which);
         let wait = self.programs[program].waits[which];
         let Wait { request, deadline, number, .. } = wait;
         if wait.state == ASKED {
@@ -162,7 +187,10 @@ impl Kernel {
             match self.perform(run, &asking, &request, reply) {
                 Ok(()) => Status::Ok,
                 Err(Stop::Refused(status)) => status,
-                Err(Stop::Later) if !late => return false,
+                Err(Stop::Later) if !late => {
+                    self.rest(program, which);
+                    return false;
+                }
                 Err(Stop::Later) => Status::TimedOut,
                 Err(Stop::Asked) => {
                     self.programs[program].waits[which].state = ASKED;
@@ -180,33 +208,30 @@ impl Kernel {
         if found.waiting == 0 {
             self.waiting_programs &= !(1 << program);
         }
+        self.moved_up(program, which, request.code, wait.object, status == Status::TimedOut);
         true
     }
 
     /// Writes the result down, both in the reply and for a retry.
     fn finish(&mut self, program: usize, number: u64, status: Status, reply: &mut Message) {
-        reply.code = status as u32;
-        if status != Status::Ok {
-            reply.handle = 0;
-            reply.args = [0; 3];
-        }
+        let (code, handle, args) = result(status, reply);
         // A request that waited long enough may have been pushed out by newer ones.
         if self.programs[program].requests - number > REMEMBERED as u64 {
             return;
         }
         let past = self.past_mut(program, number);
-        past.code = reply.code;
+        past.code = code;
         past.answered = 1;
-        past.handle = reply.handle;
-        past.args = reply.args;
+        past.handle = handle;
+        past.args = args;
     }
 
-    fn past(&self, program: usize, number: u64) -> &Past {
-        &self.programs[program].past[number as usize % REMEMBERED]
+    fn past_of(&self, program: usize, number: u64) -> &Past {
+        &self.past[program][number as usize % REMEMBERED]
     }
 
     fn past_mut(&mut self, program: usize, number: u64) -> &mut Past {
-        &mut self.programs[program].past[number as usize % REMEMBERED]
+        &mut self.past[program][number as usize % REMEMBERED]
     }
 
     /// Answers a request whose id is not new, without doing anything.
@@ -216,13 +241,13 @@ impl Kernel {
         let mut low = (high + 1).saturating_sub(REMEMBERED as u64);
         while low < high {
             let middle = (low + high) / 2;
-            if self.past(program, middle).request[0] < words[0] {
+            if self.past_of(program, middle).request[0] < words[0] {
                 low = middle + 1;
             } else {
                 high = middle;
             }
         }
-        let past = self.past(program, low);
+        let past = self.past_of(program, low);
         if past.request[0] != words[0] {
             let found = &self.programs[program];
             for wait in &found.waits[..found.waiting as usize] {
@@ -251,6 +276,9 @@ impl Kernel {
 
     /// The thing a waiting request is about, or zero for the inbox.
     fn waits_for(&self, program: usize, handle: u64) -> u64 {
+        if handle == 0 {
+            return 0; // Most often, and the table is far away.
+        }
         match self.lookup(program, handle) {
             Ok(row) => self.rows[row].cap.object,
             Err(_) => 0,
@@ -259,16 +287,19 @@ impl Kernel {
 
     /// Is an earlier request of the same kind still waiting for the same thing?
     fn must_queue(&self, program: usize, before: usize, code: u32, object: u64) -> bool {
-        let found = &self.programs[program];
-        for i in 0..before {
-            if found.waits[i].request.code == code && found.waits[i].object == object {
-                return true;
-            }
+        let mut must = false;
+        // Looking at all of them is quicker than to stop at the first: see `submit`.
+        for wait in &self.programs[program].waits[..before] {
+            must |= wait.request.code == code && wait.object == object;
         }
-        false
+        must
     }
 
     /// Checks one request and does it.
+    ///
+    /// The calls that are not inlined get a copy of the request, so that it can stay in the
+    /// thread's registers here.
+    #[inline(always)]
     fn perform(
         &mut self,
         run: &mut Run,
@@ -290,10 +321,10 @@ impl Kernel {
                 reply.args = *args;
                 Ok(())
             }
-            Call::PageAlloc => self.page_alloc(program, request, reply),
-            Call::PageFree => self.page_free(run, program, request),
-            Call::HandleShare => self.handle_share(run, asking, request),
-            Call::HandleNarrow => self.handle_narrow(program, request, reply),
+            Call::PageAlloc => self.page_alloc(program, &{ *request }, reply),
+            Call::PageFree => self.page_free(run, program, &{ *request }),
+            Call::HandleShare => self.handle_share(run, asking, &{ *request }),
+            Call::HandleNarrow => self.handle_narrow(program, &{ *request }, reply),
             Call::HandleRevoke => {
                 let row = self.lookup(program, request.handle)?;
                 if !self.rows[row].cap.rights.includes(Rights::REVOKE) {
@@ -312,18 +343,18 @@ impl Kernel {
                 self.announce(run);
                 Ok(())
             }
-            Call::TaskStart => self.task_start(program, request, reply),
+            Call::TaskStart => self.task_start(program, &{ *request }, reply),
             Call::TaskEnd => {
                 let row = self.lookup_as(program, request.handle, Kind::Task, Rights::WRITE)?;
                 unused(&args[1..])?;
                 if is_away(self.rows[row].cap.object) {
-                    return self.ask_home(run, asking, request, row);
+                    return self.ask_home(run, asking, &{ *request }, row);
                 }
                 self.end_task(index_of(self.rows[row].cap.object), args[0]);
                 Ok(())
             }
-            Call::Wait => self.wait(run, asking, request, reply),
-            Call::ChannelOpen => self.channel_open(run, asking, request, reply),
+            Call::Wait => self.wait(run, asking, &{ *request }, reply),
+            Call::ChannelOpen => self.channel_open(run, asking, &{ *request }, reply),
             Call::ChannelSend => {
                 let row = self.lookup_as(program, request.handle, Kind::Channel, Rights::WRITE)?;
                 let channel = self.rows[row].cap.object;
@@ -331,14 +362,14 @@ impl Kernel {
                     return Err(Stop::Later);
                 }
                 if is_away(channel) {
-                    return self.ask_home(run, asking, request, row);
+                    return self.ask_home(run, asking, &{ *request }, row);
                 }
-                match self.send(index_of(channel), args)? {
+                match self.send(index_of(channel), &{ *args })? {
                     Ready::Yes => Ok(()),
                     Ready::NotYet => Err(Stop::Later),
                 }
             }
-            Call::ChannelReceive => self.channel_receive(run, asking, request, reply),
+            Call::ChannelReceive => self.channel_receive(run, asking, &{ *request }, reply),
             Call::ClockRead => {
                 unused(&[request.handle])?;
                 unused(args)?;
@@ -348,9 +379,9 @@ impl Kernel {
             Call::Log => {
                 unused(&[request.handle])?;
                 let time = self.clock;
-                let found = &mut self.programs[program];
-                found.log[found.log_count as usize % LOG_LINES] = [time, args[0], args[1], args[2]];
-                found.log_count += 1;
+                let count = self.programs[program].log_count;
+                self.log[program][count as usize % LOG_LINES] = [time, args[0], args[1], args[2]];
+                self.programs[program].log_count = count + 1;
                 Ok(())
             }
             Call::Random => {
@@ -415,6 +446,7 @@ impl Kernel {
 
     /// Arguments: a handle to the program that gets the copy, the rights it gets, and
     /// a label of the sender's choice that the receiver will see.
+    #[inline(always)]
     fn handle_share(&mut self, run: &Run, asking: &Asking, request: &Message) -> Done {
         let program = asking.program;
         let [to, wanted, label] = request.args;
@@ -549,6 +581,7 @@ impl Kernel {
 
     /// With handle zero, takes a notice from the inbox: a handle that someone gave to
     /// this program, with its label, the giver's number, and the kind of thing.
+    #[inline(always)]
     fn channel_receive(
         &mut self,
         run: &Run,
@@ -587,12 +620,11 @@ impl Kernel {
 
     /// Is there a notice in the inbox?
     pub(crate) fn has_unseen(&self, program: usize) -> bool {
+        let mut any = 0;
         for &word in &self.programs[program].unseen {
-            if word != 0 {
-                return true;
-            }
+            any |= word;
         }
-        false
+        any != 0
     }
 
     /// Takes the next notice. Call only if there is one.

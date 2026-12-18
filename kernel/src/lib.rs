@@ -1,6 +1,6 @@
 //! The kernel core: who may touch what, who gets memory, and who runs next.
 //!
-//! All state sits in one [`Kernel`] of fixed size and is changed in place, so the
+//! All state sits in one [`Home`] of fixed size and is changed in place, so the
 //! same code runs on the GPU and on the processor, and a stopped kernel carries on
 //! from its own memory. Nothing here allocates, and no step does unlimited work.
 //! See `docs/kernel.md`.
@@ -11,8 +11,11 @@ mod channel;
 mod group;
 #[cfg(test)]
 mod group_tests;
+mod home;
 mod kernel;
+mod look;
 mod pages;
+mod place;
 mod program;
 mod random;
 #[cfg(any(test, feature = "sim"))]
@@ -23,8 +26,10 @@ mod task;
 mod tests;
 
 pub use call::reaches_others;
-pub use group::{ASKS, Board, GROUPS, MAILS, Post, World};
+pub use group::{ASKS, Board, GROUPS, MAILS, Post, World, has_news, saved_together};
+pub use home::{Home, Homes};
 pub use kernel::{Answered, Ends, Kernel, MOST_REPLIES, Port, Served};
+pub use place::find_place;
 pub use program::Limits;
 pub use random::{ENOUGH, Fresh, RESEED_US, Run, SOURCES};
 pub use task::{LEAST_US, LEVELS, Outcome, PIECE_US, Piece, STOPPED};

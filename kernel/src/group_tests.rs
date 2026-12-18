@@ -8,8 +8,13 @@ use chos_abi::capability::{Issuer, Rights};
 use chos_abi::message::Message;
 use chos_abi::ring::sealed::Sealed;
 
-use crate::sim::{Chance, Groups, check_tables, empty_groups, fresh, run_groups};
-use crate::{GIFTS, GUESTS, Kernel, Limits, Outcome, PAGE_WORDS, PROGRAMS, Post, Run, World};
+use crate::sim::{
+    Chance, Groups, OwnHomes, check_tables, copy_kernel, empty_groups, empty_kernel, fresh,
+    run_groups,
+};
+use crate::{
+    GIFTS, GUESTS, Limits, Outcome, PAGE_WORDS, Post, Run, World, find_place, saved_together,
+};
 
 const LIMITS: Limits = Limits {
     handles: 100,
@@ -24,7 +29,7 @@ const ALL: u64 = 31;
 
 /// Groups with one program each, number 0. Nothing happens in a group by itself.
 struct Town {
-    kernels: Box<[Kernel]>,
+    kernels: OwnHomes,
     runs: Vec<Run<'static>>,
     last_id: u64,
 }
@@ -124,8 +129,9 @@ impl Town {
 
     /// Gives program 0 of group `to` a handle to a program of group `about`.
     fn introduce(&mut self, about: (usize, usize), to: usize) -> u64 {
+        let to_name = self.kernels[to].name_of(0);
         let (kernel, run) = (&mut self.kernels[about.0], &self.runs[about.0]);
-        assert!(kernel.introduce_away(run, about.1, to * PROGRAMS, 7));
+        assert!(kernel.introduce_away(run, about.1, to_name, 7));
         self.turns(2);
         self.gift(to, 0)
     }
@@ -271,8 +277,9 @@ fn programs_of_other_groups_cannot_fill_a_table() {
     // Only so many programs can have gifts there at one time.
     for program in 1..=GUESTS {
         assert_eq!(town.begin(0), program);
+        let name = town.kernels[1].name_of(0);
         let (kernel, run) = (&mut town.kernels[0], &town.runs[0]);
-        assert!(kernel.introduce_away(run, program, PROGRAMS, 8));
+        assert!(kernel.introduce_away(run, program, name, 8));
         town.turns(3);
     }
     let held: u32 = town.kernels[1].programs[0].rows_held;
@@ -311,8 +318,9 @@ fn a_request_to_another_group_gives_up_when_its_time_is_over() {
 #[test]
 fn a_letter_is_taken_whole_or_not_at_all() {
     let mut town = Town::new(2);
+    let name = town.kernels[1].name_of(0);
     let (kernel, run) = (&mut town.kernels[0], &town.runs[0]);
-    assert!(kernel.introduce_away(run, 0, PROGRAMS, 7));
+    assert!(kernel.introduce_away(run, 0, name, 7));
     let slot = &run.world.incoming[1].slots[0];
     // The words of the letter, its number and the sum at the end.
     for word in slot[..13].iter().chain(&slot[14..]) {
@@ -341,8 +349,9 @@ fn rounds_for_the_last(
     let mut ends = vec![];
     for _ in 0..=greedy {
         let program = town.begin_with(0, &limits);
+        let name = town.kernels[1].name_of(0);
         let (kernel, run) = (&mut town.kernels[0], &town.runs[0]);
-        assert!(kernel.introduce_away(run, program, PROGRAMS, 9));
+        assert!(kernel.introduce_away(run, program, name, 9));
         town.turns(2);
         let friend = town.gift(1, 0);
         town.call(1, Call::ChannelOpen, friend, [1, 0, 0]).unwrap();
@@ -425,6 +434,8 @@ fn a_task_wakes_up_when_a_channel_to_another_group_closes() {
         assert!(town.kernels[0].next_piece_in(&town.runs[0]).is_none());
     }
     town.call(1, Call::HandleClose, far, [0; 3]).unwrap();
+    // Nobody tells this group, so it looks now and then.
+    town.kernels[0].set_clock(1000);
     town.turns(1);
     assert!(town.kernels[0].next_piece_in(&town.runs[0]).is_some(), "it sleeps for ever");
 }
@@ -454,6 +465,135 @@ fn a_group_that_stopped_holds_up_only_what_it_may_be_using() {
     assert!(town.kernels[0].is_free(stays), "its memory is not free");
     town.turns(3);
     assert!(town.kernels[0].is_free(0) && town.kernels[0].is_clean());
+}
+
+#[test]
+fn nobody_waits_for_a_group_that_has_left() {
+    for crashed in [false, true] {
+        let mut town = Town::new(3);
+        let to_one = town.introduce((1, 0), 0);
+        let lent = town.memory(0);
+        town.call(0, Call::HandleShare, lent, [to_one, ALL, 5]).unwrap();
+        let theirs = town.gift(1, 0);
+        town.reads(1, theirs).unwrap();
+        town.call(0, Call::HandleRevoke, lent, [0; 3]).unwrap();
+        for _ in 0..5 {
+            town.turn(0);
+            town.turn(2);
+        }
+        assert!(!town.kernels[0].is_clean(), "group 1 may still be using it");
+        if crashed {
+            town.runs[1].world.boards[1].stopped();
+        } else {
+            assert!(town.kernels[1].leave(&town.runs[1]));
+        }
+        for _ in 0..3 {
+            town.turn(0);
+        }
+        assert!(town.kernels[0].is_clean(), "its memory is never free");
+        // When it comes back, it knows that the memory is gone, and it counts again.
+        town.runs[1] = town.kernels[1].begin_in(town.runs[0].world, &fresh(&mut Chance::new(9)));
+        assert_eq!(town.reads(1, theirs), Err(Status::StaleHandle));
+        town.turns(1);
+        let lent = town.memory(0);
+        town.call(0, Call::HandleShare, lent, [to_one, ALL, 5]).unwrap();
+        town.call(0, Call::HandleRevoke, lent, [0; 3]).unwrap();
+        for _ in 0..5 {
+            town.turn(0);
+            town.turn(2);
+        }
+        assert!(!town.kernels[0].is_clean());
+        town.turn(1);
+        town.turn(0);
+        assert!(town.kernels[0].is_clean());
+    }
+}
+
+#[test]
+fn states_of_different_runs_do_not_fit_together() {
+    let mut town = Town::new(3);
+    let world = town.runs[0].world;
+    let together = |town: &Town| saved_together(town.kernels.iter(), world.boards, world.outgoing);
+    let leave = |town: &mut Town, seed: u64| {
+        let fresh = fresh(&mut Chance::new(seed));
+        for group in 0..3 {
+            town.runs[group] = town.kernels[group].begin_in(world, &fresh);
+        }
+        for group in 0..3 {
+            assert_eq!(together(town), None);
+            assert!(town.kernels[group].leave(&town.runs[group]));
+        }
+        fresh.number
+    };
+    let first = leave(&mut town, 1);
+    assert_eq!(together(&town), Some(first));
+    let mut old = empty_kernel();
+    copy_kernel(&town.kernels[1], &mut old);
+    let second = leave(&mut town, 2);
+    assert_eq!(together(&town), Some(second));
+    std::mem::swap(&mut town.kernels[1], &mut *old);
+    assert_eq!(together(&town), None, "one kernel of an older run");
+    std::mem::swap(&mut town.kernels[1], &mut *old);
+    let swap = |town: &mut Town| {
+        let mut kernels = town.kernels.iter_mut();
+        std::mem::swap(kernels.next().unwrap(), kernels.nth(1).unwrap());
+    };
+    swap(&mut town);
+    assert_eq!(together(&town), None, "two groups in the wrong place");
+    swap(&mut town);
+    let left = &world.outgoing[4].left;
+    left.store(first, Ordering::Relaxed);
+    assert_eq!(together(&town), None, "letters of an older run");
+    left.store(second, Ordering::Relaxed);
+    assert_eq!(together(&town), Some(second));
+}
+
+#[test]
+fn new_programs_go_where_there_is_least_to_do() {
+    let mut town = Town::new(4);
+    let place = |town: &Town, limits: &Limits| find_place(town.kernels.iter(), limits);
+    let limits = Limits { tasks: 2, channels: 2, ..LIMITS };
+    // Group 1 is busy, and group 3 has another program.
+    town.kernels[1].worked(30_000);
+    town.begin_with(3, &limits);
+    let mut went = [0; 4];
+    for _ in 0..12 {
+        let group = place(&town, &limits).unwrap();
+        town.begin_with(group, &limits);
+        went[group] += 1;
+    }
+    // Until they do something, a few silent ones count as much as a busy one.
+    assert_eq!(went, [5, 0, 4, 3]);
+    // What was done long ago does not count for ever.
+    town.kernels[1].set_clock(250_000);
+    assert_eq!(place(&town, &limits), Some(1));
+}
+
+#[test]
+fn a_full_group_gets_no_new_program() {
+    let mut town = Town::new(2);
+    let big = Limits { channels: 60, tasks: 0, ..LIMITS };
+    town.begin_with(0, &big);
+    assert_eq!(find_place(town.kernels.iter(), &big), Some(1));
+    town.begin_with(1, &big);
+    assert_eq!(find_place(town.kernels.iter(), &big), None);
+    // Little memory left is better than nothing.
+    let small = Limits { channels: 0, tasks: 0, pages: 10, ..LIMITS };
+    town.call(0, Call::PageAlloc, 0, [8, 0, 0]).unwrap();
+    assert_eq!(find_place(town.kernels.iter(), &small), Some(1));
+}
+
+#[test]
+fn an_introduction_does_not_reach_a_later_program_with_the_same_number() {
+    let mut town = Town::new(2);
+    let name = town.kernels[1].name_of(0);
+    assert!(town.kernels[0].introduce_away(&town.runs[0], 0, name, 7));
+    town.kernels[1].end_program_in(&town.runs[1], 0);
+    town.kernels[1].clean_in(&town.runs[1], 1000);
+    assert_eq!(town.begin(1), 0);
+    assert_ne!(town.kernels[1].name_of(0), name);
+    town.turns(3);
+    assert_eq!(town.kernels[1].programs[0].rows_held, 1, "only the handle to itself");
 }
 
 #[test]

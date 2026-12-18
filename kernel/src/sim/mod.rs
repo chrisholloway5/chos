@@ -15,10 +15,13 @@ pub use client::Client;
 pub use groups::{GroupTally, Groups, empty_groups, run_groups};
 pub use world::{Tally, run, set_taken};
 
-use std::alloc::{Layout, alloc_zeroed, handle_alloc_error};
+use std::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
+use std::ops::{Deref, DerefMut};
+use std::ptr;
 use std::sync::atomic::AtomicU64;
 
-use crate::{Fresh, Kernel};
+use crate::home::TABLE_WORDS;
+use crate::{Fresh, Home, Homes, Kernel};
 
 /// Numbers that look random but follow from the seed (splitmix64).
 #[derive(Clone)]
@@ -52,17 +55,93 @@ impl Chance {
     }
 }
 
-/// A kernel that has not been started: all zeros, and too big for the stack.
-pub fn empty_kernel() -> Box<Kernel> {
-    let layout = Layout::new::<Kernel>();
-    // SAFETY: the kernel holds only plain numbers, so zeros are a valid one, and the
-    // memory comes from the same allocator that `Box` gives it back to.
+/// Homes for this many kernels. Dropping it frees them.
+pub struct OwnHomes(Homes<'static>);
+
+impl OwnHomes {
+    pub fn empty(count: usize) -> Self {
+        // SAFETY: zeros are kernels that have not been started. The memory is freed below,
+        // and lent out only together with `self`.
+        unsafe { OwnHomes(Homes::new(zeros(Self::layout(count)).cast(), count)) }
+    }
+
+    fn layout(count: usize) -> Layout {
+        Layout::array::<Home>(count).expect("a sane size")
+    }
+}
+
+impl Drop for OwnHomes {
+    fn drop(&mut self) {
+        let layout = Self::layout(self.0.len());
+        // SAFETY: this memory came from `zeros` with the same layout.
+        unsafe { dealloc(self.0.as_mut_ptr().cast(), layout) };
+    }
+}
+
+impl Deref for OwnHomes {
+    type Target = Homes<'static>;
+
+    fn deref(&self) -> &Homes<'static> {
+        &self.0
+    }
+}
+
+impl DerefMut for OwnHomes {
+    fn deref_mut(&mut self) -> &mut Homes<'static> {
+        &mut self.0
+    }
+}
+
+/// One kernel in a home of its own.
+pub struct OwnKernel(OwnHomes);
+
+impl Deref for OwnKernel {
+    type Target = Kernel;
+
+    fn deref(&self) -> &Kernel {
+        &self.0[0]
+    }
+}
+
+impl DerefMut for OwnKernel {
+    fn deref_mut(&mut self) -> &mut Kernel {
+        &mut self.0[0]
+    }
+}
+
+fn zeros(layout: Layout) -> *mut u8 {
+    // SAFETY: nobody asks for nothing.
+    let memory = unsafe { alloc_zeroed(layout) };
+    if memory.is_null() {
+        handle_alloc_error(layout);
+    }
+    memory
+}
+
+/// A kernel that has not been started: all zeros.
+pub fn empty_kernel() -> OwnKernel {
+    OwnKernel(OwnHomes::empty(1))
+}
+
+/// Copies the whole state, as a copy of all its bytes would.
+pub fn copy_kernel(from: &Kernel, to: &mut Kernel) {
+    let home = to.home();
+    // SAFETY: both are whole kernels, and two different ones. The addresses are put back.
     unsafe {
-        let memory = alloc_zeroed(layout).cast::<Kernel>();
-        if memory.is_null() {
-            handle_alloc_error(layout);
-        }
-        Box::from_raw(memory)
+        ptr::copy_nonoverlapping(from.tables(), to.tables(), TABLE_WORDS);
+        ptr::copy_nonoverlapping(from, to, 1);
+        to.find_tables(home);
+    }
+}
+
+/// Fills a kernel with nonsense. It must not be used again after this.
+pub fn scramble(kernel: &mut Kernel) {
+    let home = kernel.home();
+    // SAFETY: any bytes are valid numbers. The addresses are put back.
+    unsafe {
+        ptr::write_bytes(kernel.tables(), 0xff, TABLE_WORDS);
+        ptr::write_bytes(kernel, 0xff, 1);
+        kernel.find_tables(home);
     }
 }
 
@@ -77,11 +156,16 @@ pub fn fresh(chance: &mut Chance) -> Fresh {
     Fresh { seeds: [seed(), seed(), seed()], number: chance.any() }
 }
 
-/// The bytes of a kernel. There is no padding in it, so they are all set.
-pub fn bytes(kernel: &Kernel) -> &[u8] {
+/// The bytes of a kernel at home, without the addresses. There is no padding in it, so they
+/// are all set.
+pub fn bytes(kernel: &Kernel) -> Vec<u8> {
+    let mut copy = OwnHomes::empty(1);
+    copy_kernel(kernel, &mut copy[0]);
+    let home = copy.as_mut_ptr();
     // SAFETY: plain numbers without padding can be read as bytes.
     unsafe {
-        std::slice::from_raw_parts(std::ptr::from_ref(kernel).cast::<u8>(), size_of::<Kernel>())
+        Kernel::forget_tables(Home::moving_part(home));
+        std::slice::from_raw_parts(home.cast::<u8>(), size_of::<Home>()).to_vec()
     }
 }
 
