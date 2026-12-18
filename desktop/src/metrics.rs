@@ -42,7 +42,8 @@ impl Metrics {
         }
     }
 
-    fn advance(&self, scale: Scale, letter: u32) -> i32 {
+    /// How far the pen moves for a letter, in 64ths of a pixel.
+    pub fn advance(&self, scale: Scale, letter: u32) -> i32 {
         self.body[scale.step as usize][font::code(letter) as usize] as i32
     }
 

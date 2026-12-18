@@ -2,6 +2,8 @@
 
 use std::cell::RefCell;
 use std::error::Error;
+use std::fs::File;
+use std::io::Read;
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -76,6 +78,17 @@ fn seconds() -> i32 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| now.as_secs() as u32 as i32)
 }
 
+/// Random numbers from Linux. Without them, games still work, but their cards depend on the
+/// clock only.
+fn seed() -> Event {
+    let mut bytes = [0; 8];
+    if let Err(error) = File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)) {
+        eprintln!("There are no random numbers for games: {error}");
+    }
+    let [code, x] = [0, 4].map(|at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()));
+    Event::new(Kind::Seed, code, x as i32, 0)
+}
+
 /// How many minutes the local clock is ahead of UTC, or zero if that is not known.
 fn time_zone() -> i32 {
     let output = std::process::Command::new("date").arg("+%z").output();
@@ -107,6 +120,7 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
     let (mut place, mut buttons, mut was_active) = ((-1, -1), [false; 2], true);
     let (mut zone, mut zone_read, mut memory_read) = (time_zone(), start, start);
     card.send(&card.memory())?;
+    card.send(&seed())?;
     let mut drawing = None;
     let (mut listener, mut counts) = (Listener::start(), [Count::default(), Count::default()]);
     while window.is_open() {

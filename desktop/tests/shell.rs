@@ -2,7 +2,7 @@
 
 mod common;
 
-use chos_desktop::apps::App;
+use chos_desktop::apps::{App, Group};
 use chos_desktop::event::key;
 use chos_desktop::geom::Rect;
 use chos_desktop::place::Action;
@@ -68,13 +68,22 @@ fn the_start_menu_has_a_list_of_all_programs() {
     let listed: Vec<_> = (0..d.start_count()).map(|i| d.start_app(i).unwrap()).collect();
     let key = |app: &App| (app.group() as u32, app.name().bytes().to_ascii_lowercase());
     assert!(listed.is_sorted_by_key(key));
-    let mut headings = d.sees("Everyday");
-    assert!(headings && !d.sees("Games"), "a heading without programs");
-    // The rest is further down.
-    d.go(centre(d.start_item(0)));
-    (0..40).for_each(|_| d.wheel(1));
-    headings &= d.sees("System");
-    assert!(headings && !d.sees("Games"));
+    // Each group that has programs has a heading, and no other has.
+    let groups = [Group::Everyday, Group::Pictures, Group::Games, Group::Ease, Group::System];
+    let mut seen = [false; 5];
+    d.go(centre(d.start_item(1)));
+    for _ in 0..40 {
+        for (group, seen) in groups.into_iter().zip(&mut seen) {
+            // "Pictures" is also the name of a folder, but none is in the list.
+            *seen |= d.sees(std::str::from_utf8(group.name().bytes()).unwrap());
+        }
+        d.wheel(1);
+    }
+    assert_eq!(seen, groups.map(|g| listed.iter().any(|app| app.group() == g)));
+    d.wheel(-40);
+    while !d.sees("About this PC") {
+        d.wheel(1);
+    }
     d.press("About this PC");
     assert_eq!((d.popup, d.window(d.active).app), (Popup::None, App::About));
     d.key(key::SUPER);

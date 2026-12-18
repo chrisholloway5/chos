@@ -25,6 +25,7 @@
 //! see milk            the picture must have this text somewhere
 //! not milk            it must not
 //! shot name           save a picture
+//! seed 7              choose which cards and mines come next
 //! captured            the picture of the screen that was asked for is ready
 //! end                 the desktop must have shut down by now
 //! ```
@@ -34,6 +35,15 @@ use std::error::Error;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{ASCII, EXTRA};
 use chos_desktop::list::{Form, List};
+
+/// The clock in scripts: 09:41:00 on 18 December 2026, one hour ahead of UTC.
+const SCRIPT_SECONDS: i32 = (20_805 * 24 * 60 + 8 * 60 + 41) * 60;
+const SCRIPT_ZONE: i32 = 60;
+
+/// Time passing in a script, `ms` after its start.
+pub fn tick(ms: u32) -> Event {
+    Event::new(Kind::Tick, ms, SCRIPT_SECONDS + (ms / 1000) as i32, SCRIPT_ZONE)
+}
 
 /// What to do with the mouse once the place is known.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -224,6 +234,10 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
             "measure" => {
                 let [all, step, colour] = numbers(rest).ok_or_else(wrong)?;
                 event(Kind::Frame, all as u32, step, colour);
+            }
+            "seed" => {
+                let [seed] = numbers(rest).ok_or_else(wrong)?;
+                event(Kind::Seed, seed as u32, 0, 0);
             }
             "captured" => event(Kind::Captured, 0, 0, 0),
             "see" => commands.push(Command::See(rest.into())),

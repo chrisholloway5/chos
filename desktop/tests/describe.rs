@@ -4,28 +4,11 @@
 mod common;
 
 use chos_desktop::apps::{self, App};
-use chos_desktop::control::{Piece, Widget};
+use chos_desktop::control::Widget;
 use chos_desktop::event::key;
 use chos_desktop::list::Form;
 use chos_desktop::state::{NONE, Popup, Spot};
-use common::{Desk, built, centre};
-
-/// The whole screen in words.
-fn tell(d: &Desk) -> String {
-    let mut all = Vec::new();
-    loop {
-        let mut piece = Piece::after(all.len());
-        let counts = d.describe_piece(&mut piece);
-        all.extend_from_slice(piece.text.bytes());
-        if all.len() >= piece.total {
-            let all = String::from_utf8(all).unwrap();
-            assert_eq!(counts.nameless, 0, "something has no name:\n{all}");
-            assert_eq!(counts.parts as usize, all.lines().count());
-            assert!(!all.contains(": ,") && !all.contains(": \n"), "an empty name:\n{all}");
-            return all;
-        }
-    }
-}
+use common::{Desk, built, centre, tell};
 
 /// Every way the desktop can look that matters here, with what it is called.
 fn sights(scale: u32) -> Vec<(String, Desk)> {
@@ -54,6 +37,70 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
         d.press(tab);
         all.push((format!("settings, {tab}"), d));
     }
+    for tab in ["Alarms", "Timer", "Stopwatch"] {
+        let mut d = desk();
+        d.open_app(App::Clock);
+        d.press("Add a city");
+        d.press("Athens");
+        d.press(tab);
+        if tab == "Alarms" {
+            d.press("New alarm");
+            all.push(("a new alarm".into(), d));
+            d = desk();
+            d.open_app(App::Clock);
+            d.press(tab);
+            d.press("New alarm");
+            d.press("Save");
+        }
+        all.push((format!("clock, {tab}"), d));
+    }
+    for view in ["Month", "Week", "Day"] {
+        let mut d = desk();
+        d.wait(10);
+        d.open_app(App::Calendar);
+        for whole in [false, false, true] {
+            d.press("New event");
+            d.type_text("Tea");
+            if whole {
+                d.press("Whole day");
+                d.press("Never");
+                d.press("Weekly");
+                if view == "Day" {
+                    all.push(("a new event".into(), d));
+                    d = desk();
+                    d.open_app(App::Calendar);
+                    break;
+                }
+            }
+            d.press("Save");
+        }
+        d.press(view);
+        all.push((format!("calendar, {view}"), d));
+    }
+    let mut d = desk();
+    d.open_app(App::Files);
+    d.with(key::CTRL, b'A' as u32);
+    d.key(key::MENU);
+    d.press("Pack into a ZIP file");
+    all.push(("packing".into(), d));
+    let mut d = desk();
+    d.open_app(App::Files);
+    d.with(key::CTRL, b'A' as u32);
+    d.key(key::MENU);
+    d.press("Pack into a ZIP file");
+    while apps::is_busy(&d) {
+        d.wait(10);
+    }
+    d.press("Unpack all");
+    while apps::is_busy(&d) {
+        d.wait(10);
+    }
+    all.push(("a ZIP file".into(), d));
+    let mut d = desk();
+    d.open_app(App::Notes);
+    d.type_text("Milk and tea");
+    d.wait(700);
+    all.push(("a note".into(), d));
     let mut d = desk();
     d.open_app(App::Editor);
     d.type_text("not saved");
