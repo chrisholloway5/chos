@@ -241,6 +241,7 @@ impl Kernel {
             self.gifts[at(giver)][program] += 1;
             let index = id % ROWS;
             owner.unseen[index / 64] |= 1 << (index % 64);
+            self.tell_inbox(program);
         }
         Ok(id)
     }
@@ -279,6 +280,7 @@ impl Kernel {
             self.dead = link(id);
         }
         self.dead_last = link(id);
+        self.look_at_tasks();
     }
 
     /// Cancels one row that is live. The caller puts it on the list of dead rows.
@@ -312,6 +314,7 @@ impl Kernel {
         if depth == 0 && is_kind(object, Kind::Task) {
             self.end_task(index_of(object), 0);
         }
+        self.tell_cancelled(id, object);
     }
 
     /// One small piece of clean-up: cancel one copy of a dead row, or free the row

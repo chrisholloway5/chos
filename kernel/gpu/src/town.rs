@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use chos_abi::call::Call;
 use chos_abi::message::Message;
 use chos_kernel::sim::{Groups, empty_groups};
-use chos_kernel::{Board, Kernel, Limits, PROGRAMS, Post};
+use chos_kernel::{Board, Home, Limits, PROGRAMS, Post};
 use cuda_core::{CudaContext, DeviceBuffer, LaunchConfig, PinnedHostBuffer};
 
 use crate::card::{ONE, fresh, fresh_words, limit_words};
@@ -71,7 +71,7 @@ fn on_processor(limits: &Limits, made: &[List], lines: &[Line]) -> Result<(), Bo
     let mut stations = vec![Station::default(); GROUPS];
     let mut replies = vec![0u64; GROUPS * LINES * REPLY_WORDS];
     let town = Town {
-        kernels: kernels.as_mut_ptr(),
+        homes: kernels.as_mut_ptr(),
         boards: boards.as_ptr(),
         posts: posts.as_ptr(),
         stations: stations.as_mut_ptr(),
@@ -85,7 +85,7 @@ fn on_processor(limits: &Limits, made: &[List], lines: &[Line]) -> Result<(), Bo
     };
     for group in 0..GROUPS {
         // SAFETY: there is room for every kernel, and this is the only thread.
-        unsafe { set_up_station(&mut *town.kernels.add(group), group, PAGES as u32, limits) };
+        unsafe { set_up_station(Home::open(town.homes.add(group)), group, PAGES as u32, limits) };
     }
     let start = Instant::now();
     while town.finished.load(Ordering::Relaxed) < town.groups {
@@ -125,13 +125,13 @@ pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
         [(1, 0), (1, 200), (8, 200), (64, 200), (256, 200), (1024, 0), (1024, 200)]
     {
         let room = |bytes: usize| DeviceBuffer::<u8>::zeroed(&stream, bytes);
-        let kernels = room(groups * size_of::<Kernel>())?;
+        let kernels = room(groups * size_of::<Home>())?;
         let boards = room(groups * size_of::<Board>())?;
         let posts = room(groups * groups * size_of::<Post>())?;
         let stations = DeviceBuffer::<u64>::zeroed(&stream, groups * size_of::<Station>() / 8)?;
         let replies = DeviceBuffer::<u64>::zeroed(&stream, groups * LINES * REPLY_WORDS)?;
         let town = Town {
-            kernels: kernels.cu_deviceptr() as *mut Kernel,
+            homes: kernels.cu_deviceptr() as *mut Home,
             boards: boards.cu_deviceptr() as *const Board,
             posts: posts.cu_deviceptr() as *const Post,
             stations: stations.cu_deviceptr() as *mut Station,

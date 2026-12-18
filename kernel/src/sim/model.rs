@@ -11,7 +11,7 @@ use chos_abi::message::Message;
 
 use crate::{
     CHANNEL_DEPTH, GIFTS, GUESTS, Kernel, LEAST_US, Limits, MAX_DEPTH, MAX_PAGES, PAGE_BYTES,
-    PERIOD_US, PROGRAMS, ROWS, STOPPED,
+    PERIOD_US, PROGRAMS, ROWS, STOPPED, Served,
 };
 
 const READ: u64 = 1;
@@ -109,7 +109,6 @@ pub struct Program {
     past: VecDeque<(Message, Option<Message>)>,
     waits: Vec<Waiting>,
     /// Where the next look at them begins, if it is not at all of them.
-    look_from: usize,
     pub itself: usize,
     pub log: Vec<(u64, [u64; 3])>,
     /// Time used in this period, plus what is still owed.
@@ -240,7 +239,6 @@ impl Model {
             limits: *limits,
             past: VecDeque::new(),
             waits: Vec::new(),
-            look_from: 0,
             itself: self.entries.len(),
             log: Vec::new(),
             used: 0,
@@ -389,22 +387,26 @@ impl Model {
 
     // Requests.
 
-    /// Follows one `serve`: `polled` looks at waiting requests, of up to `polls` that were
-    /// allowed, then `taken` new ones. `actual` holds the kernel's replies.
+    /// Follows one `serve`: looks at waiting requests, up to `polls` of them, then `taken`
+    /// new ones. `actual` holds the kernel's replies.
     pub fn serve(
         &mut self,
         kernel: &Kernel,
         program: usize,
-        (polls, polled): (u32, u32),
+        (polls, served): (u32, &Served),
         taken: &[Message],
         actual: &mut VecDeque<Message>,
     ) -> Result<(), String> {
-        // All of them from the front, or some of them from where the last look ended.
+        // All of them from the front, or whichever the kernel chose. Then the audit makes
+        // sure that it knows about the others that are ready.
         let all = polls as usize >= self.program(program).waits.len();
-        let mut kept = if all { 0 } else { self.program(program).look_from };
-        for _ in 0..polled {
-            if kept >= self.program(program).waits.len() {
-                kept = 0;
+        let mut kept = 0;
+        for _ in 0..if all { served.polled } else { served.answered } {
+            if !all {
+                let id = actual.front().ok_or("an answer is missing")?.id;
+                let waits = &self.program(program).waits;
+                let which = waits.iter().position(|wait| wait.request.id == id);
+                kept = which.ok_or(format!("an answer to nothing that waits: {id}"))?;
             }
             let wait = &self.program(program).waits[kept];
             let (request, deadline) = (wait.request, wait.deadline);
@@ -413,13 +415,15 @@ impl Model {
                 reply = Err(No(Status::TimedOut));
             }
             if reply == Err(Later) {
+                if !all {
+                    return Err(format!("{request:?} was answered too early"));
+                }
                 kept += 1;
                 continue;
             }
             self.program(program).waits.remove(kept);
             self.settle(kernel, program, &request, reply, actual)?;
         }
-        self.program(program).look_from = kept;
         for request in taken {
             self.take(kernel, program, request, actual)?;
         }

@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use chos_abi::call::Call;
 use chos_abi::message::Message;
 use chos_kernel::sim::{Chance, Client, empty_kernel, fresh};
-use chos_kernel::{Kernel, Limits};
+use chos_kernel::{Home, Kernel, Limits, Port};
 use cuda_core::{CudaContext, DeviceBuffer, LaunchConfig, PinnedHostBuffer};
 
 use crate::card::{ONE, limit_words};
-use crate::kernels::{Line, Near, gpu, set_up};
+use crate::kernels::{Line, gpu, set_up};
 
 const PROGRAMS: u32 = 8;
 const PAGES: usize = 64;
@@ -38,7 +38,7 @@ fn clean(kernel: &mut Kernel) {
 pub fn make_list(limits: &Limits, seed: u64, pages: usize, tidy: bool) -> List {
     let mut chance = Chance::new(seed);
     let mut kernel = empty_kernel();
-    set_up(&mut kernel, pages as u32, 0, limits, PROGRAMS);
+    set_up(&mut kernel, pages as u32, limits, PROGRAMS);
     let mut run = kernel.begin(&fresh(&mut chance));
     let mut clients: Vec<_> =
         (0..PROGRAMS as u64).map(|label| Client::new(&mut chance, label + 1, 10)).collect();
@@ -98,7 +98,7 @@ pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
     // The same work on one processor core, to compare with.
     let start = Instant::now();
     let mut kernel = empty_kernel();
-    set_up(&mut kernel, PAGES as u32, 0, limits, PROGRAMS);
+    set_up(&mut kernel, PAGES as u32, limits, PROGRAMS);
     let mut run = kernel.begin(&fresh(&mut Chance::new(1)));
     let mut reply = Message::new(0, 0, [0; 3]);
     for line in &made[0].0 {
@@ -113,12 +113,12 @@ pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
     let stream = context.default_stream();
     let module = gpu::load(&context)?;
     const BATCHES: u64 = 1000;
-    let near = DeviceBuffer::<u8>::zeroed(&stream, size_of::<Near>())?;
+    let ports = DeviceBuffer::<u8>::zeroed(&stream, 2 * size_of::<Port>())?;
     let costs = DeviceBuffer::<u64>::zeroed(&stream, 3)?;
     // SAFETY: one thread, and the wait comes before anything is freed.
     unsafe {
-        let near = near.cu_deviceptr() as *mut Near;
-        module.queue_cost(&stream, ONE, near, BATCHES, costs.cu_deviceptr() as *mut u64)?;
+        let ports = ports.cu_deviceptr() as *const Port;
+        module.queue_cost(&stream, ONE, ports, BATCHES, costs.cu_deviceptr() as *mut u64)?;
     }
     stream.synchronize()?;
     let costs = costs.to_host_vec(&stream)?;
@@ -133,7 +133,7 @@ pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
     let list = DeviceBuffer::from_host(&stream, words(&lines))?;
     let limits = PinnedHostBuffer::from_slice(&context, &limit_words(limits))?;
     for (threads, block) in [(1, 1), (32, 1), (32, 32), (1024, 1), (1024, 32), (4096, 1)] {
-        let kernels = DeviceBuffer::<u8>::zeroed(&stream, threads * size_of::<Kernel>())?;
+        let kernels = DeviceBuffer::<u8>::zeroed(&stream, threads * size_of::<Home>())?;
         let reply_words = size_of::<Message>() / 8;
         let replies = DeviceBuffer::<u64>::zeroed(&stream, threads * LINES * reply_words)?;
         let done = DeviceBuffer::<u64>::zeroed(&stream, threads)?;
@@ -143,12 +143,12 @@ pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
             block_dim: (block as u32, 1, 1),
             shared_mem_bytes: 0,
         };
-        let kernels_at = kernels.cu_deviceptr() as *mut Kernel;
+        let kernels_at = kernels.cu_deviceptr() as *mut Home;
         // SAFETY: there is room for every thread, and the wait comes before anything is
         // freed.
         unsafe {
             let limits = limits.as_ptr().cast();
-            module.start(&stream, shape, kernels_at, PAGES as u32, 0, limits, PROGRAMS)?;
+            module.start(&stream, shape, kernels_at, PAGES as u32, limits, PROGRAMS)?;
         }
         stream.synchronize()?;
 

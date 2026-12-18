@@ -25,7 +25,7 @@ use crate::channel::Ready;
 use crate::kernel::Kernel;
 use crate::program::{ANSWERED, NEW};
 use crate::random::Run;
-use crate::table::{Kind, Origin, away, home_of, index_of, is_away, is_kind, local};
+use crate::table::{Kind, Origin, away, home_of, index_of, is_away, is_kind, local, object};
 use crate::task::{ENDED, Piece};
 use crate::{GUESTS, Link, MAX_DEPTH, PROGRAMS, ROWS, at, link};
 
@@ -59,12 +59,15 @@ pub(crate) struct Posted {
 /// All zeros is a valid start.
 #[repr(C, align(64))]
 pub struct Board {
-    /// Everything this group was doing when `epoch` got this number is over.
+    /// Everything this group was doing when `epoch` got the number before this one is
+    /// over. Zero if this group is not running, and so uses nothing.
     passed: AtomicU64,
     /// Used only on the first board. Goes up each time a group wants to know that
     /// everybody has moved on.
     epoch: AtomicU64,
-    _pad: [u64; 6],
+    /// The run that ended last, or zero while one goes on.
+    left: AtomicU64,
+    _pad: [u64; 5],
     /// For each program, how often it has started and ended: odd while it is running.
     runs: [AtomicU64; PROGRAMS],
     /// One bit for each group that has sent mail.
@@ -95,6 +98,16 @@ pub struct Mail {
     giver: u32,
     to: u32,
     args: [u64; 3],
+}
+
+impl Board {
+    /// For a group that did not [`Kernel::leave`], because it crashed. Only if it is certain
+    /// that none of its threads runs any more. Then the others no longer wait for it
+    /// before they use memory again that it had borrowed.
+    pub fn stopped(&self) {
+        fence(Ordering::Release);
+        self.passed.store(0, Ordering::Relaxed);
+    }
 }
 
 const ASK: u32 = 1;
@@ -133,7 +146,9 @@ pub struct Post {
     line: AtomicU64,
     free_since: AtomicU64,
     tried: AtomicU64,
-    _pad: [u64; 3],
+    /// As on the board.
+    pub(crate) left: AtomicU64,
+    _pad: [u64; 2],
     /// Used only by the receiver.
     pub(crate) taken: AtomicU64,
     _pad2: [u64; 7],
@@ -270,7 +285,84 @@ impl World<'_> {
     }
 }
 
+/// Must this group look after its mail or its turn soon? For somebody who has nothing else
+/// to do, so that the kernel itself need not look so often. `epoch` is what this saw last.
+pub fn has_news(boards: &[Board], group: usize, epoch: &mut u64) -> bool {
+    let now = boards[0].epoch.load(Ordering::Relaxed);
+    let mut rings = now != *epoch;
+    *epoch = now;
+    for bell in boards[group].bells.iter().take(boards.len().div_ceil(64)) {
+        rings |= bell.load(Ordering::Relaxed) != 0;
+    }
+    rings
+}
+
+/// Are these the states of all groups after one and the same run? Only then do they fit
+/// together, and may be saved, or carry on from a copy. The run's number says which.
+pub fn saved_together<'a>(
+    kernels: impl Iterator<Item = &'a Kernel>,
+    boards: &[Board],
+    posts: &[Post],
+) -> Option<u64> {
+    let run = boards.first()?.left.load(Ordering::Relaxed);
+    let mut together = run != 0 && posts.len() == boards.len() * boards.len();
+    for board in boards {
+        together &= board.left.load(Ordering::Relaxed) == run;
+    }
+    let mut groups = 0;
+    for kernel in kernels {
+        together &= kernel.left == run && kernel.group == groups;
+        groups += 1;
+    }
+    together &= groups as usize == boards.len();
+    for post in posts {
+        together &= post.left.load(Ordering::Relaxed) == run;
+    }
+    if together { Some(run) } else { None }
+}
+
 impl Kernel {
+    /// This group begins to run. From here on, the others wait for it.
+    pub(crate) fn come_back(&mut self, run: &Run) {
+        let boards = run.world.boards;
+        if boards.is_empty() {
+            return;
+        }
+        let board = &boards[self.group as usize];
+        board.left.store(0, Ordering::Relaxed);
+        self.passed = boards[0].epoch.load(Ordering::Relaxed) + 1;
+        board.passed.store(self.passed, Ordering::Relaxed);
+        // Either whoever gives up memory now sees that we run, or we see that it was given
+        // up. The same fence is in `move_on`.
+        fence(Ordering::SeqCst);
+    }
+
+    /// The end of a run. This group uses nothing of the others any more, and they need not
+    /// wait for it until it begins again. Not while a piece runs: then it returns false.
+    ///
+    /// Once all groups have done this, a copy of all kernels, boards, posts and the pool
+    /// is a working copy: see [`saved_together`].
+    pub fn leave(&mut self, run: &Run) -> bool {
+        if self.piece != 0 {
+            return false;
+        }
+        self.left = run.number;
+        let boards = run.world.boards;
+        if boards.is_empty() {
+            return true;
+        }
+        self.announce_programs(run);
+        self.passed = 0;
+        let first = self.group as usize * boards.len();
+        for post in &run.world.outgoing[first..first + boards.len()] {
+            post.left.store(run.number, Ordering::Relaxed);
+        }
+        fence(Ordering::Release);
+        boards[self.group as usize].passed.store(0, Ordering::Relaxed);
+        boards[self.group as usize].left.store(run.number, Ordering::Relaxed);
+        true
+    }
+
     /// The number of one of this group's programs among all programs.
     pub fn number_of(&self, program: usize) -> usize {
         self.group as usize * PROGRAMS + program
@@ -280,10 +372,15 @@ impl Kernel {
 
     /// Looks at the boards if this handle depends on another group, and cancels it here
     /// if it was cancelled there. Comes before every use of a handle.
+    #[inline(always)]
     pub(crate) fn refresh(&mut self, run: &Run, program: usize, handle: u64) {
-        if run.world.boards.is_empty() {
-            return;
+        // Most groups have nothing that depends on another.
+        if self.away_first != 0 || self.far_channels != 0 {
+            self.refresh_handle(run, program, handle);
         }
+    }
+
+    fn refresh_handle(&mut self, run: &Run, program: usize, handle: u64) {
         let Ok(row) = self.lookup(program, handle) else { return };
         self.refresh_row(run, row);
         let object = self.rows[row].cap.object;
@@ -309,6 +406,10 @@ impl Kernel {
         let far = self.channels[index].far_away;
         if far != 0 && !run.world.is_alive(far) {
             self.channels[index].far_away = 0;
+            self.far_channels &= !(1 << index);
+            self.tell(object(Kind::Channel, 2 * index));
+            self.tell(object(Kind::Channel, 2 * index + 1));
+            self.look_at_tasks();
         }
     }
 
@@ -430,17 +531,33 @@ impl Kernel {
     /// Does this request still wait for a place? If not, it was answered or its time was
     /// up, or its program has ended.
     fn is_in_line(&self, token: u64) -> bool {
+        self.find_in_line(token).is_some()
+    }
+
+    fn find_in_line(&self, token: u64) -> Option<(usize, usize)> {
         let program = (token >> 56) as usize - 1;
         if !self.is_running(program) {
-            return false;
+            return None;
         }
         let found = &self.programs[program];
-        for wait in &found.waits[..found.waiting as usize] {
+        for (which, wait) in found.waits[..found.waiting as usize].iter().enumerate() {
             if wait.number == token << 8 >> 8 {
-                return wait.state == NEW;
+                return if wait.state == NEW { Some((program, which)) } else { None };
             }
         }
-        false
+        None
+    }
+
+    /// There is a free place for a question to this group.
+    fn tell_first_in_line(&mut self, run: &Run, group: usize) {
+        let groups = run.world.boards.len();
+        let post = &run.world.outgoing[self.group as usize * groups + group];
+        let first = post.line.load(Ordering::Relaxed);
+        if first != 0
+            && let Some((program, which)) = self.find_in_line(first)
+        {
+            self.mark(program, which);
+        }
     }
 
     /// Makes sure that a request can be asked elsewhere and can wait for the answer.
@@ -507,11 +624,11 @@ impl Kernel {
         }
     }
 
-    /// Like `introduce`, to whichever program of another group has this number among all
-    /// when the letter arrives. It gets the handle if it has room. Returns false if the
-    /// letter could not be sent: try again, best straight after `look_after`.
-    pub fn introduce_away(&mut self, run: &Run, about: usize, to: usize, label: u64) -> bool {
-        let group = to / PROGRAMS;
+    /// Like `introduce`, to the program of another group with this name: see
+    /// [`Kernel::name_of`]. It gets the handle if it still runs and has room. Returns false
+    /// if the letter could not be sent: try again, best straight after `look_after`.
+    pub fn introduce_away(&mut self, run: &Run, about: usize, to: u64, label: u64) -> bool {
+        let group = to as u32 as usize / PROGRAMS;
         let owner = &self.programs[about];
         let (itself, generation) = (owner.itself, owner.itself_generation);
         if group >= run.world.boards.len()
@@ -525,7 +642,8 @@ impl Kernel {
         let cap = self.rows[at(itself)].cap;
         let offer = Offer { target: 0, parent: at(itself), cap, label };
         let mut mail = self.gift(run, about, &offer);
-        mail.to = (to % PROGRAMS) as u32;
+        mail.to = to as u32 % PROGRAMS as u32;
+        mail.args[0] = to >> 32;
         self.post(run, group, &mail);
         true
     }
@@ -555,6 +673,7 @@ impl Kernel {
                 let open = &run.world.outgoing[self.group as usize * groups + from].open;
                 open.store(open.load(Ordering::Relaxed) - 1, Ordering::Relaxed);
                 self.hear(run, &mail);
+                self.tell_first_in_line(run, from);
                 continue;
             }
             let mut answer = Mail { kind: ANSWER, token: mail.token, ..NOTHING };
@@ -635,7 +754,11 @@ impl Kernel {
     /// Puts a handle from another group in the table of one of our programs.
     fn accept(&mut self, run: &Run, mail: &Mail) -> Result<usize, Status> {
         let program = mail.to as usize % PROGRAMS;
-        let known = mail.by == 0 || run.world.is_alive(mail.by);
+        let known = if mail.by == 0 {
+            mail.args[0] == self.programs[program].starts as u64
+        } else {
+            run.world.is_alive(mail.by)
+        };
         if !known || !self.is_running(program) || !run.world.is_alive(mail.parent) {
             return Err(Status::StaleHandle);
         }
@@ -696,6 +819,7 @@ impl Kernel {
             }
             if mail.code == NOT_YET {
                 wait.state = NEW;
+                self.rest(program, which);
                 return;
             }
             wait.state = ANSWERED;
@@ -706,6 +830,7 @@ impl Kernel {
                 let wait = &mut self.programs[program].waits[which];
                 wait.code = if mail.code == 0 { Status::StaleHandle as u32 } else { mail.code };
             }
+            self.mark(program, which);
             return;
         }
     }
@@ -724,6 +849,7 @@ impl Kernel {
         }
         let index = index_of(self.rows[at(row)].cap.object) / 2;
         self.channels[index].far_away = mail.by;
+        self.far_channels |= 1 << index;
         true
     }
 
@@ -738,6 +864,21 @@ impl Kernel {
         self.move_on(run);
         self.take_mail(run);
         self.sweep(run);
+    }
+
+    /// Is there more mail that this kernel knows about?
+    pub fn has_mail(&self) -> bool {
+        for &word in &self.rung {
+            if word != 0 {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Does memory wait here until all groups have moved on?
+    pub fn waits_for_others(&self) -> bool {
+        self.pages.held_first != 0
     }
 
     /// Looks at one handle that came from another group, a different one each time, and
@@ -765,7 +906,7 @@ impl Kernel {
         }
         let boards = run.world.boards;
         let epoch = &boards[0].epoch;
-        let now = epoch.load(Ordering::Relaxed);
+        let now = epoch.load(Ordering::Relaxed) + 1;
         if now != self.passed {
             self.passed = now;
             // After everything this group did, and before everything it does next.
@@ -779,6 +920,7 @@ impl Kernel {
             self.pages.held_until = self.pages.held_last;
             self.grace = epoch.fetch_add(1, Ordering::AcqRel) + 1;
             self.grace_from = 0;
+            fence(Ordering::SeqCst); // See `come_back`.
         }
         for _ in 0..8 {
             let Some(board) = boards.get(self.grace_from as usize) else {
@@ -787,7 +929,8 @@ impl Kernel {
                 self.pages.release();
                 return;
             };
-            if board.passed.load(Ordering::Relaxed) < self.grace {
+            let passed = board.passed.load(Ordering::Relaxed);
+            if passed != 0 && passed <= self.grace {
                 return;
             }
             self.grace_from += 1;
@@ -814,6 +957,7 @@ impl Kernel {
         loop {
             if let Some(index) = self.next_to_wake() {
                 // What it waits for may have been cancelled or closed in another group.
+                self.wake_from = index as u32; // Even if others are found to be due.
                 let task = &self.tasks[index];
                 self.refresh(run, task.program as usize, task.wait_handle);
             }

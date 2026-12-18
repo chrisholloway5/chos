@@ -1,4 +1,4 @@
-# Shared formats, version 2
+# Shared formats, version 3
 
 The code in [`abi/`](../abi/src) is the definition. This page explains the reasons. Any change to a layout or a number means raising `ABI_VERSION`.
 
@@ -18,9 +18,15 @@ A queue goes one way and has 64 slots. Each side assumes the other may be hostil
 There are two ways to use the same queue, and both sides must use the same one:
 
 - **Stamped** ([`ring.rs`](../abi/src/ring.rs)): the stamp is the position, and it is written last. The reader must see the stamp before it fetches the words.
-- **Sealed** ([`ring/sealed.rs`](../abi/src/ring/sealed.rs)): the stamp is a sum over the position and all words. The reader takes all 64 bytes in one look, in any order, and if the sum is wrong the message is not complete yet. This saves the GPU a slow trip to far memory, so **the kernel uses this one**.
+- **Sealed** ([`ring/sealed.rs`](../abi/src/ring/sealed.rs)): the stamp is worked out from the position, all words and a secret key. The reader takes all 64 bytes in one look, in any order, and if the stamp is wrong the message is not complete yet. This saves the GPU a slow trip to far memory, so **the kernel uses this one**.
 
-The sum notices messages that are half written. It does not stop a program from lying in its own queue, and it does not need to. It is not a signature: the sender of a message chooses some of its words, such as a label, and could choose them so that one particular mixture of two replies looks whole. We have never seen a reply arrive in such pieces, but nothing in the format rules it out. Letters between groups do not rely on the sum alone: each also has a number that is written last.
+The stamp notices messages that are half written. It does not stop a program from lying in its own queue, and it does not need to.
+
+**Each sealed queue has a key** since version 3, a random number that only its program and the kernel know. Others choose some of the words in a reply, such as a label. When everybody could work out the stamp, they could choose them so that half of one reply and half of the next looked whole. Without the key, they can only guess. The key lies in the queue itself, so a program that can read another's queue knows it too. Keeping programs out of each other's memory is a separate job.
+
+The stamp is the sum of four products. Each one multiplies two 64-bit numbers, to 128 bits, and joins both halves with "exclusive or". The numbers are the position and the seven words in order, each first mixed with the key and a fixed number. It is fast and made for this one purpose. It is not a signature, and nobody outside has reviewed it.
+
+Letters between groups do not rely on a sum alone: each also has a number that is written last.
 
 `send` also promises that the reader sees everything written before the message. `send_alone` does not, and saves a GPU about 0.4 microseconds. The kernel gives this promise for every call that another program can notice.
 

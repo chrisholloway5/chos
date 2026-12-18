@@ -7,6 +7,10 @@
 //!
 //! Both ends must use this module. The sum is there for messages that are half written,
 //! not for liars: a program can only spoil its own queue, as with the plain one.
+//!
+//! Others choose some of the words that a program gets, such as a label. With a sum that
+//! everybody can work out, they could choose them so that half of one message and half of
+//! another look whole. So each queue has a **key**, a number that only its two ends know.
 
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 
@@ -27,13 +31,13 @@ impl Sealed {
     pub const EMPTY: Sealed = Sealed { stamp: 0, message: Message::new(0, 0, [0; 3]) };
 
     /// Is this the complete message for this position?
-    pub fn fits(&self, position: u64) -> bool {
-        self.stamp == stamp(position, &self.message.to_words())
+    pub fn fits(&self, key: u64, position: u64) -> bool {
+        self.stamp == stamp(key, position, &self.message.to_words())
     }
 }
 
-/// Odd numbers (from the digits of pi), so that one changed word always changes the sum.
-pub const FACTORS: [u64; WORDS + 1] = [
+/// From the digits of pi.
+const SALT: [u64; WORDS + 1] = [
     0x243f_6a88_85a3_08d3,
     0x1319_8a2e_0370_7345,
     0xa409_3822_299f_31d1,
@@ -44,16 +48,24 @@ pub const FACTORS: [u64; WORDS + 1] = [
     0x3f84_d5b5_b547_0917,
 ];
 
-/// The stamp for these words at this position. Never zero for an empty slot: the
-/// position is counted from one.
-pub fn stamp(position: u64, words: &[u64; WORDS]) -> u64 {
-    let mut sum = (position + 1).wrapping_mul(FACTORS[0]);
-    let mut i = 0;
-    while i < WORDS {
-        sum = sum.wrapping_add(words[i].wrapping_mul(FACTORS[i + 1]));
-        i += 1;
-    }
-    sum
+/// The part of the stamp that two neighbouring words give: a product of 128 bits, folded.
+/// `pair` says which two. For the first pair, the position stands in for the stamp itself.
+///
+/// Nobody who does not know the key can tell how a change of the words changes this.
+#[inline(always)]
+pub fn share(key: u64, pair: usize, a: u64, b: u64) -> u64 {
+    let a = a ^ key ^ SALT[2 * pair];
+    let b = b ^ key.rotate_left(32) ^ SALT[2 * pair + 1];
+    let product = a as u128 * b as u128;
+    product as u64 ^ (product >> 64) as u64
+}
+
+/// The stamp for these words at this position.
+pub fn stamp(key: u64, position: u64, words: &[u64; WORDS]) -> u64 {
+    share(key, 0, position, words[0])
+        .wrapping_add(share(key, 1, words[1], words[2]))
+        .wrapping_add(share(key, 2, words[3], words[4]))
+        .wrapping_add(share(key, 3, words[5], words[6]))
 }
 
 impl Ring {
@@ -62,6 +74,12 @@ impl Ring {
     pub fn slot_words(&self, position: u64) -> &[AtomicU64; WORDS + 1] {
         // SAFETY: a slot is exactly these eight atomics, one after the other.
         unsafe { &*core::ptr::from_ref(self.slot(position)).cast() }
+    }
+
+    /// The key of this queue. Whoever sets up the queue writes it, before either end uses
+    /// it, and tells nobody else.
+    pub fn key_word(&self) -> &AtomicU64 {
+        &self.key
     }
 
     /// How many messages the receiver says it has taken.
@@ -73,6 +91,7 @@ impl Ring {
 /// The sending end. Create only one for each queue.
 pub struct Sender<'a> {
     ring: &'a Ring,
+    key: u64,
     sent: u64,
     taken: u64,
 }
@@ -80,7 +99,8 @@ pub struct Sender<'a> {
 impl<'a> Sender<'a> {
     /// `sent` is how many messages were already sent: zero for a new queue.
     pub fn new(ring: &'a Ring, sent: u64) -> Self {
-        Sender { ring, sent, taken: sent.saturating_sub(SLOTS as u64) }
+        let key = ring.key.load(Ordering::Relaxed);
+        Sender { ring, key, sent, taken: sent.saturating_sub(SLOTS as u64) }
     }
 
     /// How many more messages fit. Looks at the other side only if the answer would
@@ -116,7 +136,7 @@ impl<'a> Sender<'a> {
             slot.words[i].store(words[i], Ordering::Relaxed);
             i += 1;
         }
-        slot.stamp.store(stamp(self.sent, &words), Ordering::Relaxed);
+        slot.stamp.store(stamp(self.key, self.sent, &words), Ordering::Relaxed);
         self.sent += 1;
         Ok(())
     }
@@ -136,13 +156,14 @@ pub fn check_taken(now: u64, before: u64, sent: u64) -> Result<u64, SendError> {
 /// The receiving end. Create only one for each queue.
 pub struct Receiver<'a> {
     ring: &'a Ring,
+    key: u64,
     taken: u64,
 }
 
 impl<'a> Receiver<'a> {
     /// `taken` is how many messages were already taken: zero for a new queue.
     pub fn new(ring: &'a Ring, taken: u64) -> Self {
-        Receiver { ring, taken }
+        Receiver { ring, key: ring.key.load(Ordering::Relaxed), taken }
     }
 
     /// Takes the next message, or returns `None` if there is no complete one yet. What
@@ -166,7 +187,7 @@ impl<'a> Receiver<'a> {
             i += 1;
         }
         // The copy is checked, not the queue, so a change after this is harmless.
-        if found != stamp(self.taken, &words) {
+        if found != stamp(self.key, self.taken, &words) {
             return None;
         }
         self.taken += 1;
@@ -210,12 +231,14 @@ mod tests {
     fn empty_memory_is_an_empty_queue() {
         let ring = Ring::new();
         assert_eq!(Receiver::new(&ring, 0).receive(), None);
-        assert!(!Sealed::EMPTY.fits(0));
+        assert!(!Sealed::EMPTY.fits(0, 0));
+        assert!(!Sealed::EMPTY.fits(0x1234_5678_9abc_def1, 0));
     }
 
     #[test]
     fn a_half_written_message_is_not_taken_in_any_order() {
         // Every mixture of the old and the new contents of a slot, except all new.
+        const KEY: u64 = 0x0123_4567_89ab_cdef;
         let (old, new) = (message(5), message(5 + SLOTS as u64));
         let old_words = old.to_words();
         let new_words = new.to_words();
@@ -226,11 +249,12 @@ mod tests {
                 words[i] = pick(i + 1, old_words[i], new_words[i]);
             }
             let found = Sealed {
-                stamp: pick(0, stamp(5, &old_words), stamp(5 + SLOTS as u64, &new_words)),
+                stamp: pick(0, stamp(KEY, 5, &old_words), stamp(KEY, 5 + SLOTS as u64, &new_words)),
                 message: Message::from_words(words),
             };
             // Words that did not change may come from either.
-            assert_eq!(found.fits(5 + SLOTS as u64), found.message == new && mixture & 1 != 0);
+            let whole = found.message == new && mixture & 1 != 0;
+            assert_eq!(found.fits(KEY, 5 + SLOTS as u64), whole);
         }
     }
 
@@ -238,7 +262,40 @@ mod tests {
     fn the_same_message_again_is_a_new_message() {
         let same = message(7);
         let words = same.to_words();
-        assert_ne!(stamp(0, &words), stamp(SLOTS as u64, &words));
+        assert_ne!(stamp(1, 0, &words), stamp(1, SLOTS as u64, &words));
+    }
+
+    /// Others choose some words of a message, such as a label. Can they choose them so that
+    /// the new stamp also fits when one word is still from the message before?
+    #[test]
+    fn only_whoever_knows_the_key_can_plan_a_mixture_that_looks_whole() {
+        let (old, position) = (message(1), 1 + SLOTS as u64);
+        let looks_whole = |key: u64, guess: u64| {
+            let mut new = message(position);
+            new.args[0] = guess ^ SALT[4]; // Makes the product zero, whatever `args[1]` is.
+            let mut mixture = new;
+            mixture.args[1] = old.args[1];
+            assert_ne!(mixture, new);
+            let stamp = stamp(key, position, &new.to_words());
+            Sealed { stamp, message: mixture }.fits(key, position)
+        };
+        let key = 0xfeed_beef_0bad_cafe;
+        assert!(looks_whole(key, key));
+        for guess in 0..1000 {
+            assert!(!looks_whole(key, guess));
+        }
+    }
+
+    #[test]
+    fn both_ends_need_the_same_key() {
+        let ring = Ring::new();
+        ring.key_word().store(77, Ordering::Relaxed);
+        let (mut tx, mut rx) = (Sender::new(&ring, 0), Receiver::new(&ring, 0));
+        ring.key_word().store(78, Ordering::Relaxed);
+        let mut other = Receiver::new(&ring, 0);
+        tx.send(&message(1)).unwrap();
+        assert_eq!(other.receive(), None);
+        assert_eq!(rx.receive(), Some(message(1)));
     }
 
     #[test]
