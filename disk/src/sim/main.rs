@@ -23,6 +23,10 @@ fn plan(kind: &str, seed: u64) -> Plan {
         "deep" => {
             Plan { crashes: 300, files: 700, largest: 9_000, blocks: 16_384, ops: 4000, ..plan }
         }
+        // Half of the memory is lost again and again.
+        "forgetful" => {
+            Plan { forgetful: 400, files: 500, largest: 60_000, blocks: 16_384, ops: 4000, ..plan }
+        }
         // Larger files.
         "large" => Plan { largest: 250_000, blocks: 16_384, files: 30, ..plan },
         // A drive that is nearly always full.
@@ -77,7 +81,7 @@ fn main() {
     let number = |at: usize, or: u64| args.get(at).map_or(or, |text| text.parse().unwrap());
     let kind = args.get(1).cloned().unwrap_or("work".into());
     let (seconds, first, threads) = (number(2, 5), number(3, 1), number(4, 4));
-    if kind == "deep" || kind == "cold" {
+    if kind == "deep" || kind == "cold" || kind == "forgetful" {
         chos_disk::sim::make_nodes_smaller(540);
     }
     let next = Arc::new(AtomicU64::new(first));

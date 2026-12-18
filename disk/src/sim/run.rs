@@ -34,6 +34,8 @@ pub struct Plan {
     pub heavy: bool,
     /// See [`Drive::ignores_flush`].
     pub ignores_flush: u32,
+    /// See [`Machine::forgetful`].
+    pub forgetful: u32,
 }
 
 impl Plan {
@@ -51,6 +53,7 @@ impl Plan {
             snapshots: true,
             heavy: false,
             ignores_flush: 0,
+            forgetful: 0,
         }
     }
 }
@@ -137,6 +140,7 @@ pub fn run<const F: usize>(plan: &Plan) -> Tally {
     machine.drive.faults = plan.faults;
     machine.drive.pace = plan.pace;
     machine.drive.ignores_flush = plan.ignores_flush;
+    machine.forgetful = plan.forgetful;
     let model = Model::new(1000);
     let mut runner = Runner {
         machine,

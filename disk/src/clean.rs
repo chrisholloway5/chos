@@ -105,7 +105,7 @@ impl<const F: usize> Disk<F> {
         }
     }
 
-    /// Says 0 when only the entry in the hidden folder is left.
+    /// Says 0 if the entry in the hidden folder belongs to nothing.
     fn clear_one(&mut self, id: u64, what: u32, record: &Record) -> Result<u32, Error> {
         if what == REMOVE && record.kind == FOLDER {
             return self.clear_folder(id);
@@ -133,18 +133,27 @@ impl<const F: usize> Disk<F> {
                 }
             }
         }
-        self.look(FILES, &entry_key(Id::DOOMED, b"", id))?;
-        if what == TRIM {
-            self.enter();
-            self.save_record(id, &Record { trail: 0, ..*record })?;
-        } else {
-            self.look(FILES, &record_key(id))?;
+        if what != TRIM {
             self.forget_pages_from(id, 0);
-            self.enter();
-            self.take_out(FILES, &record_key(id))?;
+            return self.clear_record(id);
         }
+        self.look(FILES, &entry_key(Id::DOOMED, b"", id))?;
+        self.enter();
+        self.save_record(id, &Record { trail: 0, ..*record })?;
+        self.take_out(FILES, &entry_key(Id::DOOMED, b"", id))?;
         self.leave();
-        Ok(0)
+        Ok(1)
+    }
+
+    /// The last step for a file or folder: nothing of it is left.
+    fn clear_record(&mut self, id: u64) -> Result<u32, Error> {
+        self.look(FILES, &record_key(id))?;
+        self.look(FILES, &entry_key(Id::DOOMED, b"", id))?;
+        self.enter();
+        self.take_out(FILES, &record_key(id))?;
+        self.take_out(FILES, &entry_key(Id::DOOMED, b"", id))?;
+        self.leave();
+        Ok(1)
     }
 
     /// Puts the first thing that is in a deleted folder beside it.
@@ -153,13 +162,7 @@ impl<const F: usize> Disk<F> {
         let found = self.seek(&root, &entry_key(id, b"", 0))?;
         let there = match found {
             Some(found) if found.item.id == id && found.item.kind == kind::ENTRY => found,
-            _ => {
-                self.look(FILES, &record_key(id))?;
-                self.enter();
-                self.take_out(FILES, &record_key(id))?;
-                self.leave();
-                return Ok(0);
-            }
+            _ => return self.clear_record(id),
         };
         let (child, place) = (self.entry_id(&there), there.item.at);
         let mut name = crate::names::Name::new(b"");

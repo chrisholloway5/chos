@@ -144,9 +144,7 @@ impl<const F: usize> Disk<F> {
         }
         check_readable(&record, who)?;
         let depth = self.check_target(who, to.number, name)?;
-        if depth + 1 + record.below > DEPTH_MAX {
-            return Err(Error::PathTooLong);
-        }
+        let record = Record { below: self.height(id, &record, depth)?, ..record };
         let mut copying = Copying { from: id, to: to.number, who, ..Copying::NONE };
         copying.name_len = crate::block::copy(&mut copying.name, name) as u32;
         let new = self.copy_one(who, id.number, &record, Id::DOOMED, b"")?;
@@ -354,6 +352,7 @@ impl<const F: usize> Disk<F> {
         name.set(&self.copying.name[..self.copying.name_len as usize]);
         let depth = self.check_target(who, to, name.bytes())?;
         let Some(record) = self.any_record(root)? else { return Err(Error::Gone) };
+        // The target may have moved since the copy was begun.
         if depth + 1 + record.below > DEPTH_MAX {
             return Err(Error::PathTooLong);
         }

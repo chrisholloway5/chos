@@ -447,7 +447,7 @@ impl Tree {
             }
             ensure!(named.contains(id), "file {id} ({name:?}) is in no folder");
             // The way up, and how deep it is below each folder on it.
-            let (mut at, mut deep, mut hidden) = (record, 1 + record.below, false);
+            let (mut at, mut deep, mut hidden) = (record, 1, false);
             loop {
                 if at.parent >= Id::BINS {
                     break;
