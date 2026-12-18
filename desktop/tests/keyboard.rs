@@ -100,6 +100,12 @@ fn held_keys_wait_for_the_next_one() {
     press(&mut d, slot, &["A"]);
     assert_eq!(d.held, SHIFT);
     d.release(key::SHIFT);
+    // Also if it was first held on this one.
+    press(&mut d, slot, &["Shift", "B"]);
+    d.hold(key::SHIFT);
+    press(&mut d, slot, &["C"]);
+    assert_eq!(d.held, SHIFT);
+    d.release(key::SHIFT);
     press(&mut d, slot, &["Shift"]);
     let keyboard = d.order[d.count as usize - 1];
     d.title_click(keyboard, 0);

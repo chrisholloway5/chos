@@ -206,9 +206,9 @@ pub fn plan(state: &Desktop, slot: u32, body: Rect) -> Plan {
     let me = &state.apps.paint[slot as usize];
     let scale = state.scale();
     let pad = scale.px(6);
-    let [bar, options, side] = [42, 40, 84].map(|v| scale.px(v));
-    let [row, foot] = [56, 26].map(|v| scale.px(v));
+    let [bar, options, row, foot] = [42, 40, 56, 26].map(|v| scale.px(v));
     let top = body.y + bar + options;
+    let side = tool_columns(scale, body.bottom() - foot - row - top) * scale.px(TOOL) + 2 * pad;
     let rest = Rect::new(
         body.x + side,
         top,
@@ -255,10 +255,22 @@ fn place_area(canvas: &Rect, zoom: i32, area: &Rect) -> Rect {
     Rect::new(from.x, from.y, max(to.x - from.x, 1), max(to.y - from.y, 1))
 }
 
+/// The size of the button of a tool.
+const TOOL: i32 = 36;
+
+/// Two, or more if the screen is so small that five rows do not fit.
+fn tool_columns(scale: Scale, height: i32) -> i32 {
+    let count = TOOL_COUNT as i32;
+    let rows = limit(height / scale.px(TOOL), 1, count / 2);
+    (count + rows - 1) / rows
+}
+
 fn tool_place(scale: Scale, plan: &Plan, number: u32) -> Rect {
-    let size = scale.px(36);
-    let x = plan.side.x + scale.px(6) + number as i32 % 2 * size;
-    Rect::new(x, plan.side.y + number as i32 / 2 * size, size, size).inset(1)
+    let size = scale.px(TOOL);
+    let columns = tool_columns(scale, plan.side.h);
+    let (column, row) = (number as i32 % columns, number as i32 / columns);
+    let x = plan.side.x + scale.px(6) + column * size;
+    Rect::new(x, plan.side.y + row * size, size, size).inset(1)
 }
 
 /// The two colours in use: 0 is the one that draws.

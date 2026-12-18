@@ -476,7 +476,8 @@ fn clear_colours(rows: &mut Rows, bytes: &Bytes, at: usize, len: usize) {
         rows.shape.has_key = 1;
         let mut i = 0;
         while i < parts {
-            rows.shape.key[i] = bytes.number(at + 2 * i) >> 16;
+            // Only as many bits count as a colour has, whatever the others say.
+            rows.shape.key[i] = bytes.number(at + 2 * i) >> 16 & ((1 << rows.shape.depth) - 1);
             i += 1;
         }
     }
