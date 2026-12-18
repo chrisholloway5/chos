@@ -23,6 +23,7 @@
 //! see milk            the picture must have this text somewhere
 //! not milk            it must not
 //! shot name           save a picture
+//! seed 7              choose which cards and mines come next
 //! captured            the picture of the screen that was asked for is ready
 //! end                 the desktop must have shut down by now
 //! ```
@@ -214,6 +215,10 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
             "measure" => {
                 let [all, step, colour] = numbers(rest).ok_or_else(wrong)?;
                 event(Kind::Frame, all as u32, step, colour);
+            }
+            "seed" => {
+                let [seed] = numbers(rest).ok_or_else(wrong)?;
+                event(Kind::Seed, seed as u32, 0, 0);
             }
             "captured" => event(Kind::Captured, 0, 0, 0),
             "see" => commands.push(Command::See(rest.into())),

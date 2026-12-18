@@ -61,6 +61,23 @@ const fn block(at: [f32; 4], radius: f32, top: u32, bottom: u32) -> Part {
     Part { form: Form::Block, at, radius, weight: 0.0, colours: [top, bottom] }
 }
 
+/// One of the four thick lines that fill a square standing on its corner, for card suits.
+/// `place` is -3, -1, 1 or 3.
+const fn slant(x: f32, y: f32, place: f32) -> Part {
+    let (aside, along) = (place * 0.718, 2.153);
+    line(x - aside - along, y + aside - along, x - aside + along, y + aside + along).weight(2.4)
+}
+
+/// One of the five lines that fill a tall diamond. `place` goes from 0 to 1.
+const fn facet(place: f32) -> Part {
+    let (x, y) = (12.0 - 5.4 * place, 5.0 + 7.0 * place);
+    line(x, y, x + 5.4, y + 7.0).weight(2.5)
+}
+
+const fn dot(x: f32, y: f32, size: f32) -> Part {
+    line(x, y, x, y).weight(size)
+}
+
 impl Part {
     const fn weight(self, weight: f32) -> Part {
         Part { weight, ..self }
@@ -96,6 +113,8 @@ const COUNT: usize = {
 
 /// The parts of all icons in one row, and for each number where its parts start and
 /// how many there are. The GPU compiler cannot take the lists as they are above.
+// Only the two references below use this, so it is in the program only once.
+#[allow(clippy::large_const_arrays)]
 const TABLE: ([Part; COUNT], [[u32; 2]; NUMBERS]) = {
     let mut all = [PLAIN; COUNT];
     let mut spans = [[0; 2]; NUMBERS];
@@ -123,7 +142,7 @@ pub fn parts(icon: u32) -> &'static [Part] {
 }
 
 /// One more than the highest number of an icon.
-const NUMBERS: usize = 94;
+const NUMBERS: usize = 116;
 const INK: u32 = 0xff8296b2;
 const TOOTH: u32 = 0xff61738c;
 const KEY: u32 = 0xfff4fcf8;
@@ -734,6 +753,58 @@ icons! {
         line(12.0, 10.8, 13.4, 10.8).weight(1.4).colour(0xff6c5320),
         line(10.6, 12.6, 12.0, 12.6).weight(1.4).colour(0xff6c5320),
         block([10.5, 13.8, 13.5, 18.0], 0.9, 0xff8a6a2a, 0xff6c5320),
+    ]
+
+    // ---- For games ----
+
+    /// Round and back to the start.
+    Back = 109 [
+        arc(12.0, 12.5, 7.0, RIGHT, 2.5),
+        line(6.4, 16.7, 6.4, 11.6),
+        line(6.4, 16.7, 11.4, 16.7),
+    ]
+    Flag = 110 [
+        line(8.0, 4.0, 8.0, 20.5).weight(2.0),
+        line(6.0, 20.5, 12.0, 20.5).weight(2.0),
+        line(9.6, 5.4, 17.0, 8.6).weight(2.6).colour(0xffe2485a),
+        line(9.6, 7.6, 16.0, 8.8).weight(2.6).colour(0xffe2485a),
+        line(9.6, 9.8, 16.0, 9.2).weight(2.6).colour(0xffe2485a),
+        line(9.6, 12.2, 17.0, 9.0).weight(2.6).colour(0xffe2485a),
+    ]
+    Mine = 111 [
+        line(12.0, 3.0, 12.0, 21.0).weight(2.0),
+        line(3.0, 12.0, 21.0, 12.0).weight(2.0),
+        line(5.8, 5.8, 18.2, 18.2).weight(2.0),
+        line(5.8, 18.2, 18.2, 5.8).weight(2.0),
+        dot(12.0, 12.0, 12.0),
+        dot(9.8, 9.8, 2.8).colour(0xffffffff),
+    ]
+    Spade = 112 [
+        slant(12.0, 9.3, -3.0),
+        slant(12.0, 9.3, -1.0),
+        slant(12.0, 9.3, 1.0),
+        slant(12.0, 9.3, 3.0),
+        dot(9.0, 12.3, 8.5),
+        dot(15.0, 12.3, 8.5),
+        line(12.0, 13.0, 12.0, 20.4).weight(2.2),
+        line(9.4, 20.4, 14.6, 20.4).weight(1.8),
+    ]
+    Heart = 113 [
+        slant(12.0, 14.0, -3.0),
+        slant(12.0, 14.0, -1.0),
+        slant(12.0, 14.0, 1.0),
+        slant(12.0, 14.0, 3.0),
+        dot(9.0, 11.0, 8.5),
+        dot(15.0, 11.0, 8.5),
+    ]
+    Diamond = 114 [facet(0.0), facet(0.25), facet(0.5), facet(0.75), facet(1.0),]
+    Club = 115 [
+        dot(12.0, 7.6, 8.2),
+        dot(7.7, 13.6, 8.2),
+        dot(16.3, 13.6, 8.2),
+        dot(12.0, 12.0, 5.0),
+        line(12.0, 12.0, 12.0, 20.4).weight(2.2),
+        line(9.4, 20.4, 14.6, 20.4).weight(1.8),
     ]
 }
 

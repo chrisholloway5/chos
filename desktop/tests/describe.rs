@@ -4,28 +4,11 @@
 mod common;
 
 use chos_desktop::apps::{self, App};
-use chos_desktop::control::{Piece, Widget};
+use chos_desktop::control::Widget;
 use chos_desktop::event::key;
 use chos_desktop::list::Form;
 use chos_desktop::state::{NONE, Popup, Spot};
-use common::{Desk, built, centre};
-
-/// The whole screen in words.
-fn tell(d: &Desk) -> String {
-    let mut all = Vec::new();
-    loop {
-        let mut piece = Piece::after(all.len());
-        let counts = d.describe_piece(&mut piece);
-        all.extend_from_slice(piece.text.bytes());
-        if all.len() >= piece.total {
-            let all = String::from_utf8(all).unwrap();
-            assert_eq!(counts.nameless, 0, "something has no name:\n{all}");
-            assert_eq!(counts.parts as usize, all.lines().count());
-            assert!(!all.contains(": ,") && !all.contains(": \n"), "an empty name:\n{all}");
-            return all;
-        }
-    }
-}
+use common::{Desk, built, centre, tell};
 
 /// Every way the desktop can look that matters here, with what it is called.
 fn sights(scale: u32) -> Vec<(String, Desk)> {

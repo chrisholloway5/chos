@@ -9,6 +9,7 @@ use chos_shell::files::{self, Id};
 use chos_shell::text::Text;
 
 use crate::apps::{self, App};
+use crate::chance::Chance;
 use crate::font::Font;
 use crate::geom::{Rect, SCALES, Scale, limit, max, min};
 use crate::metrics::Metrics;
@@ -251,6 +252,8 @@ pub struct State {
     pub super_alone: u32,
     /// 1 if the last thing used was the keyboard, so the focus should be shown.
     pub by_keyboard: u32,
+    /// The mouse buttons that are down: 1 for the left one, 2 for the right one.
+    pub buttons: u32,
     /// What the left button went down on. It only counts if it comes up there too.
     pub pressed: Target,
     pub drag: Drag,
@@ -313,6 +316,8 @@ pub struct State {
     pub sent: [Sent; SENT],
     pub sent_count: u32,
 
+    /// Where games take their random numbers from.
+    pub chance: Chance,
     pub facts: Facts,
     pub metrics: Metrics,
     pub pictures: Pictures,

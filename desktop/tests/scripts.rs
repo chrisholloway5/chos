@@ -76,3 +76,13 @@ fn the_limits_work() {
 fn what_programs_share_works() {
     play("shared");
 }
+
+#[test]
+fn mine_finder_works() {
+    play("mines");
+}
+
+#[test]
+fn the_run_box_works() {
+    play("run");
+}
