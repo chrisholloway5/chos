@@ -5,6 +5,7 @@ mod common;
 
 use chos_desktop::apps::App;
 use chos_desktop::event::key;
+use chos_desktop::guard;
 use chos_desktop::jobs;
 use common::{Desk, script, tell};
 
@@ -316,11 +317,19 @@ fn only_administrators_change_the_system() {
     ask(&mut d, "gpasswd -d me admins", &["No longer in the group: me"]);
     ask(&mut d, "systemctl stop search", &["You may not do this."]);
     ask(&mut d, "sc create x binpath= \"echo\"", &["You are not allowed to do this."]);
-    for command in
-        ["useradd x", "groupadd x", "gpasswd -a me admins", "shutdown /s", "chown root nothing"]
-    {
+    let firewall = guard::digest(&d);
+    for command in [
+        "useradd x",
+        "groupadd x",
+        "gpasswd -a me admins",
+        "shutdown /s",
+        "chown root nothing",
+        "firewall block files",
+        "ufw disable",
+    ] {
         ask(&mut d, command, &["dministrator"]);
     }
+    assert_eq!(guard::digest(&d), firewall);
     assert_eq!(d.quit, 0);
     assert!(d.apps.jobs.is_on(jobs::SEARCH));
     // Looking is for everyone.
