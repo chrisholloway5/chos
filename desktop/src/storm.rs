@@ -19,6 +19,8 @@ const APPS: &[&[u8]] = &[
     b"about",
     b"services",
     b"system log",
+    b"scheduled",
+    b"start-up",
 ];
 const LINES: &[&[u8]] = &[
     b"ls -la /",
@@ -40,6 +42,7 @@ const LINES: &[&[u8]] = &[
     b"taskkill /im calculator",
     b"start note.txt",
     b"open .",
+    b"open ~/Pictures",
     b"cat note.txt | sort | wc",
     b"find / -name '*.txt'",
     b"exit",
@@ -55,6 +58,7 @@ const LINES: &[&[u8]] = &[
     b"sc config alerts start= disabled",
     b"schtasks /create /tn minute /tr \"echo x >> x.txt\" /sc minute /f",
     b"schtasks /run /tn recycle-bin",
+    b"schtasks /change /tn minute /sc daily /st 04:00",
     b"schtasks /delete /tn minute /f",
     b"journalctl -f",
     b"journalctl -n 5 | grep e",

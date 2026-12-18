@@ -218,6 +218,12 @@ impl Jobs {
         (&mut self.engines[self.which as usize], &mut self.page)
     }
 
+    /// Writes on `page` the file that makes a task what it is.
+    pub fn task_as_file(&mut self, t: usize) {
+        self.page.clear();
+        self.engines[self.which as usize].write_task(t, &mut self.page);
+    }
+
     /// Adds the service or task in `file`. If that fails, `fault` says why.
     pub fn install_file(&mut self, who: &Capability, fault: &mut Fault) -> bool {
         self.engines[self.which as usize].install(who, self.file.bytes(), fault)

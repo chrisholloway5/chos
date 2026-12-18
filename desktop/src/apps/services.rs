@@ -468,7 +468,7 @@ fn fact(state: &Desktop, number: u32, out: &mut Text<300>) -> Words {
         0 => {
             out.add(service.about.description.bytes());
             if out.is_empty() {
-                out.add(b"Its file does not say.");
+                out.add(b"No description.");
             }
             words!("What it does")
         }
