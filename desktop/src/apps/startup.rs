@@ -8,7 +8,6 @@ use crate::apps::{Act, App, COUNT, Group, Input, Program};
 use crate::ask::Ask;
 use crate::control::{MAIN, OFF, OWN, Part, Ui, Widget};
 use crate::draw::Painter;
-use crate::form;
 use crate::geom::{Rect, Scale, max};
 use crate::icon::Icon;
 use crate::orders::{self, add_word};
@@ -16,6 +15,8 @@ use crate::place::Action;
 use crate::state::{NONE, State as Desktop};
 use crate::table::{self, Cell, Column, Did, Table};
 use crate::theme::{GREEN, Role};
+use crate::tile;
+use crate::toolbar;
 use crate::words;
 use crate::words::Words;
 
@@ -72,7 +73,7 @@ impl Program for This {
 
     fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
         let plan = plan(p.scale, body);
-        form::paragraph(p, plan.about, about(state).bytes(), p.colour(Role::Text));
+        tile::paragraph(p, plan.about, about(state).bytes(), p.colour(Role::Text));
         table::draw::<List>(state, slot, plan.table, p);
         p.fill(Rect { h: 1, ..plan.foot }, 0, p.colour(Role::Outline));
         let pressed = state.pressed_in(slot);
@@ -292,27 +293,16 @@ fn plan(scale: Scale, body: Rect) -> Plan {
     }
 }
 
-/// From the left: turn on or off, open now, and on the right restart.
-fn button(scale: Scale, foot: Rect, number: i32) -> Rect {
-    let (w, h, pad) = (scale.px(112), scale.px(32), scale.px(16));
-    let x = match number {
-        2 => foot.right() - pad - scale.px(128),
-        _ => foot.x + pad + number * (w + scale.px(8)),
-    };
-    let w = if number == 2 { scale.px(128) } else { w };
-    Rect::new(x, foot.y + (foot.h - h) / 2, w, h)
-}
-
 fn buttons(state: &Desktop, plan: &Plan, ui: &mut Ui) {
     let scale = state.scale();
     let app = chosen(state);
     let on = state.apps.jobs.startup.has(app);
     let name = if on { words!("Turn off") } else { words!("Turn on") };
-    let turn = Part::new(Widget::Button, TURN, button(scale, plan.foot, 0));
+    let turn = Part::new(Widget::Button, TURN, toolbar::from_left(scale, plan.foot, 112, 0));
     ui.add(turn.with(MAIN), name);
     let here = app.same(App::Startup);
-    let open = Part::new(Widget::Button, OPEN, button(scale, plan.foot, 1));
+    let open = Part::new(Widget::Button, OPEN, toolbar::from_left(scale, plan.foot, 112, 1));
     ui.add(open.when(here, OFF), words!("Open now"));
-    let restart = Part::new(Widget::Button, RESTART, button(scale, plan.foot, 2));
+    let restart = Part::new(Widget::Button, RESTART, toolbar::from_right(scale, plan.foot, 128, 0));
     ui.add(restart, words!("Restart chos"));
 }

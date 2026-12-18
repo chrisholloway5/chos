@@ -25,6 +25,7 @@ use crate::place::Action;
 use crate::state::{CTRL, NONE, State as Desktop};
 use crate::table::{self, Cell, Column, Table};
 use crate::theme::{AMBER, CLOSE, Role};
+use crate::tile;
 use crate::words;
 use crate::words::Words;
 
@@ -613,7 +614,7 @@ fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     let line = Rect { h: p.px(20), ..place };
     p.text(Face::Caption, line, Align::Left, head.bytes(), p.colour(Role::Quiet));
     let rest = Rect { y: line.bottom(), h: place.h - line.h, ..place };
-    form::paragraph(p, rest, entry.text.bytes(), p.colour(Role::Text));
+    tile::paragraph(p, rest, entry.text.bytes(), p.colour(Role::Text));
     let copy = Part::new(Widget::Button, COPY, copy_place(p.scale, &plan));
     Ui::paint(p, pressed).add(copy, words!("Copy"));
 }

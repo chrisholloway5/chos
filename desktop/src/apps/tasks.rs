@@ -15,6 +15,7 @@ use crate::icon::Icon;
 use crate::place::Action;
 use crate::state::{NONE, State as Desktop, WINDOWS};
 use crate::theme::{Role, fade};
+use crate::toolbar;
 use crate::words;
 use crate::words::{Words, amount};
 
@@ -284,13 +285,6 @@ fn columns(scale: Scale, row: Rect) -> [Rect; 4] {
     ]
 }
 
-/// The two buttons: end task is 0 and on the right, switch to is 1.
-fn button(scale: Scale, plan: &Plan, number: i32) -> Rect {
-    let (w, h, pad) = (scale.px(112), scale.px(32), scale.px(16));
-    let x = plan.foot.right() - pad - w - number * (w + scale.px(8));
-    Rect::new(x, plan.foot.y + (plan.foot.h - h) / 2, w, h)
-}
-
 /// The rows in the order in which they are shown, as places in the list of tasks.
 fn sorted(state: &Desktop) -> [u32; ROWS] {
     let system = &state.apps.system;
@@ -534,9 +528,12 @@ fn foot_parts(state: &Desktop, plan: &Plan, ui: &mut Ui) {
         let hint = Part::new(Widget::Note, HINT, plan.foot).with(OWN);
         return ui.add(hint, nothing_chosen(state));
     }
-    let switch = Part::new(Widget::Button, SWITCH, button(scale, plan, 1));
+    let switch = Part::new(Widget::Button, SWITCH, toolbar::from_right(scale, plan.foot, 112, 1));
     ui.add(switch.with(MAIN), words!("Switch to"));
-    ui.add(Part::new(Widget::Button, END, button(scale, plan, 0)), words!("End task"));
+    ui.add(
+        Part::new(Widget::Button, END, toolbar::from_right(scale, plan.foot, 112, 0)),
+        words!("End task"),
+    );
 }
 
 fn nothing_chosen(state: &Desktop) -> Words {
@@ -623,7 +620,7 @@ fn draw_buttons(state: &Desktop, slot: u32, plan: &Plan, p: &mut Painter) {
         p.text(Face::Body, inside, Align::Left, nothing_chosen(state), quiet);
         return;
     }
-    let switch = button(p.scale, plan, 1);
+    let switch = toolbar::from_right(p.scale, plan.foot, 112, 1);
     foot_parts(state, plan, &mut Ui::paint(p, state.pressed_in(slot)));
     if state.apps.tasks.asked == state.apps.tasks.chosen && apps::is_unsaved(state, chosen(state)) {
         let room = Rect { w: switch.x - inside.x - p.px(8), ..inside };

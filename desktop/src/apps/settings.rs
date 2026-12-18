@@ -330,12 +330,6 @@ fn card(scale: Scale, page: Rect, number: u32) -> Rect {
     Rect::new(x, y, page.right() - scale.px(PAD) - x, scale.px(tile::HIGH))
 }
 
-/// The place for a control at the right end of a box.
-fn control(scale: Scale, card: Rect, w: i32) -> Rect {
-    let (w, h) = (scale.px(w), scale.px(32));
-    Rect::new(card.right() - scale.px(16) - w, card.y + (card.h - h) / 2, w, h)
-}
-
 // ---- Groups of choices ----
 
 /// The place after our own wallpapers, for a picture that the owner chose in Files.
@@ -434,7 +428,7 @@ fn row_parts(state: &Desktop, row: u32, card: Rect, ui: &mut Ui) {
                 Form::Number => (Widget::Number, 168),
             },
         };
-        prefs::part(state, pref, Part::new(widget, PREFS + row, control(scale, card, w)), ui);
+        prefs::part(state, pref, Part::new(widget, PREFS + row, tile::control(scale, card, w)), ui);
         return;
     }
     if ui.reads() {
@@ -453,7 +447,7 @@ fn row_parts(state: &Desktop, row: u32, card: Rect, ui: &mut Ui) {
         KEPT => state.notes.count == 0,
         _ => false,
     };
-    let part = Part::new(Widget::Button, ROWS + row, control(scale, card, 160));
+    let part = Part::new(Widget::Button, ROWS + row, tile::control(scale, card, 160));
     ui.add(part.when(off, OFF), button);
 }
 

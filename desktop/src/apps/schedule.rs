@@ -13,10 +13,9 @@ use crate::apps::{Act, App, Apps, Group, Input, Program, log};
 use crate::ask::Ask;
 use crate::clipboard::Clipboard;
 use crate::control::{Label, MAIN, OFF, OWN, Part, Ui, Widget};
-use crate::draw::{Align, Painter};
+use crate::draw::Painter;
 use crate::event::key;
 use crate::field::Field;
-use crate::font::Face;
 use crate::form::{self, Boxes};
 use crate::geom::{Rect, Scale, max};
 use crate::icon::Icon;
@@ -26,6 +25,8 @@ use crate::place::Action;
 use crate::state::{CTRL, NONE, State as Desktop};
 use crate::table::{self, Cell, Column, Did, Table};
 use crate::theme::{AMBER, CLOSE, GREEN, Role};
+use crate::tile;
+use crate::toolbar;
 use crate::words;
 use crate::words::Words;
 
@@ -541,12 +542,11 @@ struct Plan {
     foot: Rect,
 }
 
-const FACT: i32 = 22;
 const FACT_COUNT: u32 = 4;
 
 fn plan(scale: Scale, body: Rect) -> Plan {
     let foot = scale.px(56);
-    let facts = scale.px(FACT * FACT_COUNT as i32 + 24);
+    let facts = scale.px(tile::FACT * FACT_COUNT as i32 + 24);
     let facts = if body.h >= facts + scale.px(220) { facts } else { 0 };
     let below = body.bottom() - foot;
     Plan {
@@ -554,18 +554,6 @@ fn plan(scale: Scale, body: Rect) -> Plan {
         facts: Rect { y: below - facts, h: facts, ..body },
         foot: Rect { y: below, h: foot, ..body },
     }
-}
-
-fn button(scale: Scale, foot: Rect, number: i32) -> Rect {
-    let (w, h) = (scale.px(86), scale.px(32));
-    let x = foot.x + scale.px(16) + number * (w + scale.px(6));
-    Rect::new(x, foot.y + (foot.h - h) / 2, w, h)
-}
-
-fn fact_row(scale: Scale, facts: Rect, number: u32) -> Rect {
-    let (pad, h) = (scale.px(16), scale.px(FACT));
-    let y = facts.y + scale.px(12) + number as i32 * h;
-    Rect::new(facts.x + pad, y, max(facts.w - 2 * pad, 0), h)
 }
 
 // ---- Drawing ----
@@ -602,7 +590,7 @@ fn list_buttons(state: &Desktop, plan: &Plan, ui: &mut Ui) {
             _ => words!("Delete"),
         };
         let can = id == NEW || here.is_some() && (id != EDIT || edits);
-        let part = Part::new(Widget::Button, id, button(scale, plan.foot, i));
+        let part = Part::new(Widget::Button, id, toolbar::from_left(scale, plan.foot, 86, i));
         ui.add(part.when(!can, OFF).when(id == NEW, MAIN), name);
         i += 1;
     }
@@ -676,7 +664,7 @@ fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
         while i < FACT_COUNT {
             let mut text = Text::new();
             let name = fact(state, t, i, &mut text);
-            let part = Part::new(Widget::Note, FACTS + i, fact_row(scale, plan.facts, i));
+            let part = Part::new(Widget::Note, FACTS + i, tile::fact_row(scale, plan.facts, i));
             ui.add_with(part.with(OWN), name.bytes(), text.bytes());
             i += 1;
         }
@@ -713,11 +701,8 @@ fn draw_facts(state: &Desktop, plan: &Plan, p: &mut Painter) {
     while i < FACT_COUNT {
         let mut text = Text::new();
         let name = fact(state, t, i, &mut text);
-        let row = fact_row(p.scale, plan.facts, i);
-        let left = p.px(110);
-        p.text(Face::Body, Rect { w: left, ..row }, Align::Left, name, p.colour(Role::Quiet));
-        let rest = Rect { x: row.x + left, w: max(row.w - left, 0), ..row };
-        p.text(Face::Body, rest, Align::Left, text.bytes(), p.colour(Role::Text));
+        let row = tile::fact_row(p.scale, plan.facts, i);
+        tile::fact(p, row, name, text.bytes());
         i += 1;
     }
 }

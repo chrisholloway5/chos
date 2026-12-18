@@ -4,7 +4,7 @@
 use crate::control::{OFF, Part, Ui, Widget};
 use crate::draw::{Align, Painter};
 use crate::font::Face;
-use crate::geom::Rect;
+use crate::geom::{Rect, Scale};
 use crate::icon::Icon;
 use crate::state::State;
 use crate::theme::Role;
@@ -87,6 +87,21 @@ pub fn under(state: &State, row: Rect, tools: &[Tool], p: &Painter) -> Words {
         i += 1;
     }
     words!("")
+}
+
+/// A button in the strip at the bottom of a window, `number` places from its left end. `w` is
+/// how wide it is at 100%.
+pub fn from_left(scale: Scale, strip: Rect, w: i32, number: i32) -> Rect {
+    let (w, h) = (scale.px(w), scale.px(32));
+    let x = strip.x + scale.px(16) + number * (w + scale.px(8));
+    Rect::new(x, strip.y + (strip.h - h) / 2, w, h)
+}
+
+/// The same from its right end.
+pub fn from_right(scale: Scale, strip: Rect, w: i32, number: i32) -> Rect {
+    let (w, h) = (scale.px(w), scale.px(32));
+    let x = strip.right() - scale.px(16) - w - number * (w + scale.px(8));
+    Rect::new(x, strip.y + (strip.h - h) / 2, w, h)
 }
 
 /// The line at the bottom of a window, with something to say on the left and on the right.

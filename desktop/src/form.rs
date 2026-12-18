@@ -78,27 +78,3 @@ pub fn draw(
         p.text(Face::Body, inside, Align::Left, field.bytes(), p.colour(Role::Text));
     }
 }
-
-/// Writes text on as many lines as it needs, between words, as far as there is room.
-pub fn paragraph(p: &mut Painter, area: Rect, text: &[u8], colour: u32) {
-    let h = p.px(20);
-    let mut line = Rect { h, ..area };
-    let mut from = 0;
-    while from < text.len() && line.bottom() <= area.bottom() {
-        // The last line takes all that is left, and is cut off with "…" if it is too long.
-        let last = line.bottom() + h > area.bottom();
-        let (mut end, mut at) = (text.len(), from);
-        while !last && at <= text.len() {
-            if at == text.len() || text[at] == b' ' {
-                if end != text.len() && p.width(Face::Body, &text[from..at]) > area.w {
-                    break;
-                }
-                end = at;
-            }
-            at += 1;
-        }
-        p.text(Face::Body, line, Align::Left, &text[from..end], colour);
-        from = end + 1;
-        line = line.moved(0, h);
-    }
-}

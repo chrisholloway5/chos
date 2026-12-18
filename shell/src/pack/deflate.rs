@@ -4,7 +4,7 @@
 //! Like [`super::inflate`] it works in small steps: give it input with [`Deflater::feed`],
 //! call [`Deflater::step`], and take [`Deflater::out`] before the next step.
 
-use super::inflate::{Progress, fixed_length};
+use super::inflate::{ORDER, Progress, fixed_length};
 use crate::text::copy;
 
 /// Input is kept in a ring, so that repeats and the current block can still be reached.
@@ -95,8 +95,6 @@ pub struct Deflater {
     out_len: u32,
     out: [u8; OUT],
 }
-
-static ORDER: [u8; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
 impl Scratch {
     /// Sorts the symbols that are used by how often, and returns how many there are.

@@ -131,8 +131,7 @@ fn unpack(inflater: &mut Inflater, data: &[u8], random: &mut Random) -> Option<(
             Progress::Hungry => {
                 let most = (data.len() - at).min(512);
                 let count = if most > 1 { 1 + random.below(most) } else { most };
-                inflater.feed(&data[at..at + count]);
-                at += count;
+                at += inflater.feed(&data[at..at + count]);
             }
             Progress::Done => return Some((out, data.len() - at + inflater.unused() as usize)),
             Progress::Broken => return None,
