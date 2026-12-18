@@ -1,5 +1,5 @@
 # Patience: with the keyboard and the mouse, light and dark, large and small.
-seed 5
+seed 618615
 wait 20
 open Patience
 wait 20

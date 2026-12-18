@@ -37,6 +37,28 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
         d.press(tab);
         all.push((format!("settings, {tab}"), d));
     }
+    for tab in ["Alarms", "Timer", "Stopwatch"] {
+        let mut d = desk();
+        d.open_app(App::Clock);
+        d.press("Add a city");
+        d.press("Athens");
+        d.press(tab);
+        if tab == "Alarms" {
+            d.press("New alarm");
+            all.push(("a new alarm".into(), d));
+            d = desk();
+            d.open_app(App::Clock);
+            d.press(tab);
+            d.press("New alarm");
+            d.press("Save");
+        }
+        all.push((format!("clock, {tab}"), d));
+    }
+    let mut d = desk();
+    d.open_app(App::Notes);
+    d.type_text("Milk and tea");
+    d.wait(700);
+    all.push(("a note".into(), d));
     let mut d = desk();
     d.open_app(App::Editor);
     d.type_text("not saved");
