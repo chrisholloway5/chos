@@ -16,10 +16,8 @@ use crate::{Link, MAX_ORDER, MAX_PAGES, PAGE_BYTES, PAGE_WORDS, ZERO_WORDS, at, 
 pub(crate) const INSIDE: u32 = 0;
 pub(crate) const UNUSED: u32 = 1;
 pub(crate) const OWNED: u32 = 2;
-/// Given back, but not zeroed yet.
+/// Given back, but not zeroed yet. Another group may still be using it.
 pub(crate) const DIRTY: u32 = 3;
-/// The same, and another group may still be using it.
-pub(crate) const HELD: u32 = 4;
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -42,8 +40,15 @@ pub(crate) struct Pages {
     /// Blocks waiting to be zeroed, oldest first.
     pub dirty_first: Link,
     pub dirty_last: Link,
+    /// Blocks that other groups may still be using, oldest first. They have a line of
+    /// their own, so that they hold up nothing else.
+    pub held_first: Link,
+    pub held_last: Link,
+    /// The last one of those that the groups are being asked about now.
+    pub held_until: Link,
     /// How far the first dirty block has been zeroed.
     pub zeroed_words: u32,
+    _pad: u32,
     pub pages: [Page; MAX_PAGES],
 }
 
@@ -59,14 +64,20 @@ impl Pages {
         }
     }
 
-    /// Is the next block to be zeroed one that another group may still be using?
-    pub fn is_held(&self) -> bool {
-        self.dirty_first != 0 && self.pages[at(self.dirty_first)].state == HELD as u16
-    }
-
-    /// Nobody uses that block any more.
+    /// Nobody uses the held blocks up to `held_until` any more, so they can be zeroed.
     pub fn release(&mut self) {
-        self.pages[at(self.dirty_first)].state = DIRTY as u16;
+        let (first, last) = (self.held_first, self.held_until);
+        self.held_first = self.pages[at(last)].next;
+        if self.held_first == 0 {
+            self.held_last = 0;
+        }
+        self.pages[at(last)].next = 0;
+        if self.dirty_last != 0 {
+            self.pages[at(self.dirty_last)].next = first;
+        } else {
+            self.dirty_first = first;
+        }
+        self.dirty_last = last;
     }
 
     fn add_free(&mut self, page: usize, order: u32) {
@@ -155,20 +166,26 @@ impl Kernel {
         Ok(page)
     }
 
-    /// Puts a block in line to be zeroed.
+    /// Puts a block in line to be zeroed. If it was `lent` to other groups, it must first
+    /// wait until they have finished with it.
     pub(crate) fn throw_away(&mut self, page: usize, lent: bool) {
         let pages = &mut self.pages;
         if pages.pages[page].state != OWNED as u16 {
             return; // Never free anything twice.
         }
-        pages.pages[page].state = if lent { HELD } else { DIRTY } as u16;
+        pages.pages[page].state = DIRTY as u16;
         pages.pages[page].next = 0;
-        if pages.dirty_last != 0 {
-            pages.pages[at(pages.dirty_last)].next = link(page);
+        let (first, last) = if lent {
+            (&mut pages.held_first, &mut pages.held_last)
         } else {
-            pages.dirty_first = link(page);
+            (&mut pages.dirty_first, &mut pages.dirty_last)
+        };
+        if *last != 0 {
+            pages.pages[at(*last)].next = link(page);
+        } else {
+            *first = link(page);
         }
-        pages.dirty_last = link(page);
+        *last = link(page);
     }
 
     /// Memory that must be zeroed next: its first word and how many, at most `most`.
@@ -177,7 +194,7 @@ impl Kernel {
     /// the pool, or let other threads do this part and report it to `zeroed`.
     pub fn dirty(&self, most: usize) -> Option<(usize, usize)> {
         // Memory is left alone while a piece runs, which may still use it.
-        if self.pages.dirty_first == 0 || self.piece != 0 || self.pages.is_held() {
+        if self.pages.dirty_first == 0 || self.piece != 0 {
             return None;
         }
         let page = at(self.pages.dirty_first);

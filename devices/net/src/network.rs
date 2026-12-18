@@ -460,7 +460,9 @@ impl Network {
         self.connections.forget(self.now, program, handle)
     }
 
-    /// A program has stopped. Ends everything it had, and tells the other computers.
+    /// A program has stopped. Ends everything it had, and tells the other computers. What
+    /// it sent before it closed a connection still arrives, if that takes no more than a
+    /// few seconds. UDP messages only leave if there was a [`Network::poll`] after them.
     ///
     /// Do not tell the firewall yourself: it must still let those last messages out. It
     /// hears about it here, or from [`Network::poll`] as soon as they have left.

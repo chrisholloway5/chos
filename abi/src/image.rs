@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn layout_never_moves_by_accident() {
         let bytes = signed(&GOOD);
-        assert_eq!(&bytes[..16], b"chos-os\0\x02\0\0\0\x01\0\0\0");
+        assert_eq!(&bytes[..16], b"chos-os\0\x02\0\0\0\x02\0\0\0");
         assert_eq!(&bytes[16..24], &[0xe8, 3, 0, 0, 0, 0, 0, 0]);
         assert_eq!(&bytes[24..56], &[0xab; 32]);
         assert_eq!(&bytes[56..64], &[7, 0, 0, 0, 0, 0, 0, 0]);

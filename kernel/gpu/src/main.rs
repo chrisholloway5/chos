@@ -125,6 +125,23 @@ fn speed_from_pc() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// One program on the PC asks, while all others wait for things that never come.
+fn speed_among_waiting() -> Result<(), Box<dyn Error>> {
+    for programs in [2, 8] {
+        let who = Who { on_pc: programs, ..Who::default() };
+        let card = Card::start(&SPEED_LIMITS, 1024, who)?;
+        let mut live = Live::new(card, &SPEED_LIMITS, programs, 3, false);
+        live.wait_in_vain(SPEED_LIMITS.waits)?;
+        println!("{programs} program(s) on the PC, all but one with 8 requests that wait for ever");
+        let times = live.one_at_a_time(Work::Same(Call::Nop), 10_000)?;
+        let times = times.iter().map(|time| time.as_nanos() as u64).collect();
+        show("empty, one at a time", times);
+        live.finish()?;
+        show_parts(&live.card)?;
+    }
+    Ok(())
+}
+
 /// Programs on the GPU ask for things. Every answer is checked.
 fn speed_from_gpu() -> Result<(), Box<dyn Error>> {
     for (on_gpu, window) in [(1, 0), (8, 0), (8, 1), (8, 8), (16, 8), (1, 48), (8, 48)] {
@@ -161,6 +178,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("test") => test()?,
         Some("speed") => {
             speed_from_pc()?;
+            speed_among_waiting()?;
             speed_from_gpu()?;
         }
         Some("many") => many::run(&LIMITS)?,

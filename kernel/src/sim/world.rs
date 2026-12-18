@@ -277,14 +277,17 @@ impl World {
         let room = (SLOTS as u64 + side.read - side.received) as usize;
         let expected = side.arrived.len().min(BATCH as usize);
         let mut ends = self.kernel.ends(&side.port, program);
-        let served = self.kernel.serve(&mut self.run, &mut ends, program, WAITS as u32, BATCH);
+        // Now and then there is only time for a few of the waiting requests.
+        let few = self.chance.percent(30);
+        let polls = if few { self.chance.below(4) as u32 } else { WAITS as u32 };
+        let served = self.kernel.serve(&mut self.run, &mut ends, program, polls, BATCH);
         // The kernel looks at the far side of the queue once it has filled it.
         let ended = !self.kernel.is_running(program);
         if ended != side.broken && (ended || side.received >= SLOTS as u64) {
             return Err(format!("program {program}: queue broken {}, ended {ended}", side.broken));
         }
         let enough = !side.broken && waiting + expected <= room;
-        if enough && (served.polled, served.taken) != (waiting as u32, expected as u32) {
+        if enough && (served.polled, served.taken) != (polls.min(waiting as u32), expected as u32) {
             return Err(format!("program {program}: {waiting}, {expected} to do, did {served:?}"));
         }
 
@@ -302,7 +305,7 @@ impl World {
         set_taken(&side.port, if side.broken { u64::MAX } else { side.read });
         let taken: Vec<_> = side.arrived.drain(..served.taken as usize).collect();
         let told = actual.clone();
-        self.model.serve(&self.kernel, program, served.polled, &taken, &mut actual)?;
+        self.model.serve(&self.kernel, program, (polls, served.polled), &taken, &mut actual)?;
         self.look_at_new_memory()?;
         // Before clean-up: a gift may be cancelled in the batch that made it.
         audit::place_gifts(&self.kernel, &mut self.model)?;

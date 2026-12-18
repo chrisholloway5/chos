@@ -147,6 +147,8 @@ planted)
         '// It does not get back the turns it missed.
             self.program_time[program] = self.program_time[program].max(self.program_floor);' ''
     plant "a waiting request is forgotten" call.rs 'if wait.request.id == words[0]' 'if false'
+    plant "only the first few waiting requests are looked at" kernel.rs \
+        'let mut which = if polls < waiting { look_from } else { 0 };' 'let mut which = 0;'
     plant "a handle that was dropped still works" call.rs \
         '// Anyone may let go of what is theirs, without any right.
                 let row = self.lookup(program, request.handle)?;
@@ -154,9 +156,9 @@ planted)
                 self.kill(row);' \
         'self.lookup(program, request.handle)?; unused(args)?;'
     plant "random numbers before there is any randomness" random.rs \
-        'if run.sources.count_ones() < ENOUGH || run.made' 'if run.made'
+        'if run.sources.count_ones() < ENOUGH {' 'if false {'
     plant "a copy of a kernel repeats its random numbers" random.rs \
-        'let nonce = [run.number as u32, (run.number >> 32) as u32, run.made];' \
+        'let nonce = [run.number as u32, (run.number >> 32) as u32, run.made as u32];' \
         'let nonce = [0, 0, 0];'
     plant "the random key is not replaced" random.rs \
         'self.key = [made[0], made[1], made[2], made[3], made[4], made[5], made[6], made[7]];' ''
@@ -169,14 +171,26 @@ planted)
     plant "a letter about a cancelled handle still counts" group.rs \
         'if !run.world.is_alive(mail.by) {' 'if false {'
     plant "memory is zeroed while another group uses it" pages.rs \
-        'if lent { HELD } else { DIRTY } as u16' 'DIRTY as u16'
+        'let (first, last) = if lent {' 'let (first, last) = if false {'
+    plant "memory that was never lent waits for other groups" pages.rs \
+        'let (first, last) = if lent {' 'let (first, last) = if true {'
+    plant "an ended program that waits for another group holds up the others" program.rs \
+        'left &= left - 1;' 'left = 0;'
     plant "a group says it moved on in the middle of a piece" group.rs \
         'if self.piece != 0 {
             return; // It may be using memory of another group.
         }' ''
     plant "half a letter is taken" group.rs \
-        'if slot[15].load(Ordering::Relaxed) != seal(taken, &words)' \
-        'if slot[15].load(Ordering::Relaxed) == 0'
+        'if slot[SUM].load(Ordering::Relaxed) != seal(taken, &words)' \
+        'if slot[SUM].load(Ordering::Relaxed) == 0'
+    plant "a letter is taken before its number is there" group.rs \
+        'if slot[NUMBER].load(Ordering::Relaxed) != taken + 1 {' 'if false {'
+    plant "one program takes every place for questions" group.rs \
+        'if first != 0 && first != token && self.is_in_line(first) {' 'if false {'
+    plant "a program that went away keeps the next place for questions" group.rs \
+        'if since == 0 || self.clock + 1 - since < PATIENCE_US {' 'if true {'
+    plant "a task sleeps on after another group closed its channel" group.rs \
+        'self.refresh(run, task.program as usize, task.wait_handle);' ''
     plant "other groups do not hear that a program ended" group.rs \
         'self.end_program(program);
         self.announce_programs(run);' 'self.end_program(program);'

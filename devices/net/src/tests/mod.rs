@@ -1,5 +1,6 @@
 mod cards;
 mod dhcp;
+mod hostile;
 mod lanes;
 mod linux;
 mod model;

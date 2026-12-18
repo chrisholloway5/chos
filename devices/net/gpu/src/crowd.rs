@@ -168,6 +168,75 @@ impl Visitor {
     }
 }
 
+/// Not random at all, so that every run is the same.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % n
+    }
+}
+
+/// What a hostile network makes of some frames: some are gone, and before or after others
+/// comes a changed copy. Most of those have right checksums, so the firewall reads them.
+fn spoil(dice: &mut Dice, frames: &[Frame]) -> Vec<Frame> {
+    let mut all = Vec::new();
+    for frame in frames {
+        let mut copy = *frame;
+        for _ in 0..1 + dice.below(3) {
+            // The headers, and above all the numbers, flags and options of TCP.
+            let from = [12, 34, 46][dice.below(3) as usize];
+            let at = from + dice.below(22) as usize;
+            copy.bytes[at] = match dice.below(3) {
+                0 => copy.bytes[at] ^ 1 << dice.below(8),
+                1 => copy.bytes[at].wrapping_add(1),
+                _ => dice.below(256) as u8,
+            };
+        }
+        if dice.below(10) == 0 {
+            copy.length = dice.below(copy.length as u64 + 1) as u32;
+        }
+        if dice.below(10) > 0 {
+            repair(&mut copy);
+        }
+        let place = dice.below(4);
+        if place == 0 {
+            all.push(copy);
+        }
+        if dice.below(30) > 0 {
+            all.push(*frame);
+        }
+        if place == 1 {
+            all.push(copy);
+        }
+    }
+    all.truncate(FRAMES);
+    all
+}
+
+/// Makes the checksums of an IPv4 frame with TCP right again.
+fn repair(frame: &mut Frame) {
+    let length = (frame.length as usize).min(frame.bytes.len());
+    let bytes = &mut frame.bytes[..length];
+    if length < 54 || bytes[14] != 0x45 {
+        return;
+    }
+    let end = 14 + u16::from_be_bytes([bytes[16], bytes[17]]) as usize;
+    if end < 54 || end > length {
+        return;
+    }
+    bytes[24..26].fill(0);
+    let check = sum(&[&bytes[14..34]]);
+    bytes[24..26].copy_from_slice(&check.to_be_bytes());
+    bytes[50..52].fill(0);
+    let size = (end as u16 - 34).to_be_bytes();
+    let check = sum(&[&bytes[26..34], &[0, 6], &size, &bytes[34..end]]);
+    bytes[50..52].copy_from_slice(&check.to_be_bytes());
+}
+
 /// One half: all lanes with what belongs to them.
 struct Half {
     lanes: Vec<Lane>,
@@ -201,16 +270,18 @@ struct Round {
     answers: Vec<Vec<Frame>>,
 }
 
-/// Plays it through on the processor.
+/// Plays it through on the processor. If `hostile`, the network changes what it carries.
 fn rehearse(
     common: &Common,
     half: &mut Half,
     plans: &[Plan],
+    hostile: bool,
 ) -> Result<(Vec<Round>, u64, Duration), Box<dyn Error>> {
     let lanes = half.lanes.len();
     let mut rounds = Vec::new();
     let (mut served, mut busy) = (0, Duration::ZERO);
     let mut now = 1_000_000;
+    let mut dice = Dice(1);
     for (cycle, plan) in plans.iter().enumerate() {
         // The first cycle finds no server that listens yet, so this round is empty.
         let mut visitors: Vec<Visitor> = (0..(lanes * VISITORS_PER_LANE) as u32)
@@ -234,6 +305,9 @@ fn rehearse(
             }
             if step > 1 && frames.is_empty() {
                 break;
+            }
+            if hostile {
+                frames = spoil(&mut dice, &frames);
             }
             if frames.len() > FRAMES {
                 return Err(format!("{} frames are too many", frames.len()).into());
@@ -269,10 +343,18 @@ fn rehearse(
                     let bytes = &frame.bytes[..frame.length as usize];
                     let (computer, port) =
                         (bytes[33] - 100, u16::from_be_bytes([bytes[36], bytes[37]]));
-                    let i = (port - 1024) as u32 % 4096 * COMPUTERS + computer as u32;
-                    // Not for those of the cycle before, who are gone.
-                    if visitors[i as usize].port == port {
-                        visitors[i as usize].hear(&plan, bytes, &mut frames)?;
+                    let i = port.wrapping_sub(1024) as u32 % 4096 * COMPUTERS + computer as u32;
+                    // Not for those of the cycle before, who are gone, or for nobody.
+                    let Some(visitor) = visitors.get_mut(i as usize) else { continue };
+                    if visitor.port != port || visitor.stage == Stage::Gone {
+                        continue;
+                    }
+                    let result = visitor.hear(&plan, bytes, &mut frames);
+                    if result.is_err() && hostile {
+                        // This visitor is too simple for a network that loses frames.
+                        visitor.stage = Stage::Gone;
+                    } else {
+                        result?;
                     }
                 }
                 rounds.push(Round { plan, frames: batch.clone(), is_new, answers });
@@ -304,9 +386,11 @@ pub fn run(lanes: usize) -> Result<(), Box<dyn Error>> {
         size_of::<Firewall>() / 1024
     );
     let wall = firewall();
-    for (name, request, reply, cycles) in
-        [("short visits", 200, 1000, 6), ("large uploads", 60_000, 100, 2)]
-    {
+    for (name, request, reply, cycles, hostile) in [
+        ("short visits", 200, 1000, 6, false),
+        ("large uploads", 60_000, 100, 2, false),
+        ("over a hostile network", 5000, 1000, 8, true),
+    ] {
         // SAFETY: each of these says about itself that all zero is valid.
         let mut half = unsafe {
             Half {
@@ -332,7 +416,7 @@ pub fn run(lanes: usize) -> Result<(), Box<dyn Error>> {
         let shared = DeviceBuffer::from_host(&stream, bytes_of(std::slice::from_ref(&common)))?;
 
         let plans = vec![Plan { request, reply, now: 0 }; cycles];
-        let (rounds, served, on_processor) = rehearse(&common, &mut half, &plans)?;
+        let (rounds, served, on_processor) = rehearse(&common, &mut half, &plans, hostile)?;
 
         let (mut busy, mut longest) = (Duration::ZERO, Duration::ZERO);
         let (mut heard, mut answered, mut bytes, mut starts) = (0, 0, 0, 0);

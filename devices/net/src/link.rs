@@ -110,11 +110,21 @@ impl<'a, C: Cable> Link<'a, C> {
     /// Finds the card that a packet has to go to. `None` if nobody can pass it on, or
     /// if that is not known yet. Then the question is already on its way.
     pub fn envelope(&mut self, from: IpAddress, to: IpAddress) -> Option<Envelope> {
+        self.address(from, to, true)
+    }
+
+    /// The same for an answer to a stranger, who may not even exist.
+    pub fn answer(&mut self, from: IpAddress, to: IpAddress) -> Option<Envelope> {
+        self.address(from, to, false)
+    }
+
+    fn address(&mut self, from: IpAddress, to: IpAddress, for_us: bool) -> Option<Envelope> {
         let hop = self.own.next_hop(to);
         if from == IpAddress::NONE || hop == IpAddress::NONE {
             return None;
         }
-        let to_card = self.hosts.find(self.now, hop)?;
+        // The router is always ours: everybody else needs it too.
+        let to_card = self.hosts.find(self.now, hop, for_us || hop != to)?;
         Some(Envelope { from_card: self.own.card, to_card, from, to })
     }
 

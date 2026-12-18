@@ -108,6 +108,8 @@ pub struct Program {
     /// The last 64 requests and their answers.
     past: VecDeque<(Message, Option<Message>)>,
     waits: Vec<Waiting>,
+    /// Where the next look at them begins, if it is not at all of them.
+    look_from: usize,
     pub itself: usize,
     pub log: Vec<(u64, [u64; 3])>,
     /// Time used in this period, plus what is still owed.
@@ -238,6 +240,7 @@ impl Model {
             limits: *limits,
             past: VecDeque::new(),
             waits: Vec::new(),
+            look_from: 0,
             itself: self.entries.len(),
             log: Vec::new(),
             used: 0,
@@ -386,18 +389,23 @@ impl Model {
 
     // Requests.
 
-    /// Follows one `serve`: `polled` looks at waiting requests, then `taken` new ones.
-    /// `actual` holds the kernel's replies.
+    /// Follows one `serve`: `polled` looks at waiting requests, of up to `polls` that were
+    /// allowed, then `taken` new ones. `actual` holds the kernel's replies.
     pub fn serve(
         &mut self,
         kernel: &Kernel,
         program: usize,
-        polled: u32,
+        (polls, polled): (u32, u32),
         taken: &[Message],
         actual: &mut VecDeque<Message>,
     ) -> Result<(), String> {
-        let mut kept = 0;
+        // All of them from the front, or some of them from where the last look ended.
+        let all = polls as usize >= self.program(program).waits.len();
+        let mut kept = if all { 0 } else { self.program(program).look_from };
         for _ in 0..polled {
+            if kept >= self.program(program).waits.len() {
+                kept = 0;
+            }
             let wait = &self.program(program).waits[kept];
             let (request, deadline) = (wait.request, wait.deadline);
             let mut reply = self.perform(program, &request, kept, actual);
@@ -411,6 +419,7 @@ impl Model {
             self.program(program).waits.remove(kept);
             self.settle(kernel, program, &request, reply, actual)?;
         }
+        self.program(program).look_from = kept;
         for request in taken {
             self.take(kernel, program, request, actual)?;
         }

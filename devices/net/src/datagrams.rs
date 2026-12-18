@@ -118,10 +118,12 @@ impl Datagrams {
         Ok(())
     }
 
+    /// What was not sent yet never is, because nobody would be responsible for it.
     pub fn program_ended(&mut self, program: Program) {
-        for user in &mut self.users {
-            if user.program == program {
-                user.end();
+        for index in 0..PORTS {
+            if self.users[index].program == program {
+                self.users[index].end();
+                self.output[index].count = 0;
             }
         }
     }

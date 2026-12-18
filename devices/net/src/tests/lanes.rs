@@ -251,3 +251,30 @@ fn a_flood_for_one_lane_is_handled_in_parts() {
         assert_eq!(all > 0, allowed);
     }
 }
+
+/// Strangers on our own cable whose cards nobody knows must not push out the cards that
+/// everybody else is reached with. A lane cannot ask for them again by itself.
+#[test]
+fn strangers_do_not_push_out_the_known_cards() {
+    let mut world = World::new(1);
+    let mut handles = Vec::new();
+    world.batch(&[], |_, lane| handles.extend(lane.listen(TESTER, OPEN)));
+    for round in 0..20 {
+        let strangers: Vec<_> = (0..60)
+            .map(|i| {
+                let envelope = Envelope {
+                    from_card: ROUTER,
+                    to_card: CARD,
+                    from: IpAddress::v4(10, 9, round, i),
+                    to: US,
+                };
+                let mut bytes = [0; 1514];
+                let length = envelope.tcp(&mut bytes, [9, OPEN], &HELLO, &[0]) as u32;
+                Frame { length, bytes }
+            })
+            .collect();
+        world.batch(&strangers, |_, _| {});
+    }
+    let hellos: Vec<_> = (0..32).map(|visitor| frame(visitor, &HELLO, &[])).collect();
+    assert_eq!(world.batch(&hellos, |_, _| {}).len(), 32);
+}

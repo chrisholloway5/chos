@@ -4,7 +4,8 @@
 # The TCP/IP in Linux is tested too, in an empty network namespace that ends with the test.
 #
 #   tools/check-net.sh          everything, with small transfers (under 30 seconds)
-#   tools/check-net.sh long     50 MB each way, on every card and over a bad cable
+#   tools/check-net.sh long     50 MB each way, on every card and over a bad cable, and TCP
+#                               alone over 30,000 random ones
 #   tools/check-net.sh planted  puts mistakes into a copy and checks that the tests notice
 #   tools/check-net.sh planted 2/3   only the second third of them
 #   tools/check-net.sh gpu      the same network code on the GPU, against the processor
@@ -137,6 +138,37 @@ EOF
     plant dns.rs '&& two(message, 0) == self.number' '' "believes a name server nobody asked"
     plant lanes.rs '+ marks.trailing_zeros() as usize' '+ 63 - marks.leading_zeros() as usize' \
         "mixes up the packets of a connection"
+    plant tcp.rs 'found = self.packet(now, room, number, 0, false);' \
+        'found = self.packet(now, room, self.next, 0, false);' \
+        "answers with an old number while it repeats data"
+    plant tcp.rs '(number == self.unanswered
+                && (after(' '(true
+                && (after(' "believes the room that an old packet offers"
+    plant tcp.rs '} else if self.highest == self.unanswered {' '} else if false {' \
+        "takes silence for a dead connection although nothing is open"
+    plant tcp.rs '} else if self.say_reset && now.saturating_sub(self.asked) > LAST_WORD {' \
+        '} else if false {' "keeps a place for ever for a computer that has vanished"
+    plant visitors.rs 'let patience = if visitor.tries == 0 { NO_WAY } else { LONGEST };' \
+        'let patience = u64::MAX;' "keeps visitors who do not exist"
+    plant hosts.rs 'let may_go = for_us || (worth == 0 && !is_open);' 'let may_go = true;' \
+        "lets strangers push out the neighbours we use"
+    plant link.rs 'for_us || hop != to' 'for_us' "lets strangers push out the router"
+    plant connections.rs '} else if tcp.only_lacks_goodbye() && closed_at < oldest {' \
+        '} else if false {' "lets a few visitors who never leave keep all others out"
+    plant connections.rs 'if closed_at == 0 || user.ended {' 'if closed_at == 0 {' \
+        "does not tell the firewall of the end of a program when places are rare"
+    plant connections.rs 'if self.users[index].closed_at == 0 {' 'if true {' \
+        "loses what a program sent just before it ended"
+    plant datagrams.rs 'self.output[index].count = 0;
+            }
+        }
+    }' '}
+        }
+    }' "tries to send messages of a program that has ended"
+    plant dns.rs 'jumps > JUMPS' 'false' "follows a name over any number of jumps"
+    plant dns.rs 'left -= length + 1;' 'left -= 1;' "is slow when names go in circles"
+    plant dhcp.rs '            self.next_at = now + SECOND;
+        } else if' '        } else if' "asks a server that says no without a break"
     exit $missed
 fi
 
@@ -196,6 +228,7 @@ jobs_ok() { # process numbers
     return $failed
 }
 
+[ "$mode" = long ] && export CHOS_NET_CABLES=30000
 unit_tests -p chos-net > "$work/tests.log" 2>&1 &
 tests=$!
 small=4000000

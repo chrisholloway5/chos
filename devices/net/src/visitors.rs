@@ -3,7 +3,8 @@
 //! A visitor sends a first packet, gets our answer, and has to answer that. Until then
 //! nobody knows whether he really exists, so he gets only one of these small places and
 //! never one of a program's connections. However many knock and then say nothing, a
-//! program that waits for visitors goes on waiting, and the others still get in.
+//! program that waits for visitors goes on waiting. The others still get in, unless so many
+//! knock that their places are gone before they can answer.
 
 use crate::address::IpAddress;
 use crate::ranges::after;
@@ -17,6 +18,10 @@ const VISITORS: usize = ROWS * WAYS;
 const SECOND: u64 = 1_000_000;
 /// Our answer is sent this often: after 1, 2, 4 and 8 seconds again.
 const TRIES: u32 = 5;
+/// Nobody stays longer than that takes.
+const LONGEST: u64 = 32 * SECOND;
+/// This long, we look for the card of a visitor. Perhaps he does not exist.
+const NO_WAY: u64 = 4 * SECOND;
 /// Places to look at in one go for answers that have to be sent again.
 pub(crate) const LOOKS: u32 = 8;
 
@@ -137,6 +142,13 @@ impl Visitors {
         answer
     }
 
+    /// There is no way to the visitor at `at`, or not yet. Looks again soon, and then less
+    /// and less often.
+    pub fn wait(&mut self, now: u64, at: usize) {
+        let visitor = &mut self.list[at];
+        visitor.due = now + now.saturating_sub(visitor.since).clamp(1000, SECOND);
+    }
+
     /// Looks at the next place. Returns it if its visitor needs our answer again.
     pub fn next_due(&mut self, now: u64) -> Option<usize> {
         let at = self.looked as usize % VISITORS;
@@ -145,7 +157,8 @@ impl Visitors {
         if visitor.due == 0 || now < visitor.due {
             return None;
         }
-        if visitor.tries >= TRIES {
+        let patience = if visitor.tries == 0 { NO_WAY } else { LONGEST };
+        if visitor.tries >= TRIES || now.saturating_sub(visitor.since) > patience {
             *visitor = NOBODY;
             return None;
         }

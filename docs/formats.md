@@ -1,4 +1,4 @@
-# Shared formats, version 1
+# Shared formats, version 2
 
 The code in [`abi/`](../abi/src) is the definition. This page explains the reasons. Any change to a layout or a number means raising `ABI_VERSION`.
 
@@ -20,7 +20,7 @@ There are two ways to use the same queue, and both sides must use the same one:
 - **Stamped** ([`ring.rs`](../abi/src/ring.rs)): the stamp is the position, and it is written last. The reader must see the stamp before it fetches the words.
 - **Sealed** ([`ring/sealed.rs`](../abi/src/ring/sealed.rs)): the stamp is a sum over the position and all words. The reader takes all 64 bytes in one look, in any order, and if the sum is wrong the message is not complete yet. This saves the GPU a slow trip to far memory, so **the kernel uses this one**.
 
-The sum notices messages that are half written. It does not stop a program from lying in its own queue, and it does not need to.
+The sum notices messages that are half written. It does not stop a program from lying in its own queue, and it does not need to. It is not a signature: the sender of a message chooses some of its words, such as a label, and could choose them so that one particular mixture of two replies looks whole. We have never seen a reply arrive in such pieces, but nothing in the format rules it out. Letters between groups do not rely on the sum alone: each also has a number that is written last.
 
 `send` also promises that the reader sees everything written before the message. `send_alone` does not, and saves a GPU about 0.4 microseconds. The kernel gives this promise for every call that another program can notice.
 

@@ -9,7 +9,7 @@ use chos_abi::message::Message;
 use chos_abi::ring::sealed::Sealed;
 
 use crate::sim::{Chance, Groups, check_tables, empty_groups, fresh, run_groups};
-use crate::{GIFTS, GUESTS, Kernel, Limits, PAGE_WORDS, PROGRAMS, Post, Run, World};
+use crate::{GIFTS, GUESTS, Kernel, Limits, Outcome, PAGE_WORDS, PROGRAMS, Post, Run, World};
 
 const LIMITS: Limits = Limits {
     handles: 100,
@@ -50,7 +50,11 @@ impl Town {
     }
 
     fn begin(&mut self, group: usize) -> usize {
-        let program = self.kernels[group].start_program(&LIMITS).unwrap();
+        self.begin_with(group, &LIMITS)
+    }
+
+    fn begin_with(&mut self, group: usize, limits: &Limits) -> usize {
+        let program = self.kernels[group].start_program(limits).unwrap();
         self.gift(group, program); // The handle to itself.
         program
     }
@@ -199,6 +203,24 @@ fn memory_waits_until_every_group_has_moved_on() {
 }
 
 #[test]
+fn memory_waits_for_a_piece_that_runs_in_another_group() {
+    let mut town = Town::new(2);
+    let to_one = town.introduce((1, 0), 0);
+    let memory = town.memory(0);
+    town.call(0, Call::HandleShare, memory, [to_one, ALL, 5]).unwrap();
+    let theirs = town.gift(1, 0);
+    town.call(1, Call::TaskStart, theirs, [0, 0, 1]).unwrap();
+    assert!(town.kernels[1].next_piece_in(&town.runs[1]).is_some());
+    town.call(0, Call::HandleRevoke, memory, [0; 3]).unwrap();
+    town.turns(20);
+    assert!(!town.kernels[0].is_clean(), "zeroed while a piece may be using it");
+    town.kernels[1].piece_done(10, &Outcome::More);
+    assert!(town.kernels[1].next_piece_in(&town.runs[1]).is_none());
+    town.turns(3);
+    assert!(town.kernels[0].is_clean());
+}
+
+#[test]
 fn channels_work_between_groups_and_close_for_both() {
     let mut town = Town::new(2);
     let to_one = town.introduce((1, 0), 0);
@@ -292,8 +314,8 @@ fn a_letter_is_taken_whole_or_not_at_all() {
     let (kernel, run) = (&mut town.kernels[0], &town.runs[0]);
     assert!(kernel.introduce_away(run, 0, PROGRAMS, 7));
     let slot = &run.world.incoming[1].slots[0];
-    // The numbers of the letter, and the sum at the end.
-    for word in slot[..13].iter().chain(&slot[15..]) {
+    // The words of the letter, its number and the sum at the end.
+    for word in slot[..13].iter().chain(&slot[14..]) {
         // As if this one had not arrived yet.
         let real = word.swap(99, Ordering::Relaxed);
         assert_eq!(town.kernels[1].take_mail(&town.runs[1]), 0);
@@ -302,6 +324,136 @@ fn a_letter_is_taken_whole_or_not_at_all() {
     }
     assert_eq!(town.kernels[1].take_mail(&town.runs[1]), 1);
     assert_eq!(town.kernels[1].take_mail(&town.runs[1]), 0);
+}
+
+/// Programs of group 0 that all ask group 1 for things. Some wait as often as they may
+/// for what never comes, and are always served first. Returns how many rounds the last
+/// one needed for each of its messages. Group 1 has a turn every `slow` rounds. The
+/// program `stuck.0` has no room for replies from round `stuck.1` on.
+fn rounds_for_the_last(
+    greedy: usize,
+    slow: u64,
+    time_limit_us: u64,
+    stuck: (usize, u64),
+) -> Vec<u64> {
+    let mut town = Town::new(2);
+    let limits = Limits { waits: 8, tasks: 0, channels: 0, ..LIMITS };
+    let mut ends = vec![];
+    for _ in 0..=greedy {
+        let program = town.begin_with(0, &limits);
+        let (kernel, run) = (&mut town.kernels[0], &town.runs[0]);
+        assert!(kernel.introduce_away(run, program, PROGRAMS, 9));
+        town.turns(2);
+        let friend = town.gift(1, 0);
+        town.call(1, Call::ChannelOpen, friend, [1, 0, 0]).unwrap();
+        ends.push((program, town.gift(0, program)));
+    }
+    let honest = ends.last().unwrap().0;
+    let (mut needed, mut since, mut open) = (vec![], 0, false);
+    for round in 0..500 {
+        town.kernels[0].set_clock(round * 50);
+        town.turn(0);
+        if round % slow == 0 {
+            town.turn(1);
+        }
+        for (i, &(program, far)) in ends.iter().enumerate() {
+            if i == stuck.0 && round >= stuck.1 {
+                continue; // Nobody looks at its requests.
+            }
+            let mut replies = [Sealed::EMPTY; 8];
+            let (kernel, run) = (&mut town.kernels[0], &mut town.runs[0]);
+            let done = kernel.answer(run, program, 8, &[], &mut replies);
+            if program == honest && done.replies > 0 {
+                assert_eq!(replies[0].message.code, Status::Ok as u32);
+                needed.push(round - since);
+                (since, open) = (round, false);
+                // Make room in the channel again.
+                for channel in &mut town.kernels[1].channels {
+                    channel.count = [0; 2];
+                }
+            }
+            let (call, args, most) = match program == honest {
+                true => (Call::ChannelSend, [round, 1, 2], !open as u32),
+                false => (Call::Wait, [0; 3], 8 - town.kernels[0].waiting(program)),
+            };
+            for _ in 0..most {
+                town.last_id += 1;
+                let mut request = Message::new(town.last_id, call as u32, args);
+                request.handle = far;
+                request.time_limit_us = if program == honest { 0 } else { time_limit_us };
+                assert_eq!(town.ask(0, program, &request), None);
+                open |= program == honest;
+            }
+        }
+    }
+    needed
+}
+
+#[test]
+fn one_program_cannot_keep_the_others_from_asking_another_group() {
+    let mut held_up = 0;
+    for greedy in [1, 2, 3] {
+        for slow in [1, 2, 3, 7] {
+            for time_limit_us in [0, 60] {
+                for stuck in (0..22).map(|i| (i % greedy, 40 + i as u64)) {
+                    let needed = rounds_for_the_last(greedy, slow, time_limit_us, stuck);
+                    let worst = needed.iter().max().copied().unwrap_or(u64::MAX);
+                    let what = (greedy, slow, time_limit_us, stuck);
+                    assert!(worst < 60, "{what:?}: {} messages, {worst} rounds", needed.len());
+                    assert!(needed.iter().sum::<u64>() > 440, "{what:?}: then it waits for ever");
+                    held_up = held_up.max(worst);
+                }
+            }
+        }
+    }
+    // Some of them did get stuck just when they were next, for 20 rounds.
+    assert!(held_up > 30, "{held_up}");
+}
+
+#[test]
+fn a_task_wakes_up_when_a_channel_to_another_group_closes() {
+    let mut town = Town::new(2);
+    let to_one = town.introduce((1, 0), 0);
+    let near = town.call(0, Call::ChannelOpen, to_one, [3, 0, 0]).unwrap().0;
+    let far = town.gift(1, 0);
+    let code = town.memory(0);
+    town.call(0, Call::TaskStart, code, [0, 0, 1]).unwrap();
+    assert!(town.kernels[0].next_piece_in(&town.runs[0]).is_some());
+    town.kernels[0].piece_done(5, &Outcome::Wait { handle: near, time_limit_us: 0 });
+    for _ in 0..5 {
+        town.turns(1);
+        assert!(town.kernels[0].next_piece_in(&town.runs[0]).is_none());
+    }
+    town.call(1, Call::HandleClose, far, [0; 3]).unwrap();
+    town.turns(1);
+    assert!(town.kernels[0].next_piece_in(&town.runs[0]).is_some(), "it sleeps for ever");
+}
+
+#[test]
+fn a_group_that_stopped_holds_up_only_what_it_may_be_using() {
+    let mut town = Town::new(2);
+    let to_one = town.introduce((1, 0), 0);
+    let lent = town.memory(0);
+    town.call(0, Call::HandleShare, lent, [to_one, ALL, 5]).unwrap();
+    let (leaves, stays) = (town.begin(0), town.begin(0));
+    town.call_of((0, stays), Call::PageAlloc, 0, [8, 0, 0]).unwrap();
+    // From here on, group 1 has no more turns. First what was lent is given up, and then
+    // two programs end that have lent nothing.
+    town.kernels[0].end_program_in(&town.runs[0], 0);
+    for _ in 0..5 {
+        town.turn(0);
+    }
+    for program in [leaves, stays] {
+        town.kernels[0].end_program_in(&town.runs[0], program);
+    }
+    for _ in 0..5 {
+        town.turn(0);
+    }
+    assert!(!town.kernels[0].is_free(0) && !town.kernels[0].is_clean());
+    assert!(town.kernels[0].is_free(leaves), "its number is not free");
+    assert!(town.kernels[0].is_free(stays), "its memory is not free");
+    town.turns(3);
+    assert!(town.kernels[0].is_free(0) && town.kernels[0].is_clean());
 }
 
 #[test]

@@ -44,10 +44,18 @@ and IPv6, with lost, repeated and late packets, and for smoltcp damaged ones too
 - Congestion control as in RFC 5681, window scaling, questions about a closed window, and
   smaller packets when a network on the way says so.
 - A visitor gets one of 256 small places until he has answered our answer. Only then
-  does he take one of the places that programs wait with. So silent visitors and floods
-  do not block a port. In a full row, the oldest goes.
+  does he take one of the places that programs wait with. So visitors who then say nothing
+  do not block a port. In a full row, the oldest goes, so a large enough flood does keep
+  others out. In a test, a visitor 40 ms away still got in beside 5,000 forged ones a
+  second, but not beside 10,000.
+- If all places are taken, a new connection gets that of one that only waits for the other
+  side's goodbye.
 - When a program ends, the others hear it at once: `Network::program_ended` sends the last
-  packets and tells the firewall only after that. Do not tell the firewall yourself.
+  packets and tells the firewall only after that. Do not tell the firewall yourself. What
+  the program sent before it closed a connection still arrives, if that takes no more than
+  a few seconds.
+- Strangers can name neighbours that do not exist, and then we look for those. They only
+  get places in the list of neighbours that nobody needs, and are forgotten after seconds.
 - A closed UDP port, or one that waited for visitors, rests for 240 seconds before another
   program can have it, because the firewall still remembers it. It is free at once when
   its program ends. If all 48 lines of the list are used, the one that rested longest
@@ -61,17 +69,23 @@ and IPv6, with lost, repeated and late packets, and for smoltcp damaged ones too
 - **One thread, everything:** two PCs get addresses, look up names, ping, ask the time
   and send 200 KB each way over a bad cable. A unit test writes down every question to
   their cards, and the GPU repeats both lives, about 20,000 turns each, with the same
-  366,000 questions. One turn takes about 15 microseconds.
+  366,000 questions. One turn takes about 17 microseconds.
 - **Many lanes** (`lanes.rs`): a hash puts each connection into a lane with its own
   connections, gate and firewall. One thread works on a lane, so nobody waits, and the
-  packets of a connection keep their order. Every answer was the same as on the processor.
+  packets of a connection keep their order. Every answer was the same as on the processor,
+  also when a hostile network loses frames and adds changed ones.
 
 | Lanes | Short visits a second | Frames a second | Uploads |
 |---|---|---|---|
-LANES
+| 32 | 36,000 | 0.2 million | 1 Gbit/s |
+| 256 | 250,000 | 1.5 million | 8 Gbit/s |
+| 1024 | 960,000 | 5.7 million | 26 Gbit/s |
+| 2048 | 1,400,000 | 8.4 million | 34 Gbit/s |
+
 A visit is 3 frames in and 3 out: 200 bytes are asked and 1000 answered. One processor
-core does about 120,000 to 140,000 visits a second. The numbers include starting the GPU
-for every batch, but not copying frames to and from it.
+core does about 115,000 to 235,000 visits a second, so only many lanes are faster. The
+numbers include starting the GPU for every batch, but not copying frames to and from it.
+While other programs used the GPU too, they were up to three times lower.
 
 A lane takes 1521 KB of video memory, and 1345 KB of that are its firewall.
 
@@ -80,21 +94,26 @@ A lane takes 1521 KB of video memory, and 1345 KB of that are its firewall.
 - `Network`, which programs use, still runs on one thread and has 16 connections. The
   lanes are ready and tested, but not joined to it or to a card.
 - With lanes, every lane has its own firewall. Each must get every change of the rules,
-  and limits such as "connections of one program" count for each lane alone.
+  and limits such as "connections of one program" count for each lane alone. A lane does
+  not hear yet when a program ends.
+- Nothing answers without keeping a place for the visitor (SYN cookies), which would help
+  against larger floods. The firewall's own list also drops the oldest when it is full.
 - No timestamps (RFC 7323), so a transfer faster than 4 GB in the life of an old packet is
   not protected against that packet. No pacing and no ECN.
 - Messages that come in pieces are dropped, for IPv4 and IPv6. DNS uses UDP only.
 - An offered IPv4 address is not tested with ARP before it is used.
 - A closed UDP port stays silent. A closed TCP port refuses, if the firewall lets the
   visitor get that far.
+- When many frames arrive for one lane, it takes 64 of them in one call. The caller has to
+  call again with the same frames (`Lane::hear` says so).
 - The GPU still needs the processor to start each batch, and to pass on what a real card
   writes.
 
 ## This PC's two cards
 
-This PC has neither of the three cards above. There is no driver for them here, because QEMU cannot
-pretend to be either one, so nobody could test it. This page is what a driver needs.
-It was checked on 18 December 2026.
+This PC has none of the three cards above, but these two. There is no driver for them
+here, because QEMU cannot pretend to be either one, so nobody could test it. The rest of
+this page is what a driver needs. It was checked on 18 December 2026.
 
 ## Marvell AQtion AQC113CS (PCI 1d6a:94c0), up to 10 Gbit/s
 

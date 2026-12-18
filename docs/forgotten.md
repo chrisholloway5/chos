@@ -1,6 +1,6 @@
 # What we had forgotten
 
-A complete OS needs these too. On 18 December 2026 none of them was planned, or only part was. Most features that just lack a phase are in [features.md](features.md#features-with-no-phase-yet), and ideas already adopted are in [best-of.md](best-of.md). **Nothing here is built.** The phases come from the [roadmap](../roadmap.md), and placing things in them is only a suggestion.
+A complete OS needs these too. On 18 December 2026 none of them was planned, or only part was. Most features that just lack a phase are in [features.md](features.md#features-with-no-phase-yet), and ideas already adopted are in [best-of.md](best-of.md). Only the random numbers are built since then. The phases come from the [roadmap](../roadmap.md), and placing things in them is only a suggestion.
 
 ## The five that matter most
 
@@ -8,7 +8,7 @@ A complete OS needs these too. On 18 December 2026 none of them was planned, or 
 2. **Electricity, heat and noise.** Our kernel never stops, even when you aren't using the PC, so the card may never rest. It can draw [up to 600 W](https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/). **Measure** in Phase 3, and set a limit it must pass. If it fails, the kernel has to learn to rest, which changes its design.
 3. **Who holds the signing keys.** Each chos image will carry two signatures. Anyone who steals the keys can take over every chos PC, and losing them ends updates. **Decide** before the loader starts checking signatures: where the keys live, who has the spare, how to replace a stolen one, and how to stop someone putting back an old signed version with a known hole.
 4. **Who fixes security holes, and how fast.** chos will also ship other people's work, such as Linux, Samba, Wine and a browser, and they need fixes often. **Decide** before anyone else uses chos: where to report a hole, how many days a fix may take, and how long a version is supported.
-5. **Random numbers.** Passwords, encryption and secure websites all depend on numbers nobody can guess. **Build** from Phase 2: the processor and, on the real PC, its security chip (TPM) supply them, and the kernel hands them out. Never rely on one source: AMD found that processors of your generation could [return zeros instead](https://www.amd.com/en/resources/product-security/bulletin/amd-sb-7055.html). The fix came out in November 2025 and your PC's firmware is newer, so you probably have it, but we haven't checked. After a restart from saved state, the generator [must not repeat itself](https://uapi-group.org/specifications/specs/vmgenid/).
+5. **Random numbers. Built** in the kernel, but not yet connected to the security chip. Passwords, encryption and secure websites all depend on numbers nobody can guess. **Build** from Phase 2: the processor and, on the real PC, its security chip (TPM) supply them, and the kernel hands them out. Never rely on one source: AMD found that processors of your generation could [return zeros instead](https://www.amd.com/en/resources/product-security/bulletin/amd-sb-7055.html). The fix came out in November 2025 and your PC's firmware is newer, so you probably have it, but we haven't checked. After a restart from saved state, the generator [must not repeat itself](https://uapi-group.org/specifications/specs/vmgenid/).
 
 ## Decide early
 

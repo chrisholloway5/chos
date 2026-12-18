@@ -370,6 +370,38 @@ impl Live {
         Ok(())
     }
 
+    /// All programs but the first wait for as many things as they may, which never come.
+    /// The kernel then looks at all of these requests again and again.
+    pub fn wait_in_vain(&mut self, waits: u32) -> Result<(), Box<dyn Error>> {
+        // First comes the notice about itself, and one from each other program.
+        let notices = self.sides.len() as u32;
+        for side in &mut self.sides[1..] {
+            for _ in 0..notices + waits {
+                side.next_id += 1;
+                let request = Message::new(side.next_id, Call::ChannelReceive as u32, [0; 3]);
+                side.sender.send(&request).map_err(|error| format!("{error:?}"))?;
+            }
+        }
+        let start = Instant::now();
+        for program in 1..self.sides.len() {
+            for _ in 0..notices {
+                let reply = loop {
+                    self.card.keep_running()?;
+                    if let Some(reply) = self.sides[program].receiver.receive() {
+                        break reply;
+                    }
+                    if start.elapsed() > Duration::from_secs(5) {
+                        return Err("no reply for 5 seconds".into());
+                    }
+                };
+                if reply.code != Status::Ok as u32 {
+                    return Err(format!("a notice was refused: {reply:?}").into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// How long one turn takes when nobody asks for anything, in ns.
     pub fn idle_turn(&mut self) -> Result<u64, Box<dyn Error>> {
         let before = self.shared.steps.load(Ordering::Acquire);

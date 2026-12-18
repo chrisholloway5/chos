@@ -97,7 +97,8 @@ pub(crate) struct Program {
     pub itself_generation: u32,
     /// Questions to other groups that have no answer yet. They outlive the program.
     pub asked: u32,
-    _pad: u32,
+    /// Which waiting request to look at first, if there is no time for all.
+    pub look_from: u32,
     /// Programs of other groups, by number, that have gifts here. Says nothing if
     /// there are no gifts from it left.
     pub guests: [u32; GUESTS],
@@ -170,6 +171,7 @@ impl Kernel {
         program.state = RUNNING;
         program.limits = *limits;
         program.waiting = 0;
+        program.look_from = 0;
         program.ready_levels = 0;
         program.unseen = [0; ROWS / 64];
         program.unseen_from = 0;
@@ -244,27 +246,32 @@ impl Kernel {
     /// to do until something else has been cleaned up.
     pub(crate) fn clean_program(&mut self) -> bool {
         // The lowest first. Nothing new is added to an ended program, so each of them
-        // gets done.
-        let program = self.ending_programs.trailing_zeros() as usize;
-        let ended = &mut self.programs[program];
-        if ended.swept < ended.rows_touched {
-            let row = program * ROWS + ended.swept as usize;
-            ended.swept += 1;
-            if self.rows[row].state == LIVE {
-                self.kill(row);
+        // gets done. One that waits for another group does not hold up the others.
+        let mut left = self.ending_programs;
+        while left != 0 {
+            let program = left.trailing_zeros() as usize;
+            left &= left - 1;
+            let ended = &mut self.programs[program];
+            if ended.swept < ended.rows_touched {
+                let row = program * ROWS + ended.swept as usize;
+                ended.swept += 1;
+                if self.rows[row].state == LIVE {
+                    self.kill(row);
+                }
+                return true;
             }
-            return true;
+            let empty = ended.rows_held == 0
+                && ended.pages_held == 0
+                && ended.tasks_held == 0
+                && ended.channels_held == 0
+                && ended.asked == 0;
+            if empty {
+                ended.state = NONE;
+                self.ending_programs &= !(1 << program);
+                return true;
+            }
         }
-        let empty = ended.rows_held == 0
-            && ended.pages_held == 0
-            && ended.tasks_held == 0
-            && ended.channels_held == 0
-            && ended.asked == 0;
-        if empty {
-            ended.state = NONE;
-            self.ending_programs &= !(1 << program);
-        }
-        empty
+        false
     }
 
     /// A line from a program's log, `age` 0 being the newest: when it was written, and

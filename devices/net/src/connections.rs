@@ -18,7 +18,7 @@ pub const CONNECTIONS: usize = 16;
 
 /// The other side gets this long to close its half of a connection we are done with.
 const GOODBYE_US: u64 = 60_000_000;
-/// If the last message of a program that ended cannot be sent by then, it never is.
+/// If what a program that ended still had to say cannot be sent by then, it never is.
 const LAST_WORD_US: u64 = 3_000_000;
 /// Packets sent in one call, so that nobody can keep us busy.
 const PACKETS_OUT: u32 = 64;
@@ -123,18 +123,31 @@ impl Connections {
     }
 
     /// Makes room for one more, if there is a connection that only waits for late
-    /// packets. That is worth less than a new one.
+    /// packets, or else for a goodbye. Those are worth less than a new one. Otherwise a
+    /// few visitors who never say goodbye would keep all others out. Those of a program
+    /// that ended go soon anyway, and then the firewall has to hear of it.
     pub fn make_room(&mut self, now: u64, gate: &mut Gate) -> Result<(), Error> {
         if free_place(&self.users).is_ok() {
             return Ok(());
         }
+        let (mut found, mut oldest) = (CONNECTIONS, u64::MAX);
         for index in 0..CONNECTIONS {
-            if self.users[index].closed_at != 0 && self.tcp[index].only_waits(now) {
-                self.end(now, index, gate);
-                return Ok(());
+            let (user, tcp) = (&self.users[index], &self.tcp[index]);
+            let closed_at = user.closed_at;
+            if closed_at == 0 || user.ended {
+                continue;
+            }
+            if tcp.only_waits(now) {
+                (found, oldest) = (index, 0);
+            } else if tcp.only_lacks_goodbye() && closed_at < oldest {
+                (found, oldest) = (index, closed_at);
             }
         }
-        Err(Error::TooMany)
+        if found == CONNECTIONS {
+            return Err(Error::TooMany);
+        }
+        self.end(now, found, gate);
+        Ok(())
     }
 }
 
@@ -207,9 +220,11 @@ impl Connections {
     /// Answers somebody who knocked, if it is known how to reach him.
     fn greet<C: Cable>(&mut self, link: &mut Link<C>, at: usize, room: u32) {
         let pair = self.visitors.at(at).pair;
-        if let Some(envelope) = link.envelope(pair.own, pair.other) {
+        if let Some(envelope) = link.answer(pair.own, pair.other) {
             let answer = self.visitors.answer(link.now, at, room);
             link.send_tcp(&envelope, [pair.own_port, pair.other_port], &answer, &[0]);
+        } else {
+            self.visitors.wait(link.now, at);
         }
     }
 
@@ -306,7 +321,8 @@ impl Connections {
             }
             let waited = now.saturating_sub(user.closed_at);
             if user.ended && waited > LAST_WORD_US {
-                tcp.vanish();
+                // At first it still tells the other side that this was not all.
+                if tcp.has_last_word() { tcp.vanish() } else { tcp.abort() }
             }
             // Some computers never say goodbye.
             if user.forgotten && waited > GOODBYE_US {
@@ -316,7 +332,7 @@ impl Connections {
                 && !tcp.has_last_word()
                 && user.closed_at != 0
                 && (user.forgotten || !tcp.has_data());
-            if is_over {
+            if is_over || (user.ended && !tcp.is_unfinished()) {
                 let (program, ended) = (user.program, user.ended);
                 self.end(now, index, gate);
                 // The firewall had to know the connection until the last message left.
@@ -346,14 +362,18 @@ impl Connections {
         }
     }
 
-    /// A program has stopped. The other sides hear it with the next packets.
+    /// A program has stopped. The other sides hear it with the next packets. What it sent
+    /// before it closed a connection still arrives, as on every other computer.
     pub fn program_ended(&mut self, now: u64, program: Program, gate: &mut Gate) {
         for index in 0..CONNECTIONS {
             if self.users[index].program != program {
                 continue;
             }
-            self.tcp[index].abort();
-            if self.tcp[index].has_last_word() {
+            if self.users[index].closed_at == 0 {
+                self.tcp[index].abort();
+            }
+            self.tcp[index].stop_reading();
+            if self.tcp[index].is_unfinished() {
                 let user = &mut self.users[index];
                 user.turn = user.turn.wrapping_add(1);
                 user.closed_at = now.max(1);
@@ -377,7 +397,7 @@ impl Connections {
 
 /// "There is no such connection."
 fn refuse<C: Cable>(link: &mut Link<C>, pair: &Pair, seg: &Segment) {
-    if let Some(envelope) = link.envelope(pair.own, pair.other) {
+    if let Some(envelope) = link.answer(pair.own, pair.other) {
         link.send_tcp(&envelope, [pair.own_port, pair.other_port], &seg.refusal(), &[0]);
     }
 }

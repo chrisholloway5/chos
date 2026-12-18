@@ -92,11 +92,12 @@ impl Shared {
         Some([read(&event.now_us), read(&event.served), read(&event.used_us), read(&event.asked)])
     }
 
-    /// What the processor wrote for this run.
+    /// What the processor wrote for this run. Nobody else should find it there later.
     fn fresh(&self) -> Fresh {
         let mut fresh = Fresh { number: self.fresh[0].load(Ordering::Relaxed), seeds: [[0; 8]; 3] };
-        for (i, word) in self.fresh[1..].iter().enumerate() {
-            let word = word.load(Ordering::Relaxed);
+        for (i, seeds) in self.fresh[1..].iter().enumerate() {
+            let word = seeds.load(Ordering::Relaxed);
+            seeds.store(0, Ordering::Relaxed);
             let seed = &mut fresh.seeds[i / 4];
             seed[i % 4 * 2] = word as u32;
             seed[i % 4 * 2 + 1] = (word >> 32) as u32;
@@ -392,6 +393,11 @@ fn call(port: &Port, me: &mut Caller, window: u64, times: &mut [u32; MOST_TIMES]
     }
 }
 
+/// How many waiting requests of one program are looked at in one turn. Each look takes
+/// about 1 us, and most programs wait for something nearly always, so looking at all of
+/// them every time would hold up whoever asks for something new.
+const LOOKS: u32 = 2;
+
 /// The most replies one turn can give, to all programs together.
 const ANSWERS: usize = BLOCK as usize;
 
@@ -611,6 +617,7 @@ pub mod gpu {
         let mut turns = 0u64;
         let mut number = job.settled.load(Ordering::Relaxed);
         let mut cleaning = 0; // Words the cleaners are busy with.
+        let mut look_from = 0; // The program whose waiting requests are next.
         let mut last_turn = 0;
         let write_event =
             |written: &mut u64, now_us: u64, served: u64, used_us: u64, asked: u32| {
@@ -693,7 +700,13 @@ pub mod gpu {
                 }
                 let zeroed =
                     cleaning > 0 && job.finished.load(Ordering::Relaxed) == SWEEPERS as u64;
-                able = kernel.wanting(good >> 8);
+                let asked = kernel.wanting(good >> 8) & good >> 8;
+                // The programs take turns to have their waiting requests looked at.
+                let waiting = kernel.wanting(0);
+                let later = waiting & u32::MAX << look_from;
+                let from = if later != 0 { later } else { waiting };
+                let look_at = from.trailing_zeros() as usize; // Or 32.
+                able = asked | (if waiting != 0 { 1 << look_at } else { 0 });
                 // With nothing to do, only let the clock move now and then.
                 acted = desk.more != 0
                     && !full
@@ -737,12 +750,18 @@ pub mod gpu {
                     let room = SLOTS - (sent - reads[program]) as usize;
                     let room = if broken { 0 } else { room.min(ANSWERS - used) };
                     let (from, there) = if program == favourite {
-                        let share = (BATCH - done_now).saturating_sub(others.count_ones()).max(1);
+                        let others = (others & asked).count_ones();
+                        let share = (BATCH - done_now).saturating_sub(others).max(1);
                         (0, (good & 0xff).trailing_ones().min(share) as usize)
                     } else {
                         (8 + program, (good >> 8 >> program & 1) as usize)
                     };
-                    let polls = (WAITS as u32).min(kernel.waiting(program)).min(room as u32);
+                    let mut polls = 0;
+                    if program == look_at {
+                        polls = LOOKS;
+                        look_from = (program as u32 + 1) % PROGRAMS as u32;
+                    }
+                    let polls = polls.min(kernel.waiting(program)).min(room as u32);
                     let count = there.min(room - polls as usize);
                     let done = kernel.answer(
                         run,
@@ -775,7 +794,8 @@ pub mod gpu {
                     turn = 0;
                 }
                 desk.replies = used as u64;
-                let next = kernel.likely_next(kernel.wanting(good >> 8));
+                // Only whoever asks for things can have many to bring at once.
+                let next = kernel.likely_next(asked);
                 if next < PROGRAMS {
                     desk.favourite = next as u64;
                 }

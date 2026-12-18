@@ -288,9 +288,9 @@ impl Kernel {
     }
 
     /// The batch entry point, without any queue. First looks at up to `polls` requests of
-    /// this program that are waiting, then does the new ones. There must be room for a
-    /// reply to each. The caller writes the replies to the program's queue and fills in
-    /// their stamps.
+    /// this program that are waiting, then does the new ones. If more are waiting, the
+    /// next call goes on with those. There must be room for a reply to each. The caller
+    /// writes the replies to the program's queue and fills in their stamps.
     pub fn answer(
         &mut self,
         run: &mut Run,
@@ -300,19 +300,21 @@ impl Kernel {
         replies: &mut [Sealed],
     ) -> Answered {
         let mut done = Answered { polled: 0, replies: 0 };
-        let mut kept = 0;
-        while done.polled < polls
-            && kept < self.programs[program].waiting
-            && (done.replies as usize) < replies.len()
-        {
+        let Program { waiting, look_from, .. } = self.programs[program];
+        let mut which = if polls < waiting { look_from } else { 0 };
+        while done.polled < polls.min(waiting) && (done.replies as usize) < replies.len() {
+            if which >= self.programs[program].waiting {
+                which = 0;
+            }
             done.polled += 1;
             let reply = &mut replies[done.replies as usize].message;
-            if self.poll(run, program, kept as usize, reply) {
-                done.replies += 1;
+            if self.poll(run, program, which as usize, reply) {
+                done.replies += 1; // Those behind it have moved up.
             } else {
-                kept += 1;
+                which += 1;
             }
         }
+        self.programs[program].look_from = which;
         let mut reaches = false;
         for request in requests {
             let Some(reply) = replies.get_mut(done.replies as usize) else { break };
@@ -358,7 +360,10 @@ impl Kernel {
 
     /// Is there nothing left to clean up?
     pub fn is_clean(&self) -> bool {
-        self.dead == 0 && self.ending_programs == 0 && self.pages.dirty_first == 0
+        self.dead == 0
+            && self.ending_programs == 0
+            && self.pages.dirty_first == 0
+            && self.pages.held_first == 0
     }
 
     /// Words of memory a pool of this many pages needs.

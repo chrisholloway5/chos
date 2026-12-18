@@ -12,6 +12,8 @@ If any of these is broken or hostile, chos cannot protect you.
 | The boot loader and the helper | They can read and change all of video memory. **They must stay small** |
 | The kernel on the GPU | It enforces the rules |
 | NVIDIA's signed firmware on the card | The card will not start without it, and we cannot replace or inspect it |
+| Whoever holds the signing keys | The loader starts whatever they sign. Where the master key lives is [still to be decided](forgotten.md#the-five-that-matter-most) |
+| The program that runs virtual PCs, from Phase 5 | It controls the whole processor side. Not chosen yet |
 | NVIDIA's compiler tools and `cuda-oxide` | They turn our code into GPU code. Needed for building only |
 
 During Phases 2 to 4 we also trust Windows or Linux and NVIDIA's driver. Phase 5 removes them.
@@ -28,6 +30,7 @@ During Phases 2 to 4 we also trust Windows or Linux and NVIDIA's driver. Phase 5
 
 ## Known gaps today
 
-- Nothing here is enforced yet. Phase 0 only fixes the formats and tests the tools.
+- The kernel checks every handle and the loader checks signatures, but only in tests. Nothing protects the real PC yet.
+- Random numbers need two good sources. The PC's security chip is not connected yet, and nobody outside has reviewed the design.
 - Programs sharing one GPU address space are not separated by hardware. Phase 3 tests whether they can be, and Phase 5 builds it.
 - We do not protect against someone with physical access to the PC, or against secrets leaking through timing.
