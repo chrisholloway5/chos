@@ -35,6 +35,7 @@ pub mod metrics;
 pub mod notices;
 pub mod parts;
 pub mod picker;
+pub mod pictures;
 pub mod place;
 pub mod shade;
 pub mod shelf;

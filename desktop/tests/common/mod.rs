@@ -1,13 +1,13 @@
 //! A desktop with hands: short ways to do what a person would do.
 #![allow(dead_code)] // Each test file uses a part of this.
 
+pub mod screen;
 pub mod script;
 
 use std::alloc::{Layout, alloc_zeroed};
 use std::ops::{Deref, DerefMut};
 
 use chos_desktop::apps::{self, App, ME};
-use chos_desktop::behave;
 use chos_desktop::control::Widget;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
@@ -59,13 +59,18 @@ impl Desk {
     }
 
     pub fn send(&mut self, event: Event) {
-        behave::event(&mut self.state, &event);
+        screen::event(&mut self.state, &mut self.list, &event);
         self.state.check().unwrap_or_else(|e| panic!("after {event:?}: {e}"));
     }
 
     pub fn wait(&mut self, ms: u32) {
         self.ms += ms;
         self.send(Event::new(Kind::Tick, self.ms, NOW, 60));
+    }
+
+    /// Saves a picture of the screen, if somebody asked for that.
+    pub fn capture(&mut self) {
+        self.send(Event::new(Kind::Captured, 0, 0, 0));
     }
 
     pub fn go(&mut self, (x, y): (i32, i32)) {
@@ -157,6 +162,12 @@ impl Desk {
     /// The middle of a window's title bar.
     pub fn grip(&self, slot: u32) -> (i32, i32) {
         centre(self.title(slot))
+    }
+
+    /// The same, but not on one of its buttons in a small window.
+    pub fn title_middle(&self, slot: u32) -> (i32, i32) {
+        let title = self.title(slot);
+        (title.x + (self.title_button(slot, 2).x - title.x) / 2, title.y + title.h / 2)
     }
 
     pub fn area(&self, slot: u32) -> Rect {

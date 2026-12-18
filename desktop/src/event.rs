@@ -83,6 +83,9 @@ kinds! {
     Frame = 13,
     /// The desktop has set aside `code` KiB of the card's memory.
     OurMemory = 14,
+    /// The picture of the screen that was asked for is ready. The processor sends this right
+    /// after a frame that had `wants_screen` set.
+    Captured = 15,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

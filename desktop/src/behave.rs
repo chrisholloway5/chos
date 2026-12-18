@@ -19,7 +19,12 @@ pub fn event(state: &mut State, e: &Event) {
     // Time passing and measurements do not always change the picture.
     let quiet = matches!(
         e.kind,
-        Kind::Tick | Kind::Frame | Kind::CardMemory | Kind::OurMemory | Kind::CardName
+        Kind::Tick
+            | Kind::Frame
+            | Kind::CardMemory
+            | Kind::OurMemory
+            | Kind::CardName
+            | Kind::Captured
     );
     handle(state, e);
     handle_sent(state);
@@ -82,8 +87,13 @@ fn handle(state: &mut State, e: &Event) {
         Kind::KeyDown => key_down(state, e.code),
         Kind::KeyUp => key_up(state, e.code),
         Kind::Char => typed(state, e.code),
+        Kind::Captured => state.screen_is_ready(),
         Kind::Screen => {
             state.cancel_drag();
+            if matches!(state.popup, Popup::Bar | Popup::List) {
+                // What these are about may have moved, or have no room any more.
+                state.popup = Popup::None;
+            }
             state.screen_w = limit(e.x, SCREEN_MIN[0], SCREEN_MAX[0]);
             state.screen_h = limit(e.y, SCREEN_MIN[1], SCREEN_MAX[1]);
             state.gather();
@@ -403,7 +413,11 @@ fn perform(state: &mut State, action: Action) {
         Action::Close => state.ask_close(about),
         Action::ShowDesktop => state.show_desktop(),
         Action::SwitchTheme => state.look.dark ^= 1,
-        Action::NextWallpaper => state.look.tint = (state.look.tint + 1) % TINTS.len() as u32,
+        Action::NextWallpaper => {
+            state.look.tint = (state.look.tint + 1) % TINTS.len() as u32;
+            state.drop_wallpaper();
+        }
+        Action::SaveScreen => state.save_screen(),
         Action::OpenSettings => state.open(App::Settings),
         Action::OpenAbout => state.open(App::About),
         Action::OpenTasks => state.open(App::Tasks),

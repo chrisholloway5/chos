@@ -1127,7 +1127,12 @@ pub fn open_bin(state: &mut State) {
 /// True if the window can close at once. If not, the program now shows a question and
 /// closes the window itself after the answer.
 pub fn may_close(state: &mut State, slot: u32) -> bool {
-    with!(state.window(slot).app, P => P::may_close(state, slot))
+    let can = with!(state.window(slot).app, P => P::may_close(state, slot));
+    if !can {
+        // The question may stand in place of something that was scrolled.
+        state.settle_scroll(slot);
+    }
+    can
 }
 
 /// The window is about to close.

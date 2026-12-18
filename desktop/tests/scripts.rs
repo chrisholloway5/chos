@@ -71,3 +71,8 @@ fn large_texts_and_folders_work() {
 fn the_limits_work() {
     play("limits");
 }
+
+#[test]
+fn what_programs_share_works() {
+    play("shared");
+}

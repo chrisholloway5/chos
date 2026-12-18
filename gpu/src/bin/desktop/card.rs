@@ -141,6 +141,9 @@ impl Card {
     pub fn step(&mut self) -> Result<Note, Box<dyn Error>> {
         loop {
             let note = self.step_once()?;
+            for number in 0..note.jobs {
+                self.work(number, note.threads)?;
+            }
             if note.more == 0 {
                 return Ok(note);
             }
@@ -171,6 +174,21 @@ impl Card {
         let note = unsafe { *self.note.as_ptr().cast::<Note>() };
         self.stale |= note.draw != 0;
         Ok(note)
+    }
+
+    /// Does something to a whole picture, with one thread for each pixel.
+    fn work(&mut self, number: u32, threads: u32) -> Result<(), Box<dyn Error>> {
+        let start = Instant::now();
+        let desk = self.desk.cu_deviceptr() as *mut Desk;
+        let screen = self.pixels.cu_deviceptr() as *const u32;
+        // SAFETY: all memory lives as long as `self`, and this waits until the GPU is done.
+        unsafe {
+            let threads = LaunchConfig::for_num_elems(threads);
+            self.module.work(&self.stream, threads, desk, number, screen)?;
+        }
+        self.stream.synchronize()?;
+        self.slowest = self.slowest.max(start.elapsed());
+        Ok(())
     }
 
     /// Handles waiting input, then colours and fetches the picture if it changed.
@@ -223,32 +241,50 @@ impl Card {
         &self.picture.as_slice()[..(note.width * note.height) as usize]
     }
 
-    /// Copies a part of `Desk` out of video memory.
+    /// Copies the first `len` bytes of a part of `Desk` out of video memory. The rest is zero.
     ///
     /// # Safety
-    /// `at` must be where a `T` starts in `Desk`, and all zero bytes a valid `T`.
-    unsafe fn fetch<T>(&self, at: usize) -> Result<Box<T>, Box<dyn Error>> {
+    /// `at` must be where a `T` starts in `Desk`, all zero bytes a valid `T`, and `len` not
+    /// more than its size.
+    unsafe fn fetch<T>(&self, at: usize, len: usize) -> Result<Box<T>, Box<dyn Error>> {
         // SAFETY: the caller promises that this is a `T`, and it has no pointers.
         unsafe {
             let mut copy = Box::<T>::new_zeroed().assume_init();
-            let from = self.desk.cu_deviceptr() + at as u64;
-            let stream = self.stream.cu_stream();
-            cuda_core::memory::memcpy_dtoh_async(&mut *copy, from, size_of::<T>(), stream)?;
-            self.stream.synchronize()?;
+            self.copy(at, std::slice::from_raw_parts_mut((&raw mut *copy).cast(), len))?;
             Ok(copy)
         }
     }
 
-    /// What the desktop on the GPU remembers now, for the tests.
+    fn copy(&self, at: usize, to: &mut [u8]) -> Result<(), Box<dyn Error>> {
+        assert!(at + to.len() <= size_of::<Desk>());
+        // SAFETY: both sides have this many bytes, and this waits for the copy to end.
+        unsafe {
+            let from = self.desk.cu_deviceptr() + at as u64;
+            let (start, stream) = (to.as_mut_ptr(), self.stream.cu_stream());
+            cuda_core::memory::memcpy_dtoh_async(start, from, to.len(), stream)?;
+        }
+        self.stream.synchronize()?;
+        Ok(())
+    }
+
+    /// What the desktop on the GPU remembers now, for the tests. The contents of files and
+    /// pictures are left out, see [`Card::part`].
     pub fn state(&self) -> Result<Box<State>, Box<dyn Error>> {
-        // SAFETY: that is where the state is.
-        unsafe { self.fetch(std::mem::offset_of!(Desk, state)) }
+        // SAFETY: that is where the state is, and it is longer than that.
+        unsafe { self.fetch(std::mem::offset_of!(Desk, state), State::CONTENTS) }
+    }
+
+    /// Some bytes of the state, for those.
+    pub fn part(&self, at: usize, len: usize) -> Result<Vec<u8>, Box<dyn Error>> {
+        let mut bytes = vec![0; len];
+        self.copy(std::mem::offset_of!(Desk, state) + at, &mut bytes)?;
+        Ok(bytes)
     }
 
     /// The shapes and words of the last picture, for scripts.
     pub fn list(&self) -> Result<Box<List>, Box<dyn Error>> {
         // SAFETY: that is where the list is.
-        unsafe { self.fetch(std::mem::offset_of!(Desk, list)) }
+        unsafe { self.fetch(std::mem::offset_of!(Desk, list), size_of::<List>()) }
     }
 }
 

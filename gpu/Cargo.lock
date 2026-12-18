@@ -134,11 +134,13 @@ version = "0.1.0"
 dependencies = [
  "chos-abi",
  "chos-desktop",
+ "chos-shell",
  "cuda-core",
  "cuda-device",
  "cuda-host",
  "minifb",
  "png",
+ "x11-dl",
 ]
 
 [[package]]

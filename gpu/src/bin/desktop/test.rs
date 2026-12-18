@@ -3,18 +3,21 @@
 
 use std::alloc::{Layout, alloc_zeroed};
 use std::error::Error;
+use std::mem::offset_of;
 use std::time::{Duration, Instant};
 
-use chos_desktop::behave;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
 use chos_desktop::layout::layout;
-use chos_desktop::list::{Bin, List, TILE, tiles};
-use chos_desktop::shade::shade;
+use chos_desktop::list::List;
+use chos_desktop::pictures::{PICTURES, Store};
 use chos_desktop::state::{NONE, State, WINDOWS};
 use chos_desktop::storm::Storm;
+use chos_shell::files::{BLOCK, BLOCKS};
 
 use crate::card::{Card, Times};
+use crate::clicks;
+use crate::screen;
 use crate::script::{self, Command};
 use crate::tick;
 
@@ -35,22 +38,30 @@ struct Pair {
     state: Box<State>,
     list: Box<List>,
     ms: u32,
+    /// How far the bytes of files and pictures may be off.
+    close_enough: u8,
 }
 
 impl Pair {
     fn start(width: i32, height: i32) -> Result<Self, Box<dyn Error>> {
         let card = Card::start(width, height)?;
-        let mut pair = Pair { state: zeroed(), list: zeroed(), ms: 0, card };
+        let mut pair = Pair { state: zeroed(), list: zeroed(), ms: 0, close_enough: 0, card };
         pair.state.start(width, height, &Font::new(font::file()));
         for event in pair.card.facts() {
-            behave::event(&mut pair.state, &event);
+            screen::event(&mut pair.state, &mut pair.list, &event);
         }
         Ok(pair)
     }
 
     fn send(&mut self, event: &Event) -> Result<(), Box<dyn Error>> {
+        if event.kind == Kind::Captured && self.state.pictures.wants_screen != 0 {
+            // The picture of the screen must be there before it can be copied. From here on,
+            // pictures and files may differ as much as the two screens do.
+            self.card.frame(&mut Times::default())?;
+            self.close_enough = CLOSE_ENOUGH as u8;
+        }
         self.card.send(event)?;
-        behave::event(&mut self.state, event);
+        screen::event(&mut self.state, &mut self.list, event);
         Ok(())
     }
 
@@ -70,7 +81,43 @@ impl Pair {
         if note.refused != 0 || note.lost != 0 {
             return Err(format!("the GPU refused or lost something: {note:?}").into());
         }
+        self.compare_contents()
+    }
+
+    /// The contents of the files and pictures that there are.
+    fn compare_contents(&self) -> Result<(), Box<dyn Error>> {
+        let mut used = vec![true; BLOCKS];
+        let files = &self.state.apps.files;
+        files.free_places(|place| used[place as usize] = false);
+        let mut at = 0;
+        while at < BLOCKS {
+            // As many as there are in one piece, because each copy takes its time.
+            let count = used[at..].iter().take_while(|&&used| used).count();
+            if count > 0 {
+                let ours = (at..at + count).flat_map(|place| files.contents(place as u16));
+                self.compare_part("a file", State::CONTENTS + at * BLOCK, ours.copied().collect())?;
+            }
+            at += count + 1;
+        }
+        for number in 0..PICTURES {
+            let ours = self.state.colours(number as u32);
+            let at = offset_of!(State, pixels) + number * (size_of::<Store>() / PICTURES);
+            let bytes = ours.iter().flat_map(|colour| colour.to_le_bytes()).collect();
+            self.compare_part("a picture", at, bytes)?;
+        }
         Ok(())
+    }
+
+    fn compare_part(&self, what: &str, at: usize, ours: Vec<u8>) -> Result<(), Box<dyn Error>> {
+        let theirs = self.card.part(at, ours.len())?;
+        let off = |(a, b): (&u8, &u8)| a.abs_diff(*b) > self.close_enough;
+        match theirs.iter().zip(&ours).position(off) {
+            Some(i) => {
+                let (a, b) = (theirs[i], ours[i]);
+                Err(format!("byte {i} of {what} is {a} on the GPU, not {b}").into())
+            }
+            None => Ok(()),
+        }
     }
 
     /// Returns the largest difference in any colour, and how many pixels differ.
@@ -78,7 +125,7 @@ impl Pair {
         self.compare_state()?;
         let (note, _) = self.card.frame(&mut Times::default())?;
         layout(&self.state, &Font::new(font::file()), &mut self.list);
-        let expected = colour(&self.list);
+        let expected = screen::colour(&self.list, &self.state.pixels);
         let picture = self.card.picture(&note);
         if picture.len() != expected.len() {
             return Err(format!("the picture has the wrong size: {note:?}").into());
@@ -98,35 +145,12 @@ impl Pair {
     }
 }
 
-/// Colours a picture on the processor.
-fn colour(list: &List) -> Vec<u32> {
-    let (columns, rows) = (tiles(list.width), tiles(list.height));
-    let mut bins = vec![Bin::EMPTY; (columns * rows) as usize];
-    for (i, bin) in bins.iter_mut().enumerate() {
-        bin.fill(list, i as i32 % columns, i as i32 / columns);
-    }
-    let width = list.width as usize;
-    let mut picture = vec![0; width * list.height as usize];
-    let bins = &bins;
-    std::thread::scope(|s| {
-        for (band, pixels) in picture.chunks_mut(width * TILE as usize).enumerate() {
-            s.spawn(move || {
-                let font = Font::new(font::file());
-                for (i, pixel) in pixels.iter_mut().enumerate() {
-                    let (x, y) = (i % width, band * TILE as usize + i / width);
-                    *pixel = shade(list, bins, &font, x as i32, y as i32);
-                }
-            });
-        }
-    });
-    picture
-}
-
 pub fn run(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
     println!("\"time\" is the longest GPU run for what a script did in that part.");
     for script in scripts {
         play(script).map_err(|e| format!("{script}: {e}"))?;
     }
+    clicks::check()?;
     storm()?;
     events()?;
     speed()

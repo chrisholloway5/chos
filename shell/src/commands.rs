@@ -344,7 +344,7 @@ impl Shell {
         if w.system.tell != TELL_READY {
             // The desktop answers after this step, so end the step here. Another terminal may
             // have taken the last answer.
-            self.spent = u32::MAX / 2;
+            self.waits = 1;
             w.system.tell = TELL_ASKED;
             self.stages[s].counts[0] += 1;
             if self.stages[s].counts[0] > PATIENCE {

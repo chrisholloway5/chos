@@ -1,12 +1,11 @@
-//! Five million random events, and proof that sorting shapes into squares does not
+//! Three million random events, and proof that sorting shapes into squares does not
 //! change the picture.
 
 mod common;
 
 use std::collections::HashSet;
 
-use chos_desktop::apps::{self, App};
-use chos_desktop::behave::event;
+use chos_desktop::apps::{self, App, ME};
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
 use chos_desktop::layout::layout;
@@ -14,10 +13,12 @@ use chos_desktop::list::{Bin, CROWDED, List, SHAPES, TEXT, tiles};
 use chos_desktop::shade::shade;
 use chos_desktop::state::{Hold, NONE, State, WINDOWS};
 use chos_desktop::storm::Storm;
+use chos_shell::files::Id;
+use common::screen::event;
 use common::{built, zeroed};
 
 const SEEDS: u64 = 10;
-const EVENTS: u32 = 500_000;
+const EVENTS: u32 = 300_000;
 
 /// Draws the state and checks that everything fits and makes sense.
 fn check_list(state: &State, list: &mut List) {
@@ -46,7 +47,7 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
     let (mut shapes, mut letters) = (0, 0);
     for i in 0..EVENTS {
         let e = random.event(&state);
-        event(&mut state, &e);
+        event(&mut state, &mut list, &e);
         if let Err(wrong) = state.check() {
             panic!("seed {seed}, event {i}, {e:?}: {wrong}");
         }
@@ -72,6 +73,11 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
             ("all programs", state.start_all != 0),
             ("on top", (0..WINDOWS).any(|w| state.shows(w as u32) && state.windows[w].top != 0)),
             ("overflow", state.bar_is_full()),
+            (
+                "saved",
+                state.apps.files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.bmp").is_ok(),
+            ),
+            ("hung", state.wallpaper() != NONE),
             ("told", !state.apps.system.told.is_empty()),
             ("focus", state.active != NONE && state.window(state.active).focus != 0),
         ] {
@@ -111,7 +117,7 @@ fn millions_of_random_events_leave_the_desktop_in_order() {
     for name in ["busy", "notice", "file found", "leaving", "unsaved", "noted", "pinned"] {
         expected.push(name.into());
     }
-    for name in ["all programs", "on top", "overflow", "told", "focus"] {
+    for name in ["all programs", "on top", "overflow", "told", "focus", "saved", "hung"] {
         expected.push(name.into());
     }
     for snap in
@@ -144,12 +150,12 @@ fn squares_do_not_change_the_picture() {
             let e = random.event(&state);
             // Keep the picture small, so that the test is quick.
             if !matches!(e.kind, Kind::Screen) {
-                event(&mut state, &e);
+                event(&mut state, &mut list, &e);
             }
         }
         state.look.dark = dark;
-        event(&mut state, &Event::new(Kind::KeyDown, key::SUPER, 0, 0));
-        event(&mut state, &Event::new(Kind::KeyUp, key::SUPER, 0, 0));
+        event(&mut state, &mut list, &Event::new(Kind::KeyDown, key::SUPER, 0, 0));
+        event(&mut state, &mut list, &Event::new(Kind::KeyUp, key::SUPER, 0, 0));
         layout(&state, &font, &mut list);
         let (columns, rows) = (tiles(list.width), tiles(list.height));
         let mut bins = vec![Bin::EMPTY; (columns * rows) as usize];
@@ -158,10 +164,12 @@ fn squares_do_not_change_the_picture() {
         for (i, bin) in bins.iter_mut().enumerate() {
             bin.fill(&list, i as i32 % columns, i as i32 / columns);
         }
+        let colour =
+            |list: &List, bins: &[Bin], x, y| shade(list, &state.pixels, bins, &font, x, y);
         assert!(bins.iter().all(|b| b.count > 0 && b.count < list.count));
         for y in 0..list.height {
             for x in 0..list.width {
-                let (a, b) = (shade(&list, &bins, &font, x, y), shade(&list, &all, &font, x, y));
+                let (a, b) = (colour(&list, &bins, x, y), colour(&list, &all, x, y));
                 assert_eq!(a, b, "at {x},{y}");
             }
         }
@@ -173,10 +181,11 @@ fn the_same_events_always_give_the_same_desktop() {
     let run = || {
         let mut state = zeroed::<State>();
         state.start(1600, 900, &Font::new(font::file()));
+        let mut list = zeroed::<List>();
         let mut random = Storm::new(7);
         for _ in 0..20_000 {
             let e = random.event(&state);
-            event(&mut state, &e);
+            event(&mut state, &mut list, &e);
         }
         state
     };

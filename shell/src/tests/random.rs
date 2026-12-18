@@ -86,6 +86,8 @@ const COMMANDS: &[&str] = &[
     "true",
     "false",
     "nonsense",
+    "describe",
+    "notify",
     "A=b",
 ];
 

@@ -1015,8 +1015,8 @@ fn places_for_writing_belong_to_one_file_only() {
     files.set_size(ME, second, 2 * BLOCK).unwrap();
     let mut places = [0u16; 2];
     assert_eq!(files.places(ME, second, READ | WRITE, &mut places), Ok(2));
+    files.free_places(|place| assert!(!places.contains(&place)));
     for place in places {
-        assert!(files.is_used(place));
         files.contents_mut(place).fill(9);
     }
     assert_eq!(contents(&files, second), vec![9; 2 * BLOCK]);

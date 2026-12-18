@@ -23,6 +23,7 @@
 //! see milk            the picture must have this text somewhere
 //! not milk            it must not
 //! shot name           save a picture
+//! captured            the picture of the screen that was asked for is ready
 //! end                 the desktop must have shut down by now
 //! ```
 
@@ -71,10 +72,14 @@ fn texts(list: &List) -> impl Iterator<Item = (String, (i32, i32))> {
         })
 }
 
+/// The middle of every text that says exactly this, from back to front.
+pub fn all(list: &List, words: &str) -> Vec<(i32, i32)> {
+    texts(list).filter(|(text, _)| text.trim() == words).map(|(_, place)| place).collect()
+}
+
 /// The middle of the frontmost text that says exactly this.
 pub fn find(list: &List, words: &str) -> Result<(i32, i32), Box<dyn Error>> {
-    let found = texts(list).filter(|(text, _)| text.trim() == words).last();
-    Ok(found.ok_or_else(|| format!("{words:?} is not on the screen"))?.1)
+    Ok(*all(list, words).last().ok_or_else(|| format!("{words:?} is not on the screen"))?)
 }
 
 /// Everything the picture says, to find out what went wrong.
@@ -120,6 +125,10 @@ fn key_code(name: &str) -> Result<u32, Box<dyn Error>> {
         "PageDown" => key::PAGE_DOWN,
         "F2" => key::F2,
         "F4" => key::F4,
+        "F6" => key::F6,
+        "F10" => key::F10,
+        "Menu" => key::MENU,
+        "Space" => b' ' as u32,
         "Ctrl" => key::CTRL,
         "Shift" => key::SHIFT,
         "Alt" => key::ALT,
@@ -206,6 +215,7 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
                 let [all, step, colour] = numbers(rest).ok_or_else(wrong)?;
                 event(Kind::Frame, all as u32, step, colour);
             }
+            "captured" => event(Kind::Captured, 0, 0, 0),
             "see" => commands.push(Command::See(rest.into())),
             "not" => commands.push(Command::Not(rest.into())),
             "finish" => commands.push(Command::Finish),

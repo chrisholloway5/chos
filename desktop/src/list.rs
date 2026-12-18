@@ -5,6 +5,7 @@
 //! every pixel only looks at the list of its square.
 
 use crate::geom::{Rect, max, min};
+use crate::pictures::PICTURES;
 use crate::theme::Look;
 
 pub const SHAPES: usize = 8192;
@@ -49,6 +50,8 @@ pub enum Form {
     Tiny = 11,
     /// A small wallpaper. `set` is its position in [`crate::theme::TINTS`].
     Scene = 12,
+    /// The picture with the number `set` in [`crate::pictures`], stretched to `area`.
+    Picture = 13,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -78,6 +81,8 @@ pub struct List {
     pub width: i32,
     pub height: i32,
     pub look: Look,
+    /// How large each picture is.
+    pub pictures: [[i32; 2]; PICTURES],
     pub count: u32,
     pub text_count: u32,
     /// Shapes or letters that did not fit. Always zero, or something is missing.

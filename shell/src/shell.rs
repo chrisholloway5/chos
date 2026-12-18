@@ -203,6 +203,8 @@ pub struct Shell {
     mode: u32,
     /// How much work this call has done.
     pub(crate) spent: u32,
+    /// 1 if this call must end now, because somebody else has to do something first.
+    pub(crate) waits: u32,
     line: Text<LINE>,
     line_at: u32,
     /// What ended the commands that are running now, such as `&&`.
@@ -395,7 +397,8 @@ impl Shell {
     pub fn step(&mut self, w: &mut World, work: u32) -> State {
         w.files.now = w.system.now;
         self.spent = 0;
-        while self.mode != IDLE && self.spent < work {
+        self.waits = 0;
+        while self.mode != IDLE && self.spent < work && self.waits == 0 {
             self.spent += 1;
             match self.mode {
                 READING => self.read_word(w),
