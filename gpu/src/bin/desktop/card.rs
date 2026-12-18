@@ -13,6 +13,7 @@ use chos_desktop::state::{NAME, SCREEN_MAX, State};
 use cuda_core::{CudaContext, CudaStream, DeviceBuffer, LaunchConfig, PinnedHostBuffer, sys};
 
 use crate::kernels::{BLOCK, Desk, Note, kernels};
+use crate::translate;
 
 pub struct Card {
     module: kernels::LoadedModule,
@@ -54,7 +55,7 @@ impl Card {
     pub fn start(width: i32, height: i32) -> Result<Self, Box<dyn Error>> {
         let context = CudaContext::new(0)?;
         let stream = context.default_stream();
-        let module = kernels::load(&context)?;
+        let module = translate::load(&context)?;
         let [w, h] = SCREEN_MAX;
         let pixels = (w * h) as usize;
         let bins = (tiles(w) * tiles(h)) as usize * size_of::<Bin>();

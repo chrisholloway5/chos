@@ -7,7 +7,7 @@
 //! - `desktop play <script> <folder>` plays a script and saves its pictures.
 //! - `desktop test <scripts>` checks the GPU against the same code on the
 //!   processor, and measures how long a frame takes.
-//! - `desktop warm-up` only makes the driver translate the program.
+//! - `desktop warm-up` only translates the program for this card, so that it opens quickly.
 
 mod card;
 mod clicks;
@@ -18,6 +18,7 @@ mod screen;
 #[path = "../../../../desktop/tests/common/script.rs"]
 mod script;
 mod test;
+mod translate;
 mod window;
 
 use std::error::Error;
@@ -43,7 +44,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         [] => window::run(1600, 900),
         ["play", script, folder] => play(Path::new(script), Path::new(folder)),
         ["test", scripts @ ..] if !scripts.is_empty() => test::run(scripts),
-        ["warm-up"] => Card::start(640, 480)?.step().map(|_| ()),
+        ["warm-up"] => {
+            if let Err(error) = translate::prepare() {
+                // It still works, but the first start takes minutes.
+                eprintln!("The graphics driver must translate the program: {error}");
+            }
+            Card::start(640, 480)?.step().map(|_| ())
+        }
         [width, height] => window::run(width.parse()?, height.parse()?),
         _ => Err("give a width and height, or: play <script> <folder>, or: test <scripts>".into()),
     }
