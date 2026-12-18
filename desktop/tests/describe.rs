@@ -54,6 +54,29 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
         }
         all.push((format!("clock, {tab}"), d));
     }
+    for view in ["Month", "Week", "Day"] {
+        let mut d = desk();
+        d.wait(10);
+        d.open_app(App::Calendar);
+        for whole in [false, false, true] {
+            d.press("New event");
+            d.type_text("Tea");
+            if whole {
+                d.press("Whole day");
+                d.press("Never");
+                d.press("Weekly");
+                if view == "Day" {
+                    all.push(("a new event".into(), d));
+                    d = desk();
+                    d.open_app(App::Calendar);
+                    break;
+                }
+            }
+            d.press("Save");
+        }
+        d.press(view);
+        all.push((format!("calendar, {view}"), d));
+    }
     let mut d = desk();
     d.open_app(App::Notes);
     d.type_text("Milk and tea");

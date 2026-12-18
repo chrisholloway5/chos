@@ -12,6 +12,7 @@
 //! To add an app, see [`apps`].
 #![allow(dead_code)]
 
+pub mod agenda;
 pub mod apps;
 pub mod art;
 pub mod ask;
@@ -28,6 +29,7 @@ pub mod field;
 pub mod font;
 pub mod geom;
 pub mod icon;
+pub mod ics;
 pub mod layout;
 pub mod list;
 pub mod listing;

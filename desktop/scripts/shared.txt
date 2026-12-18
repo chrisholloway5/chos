@@ -5,12 +5,12 @@ wait 1000
 key Super
 click All programs
 see Everyday
-see Games
 # A group without a program that is ready is not there.
 not Ease of use
 shot 01-all-programs
 move 800 600
 wheel 1
+see Games
 wheel 1
 wheel 1
 wheel 1
