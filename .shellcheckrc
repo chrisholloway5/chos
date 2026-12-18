@@ -1,0 +1,2 @@
+# Commas in QEMU's options are meant, and some names are for the script that reads the file.
+disable=SC2054,SC2034

@@ -1,0 +1,38 @@
+name: Something is wrong
+description: It crashed, gave a wrong answer, or a check failed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**A security hole?** Don't write it here. Use [the private form](https://github.com/chrisholloway5/chos/security/advisories/new)."
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options: [Desktop and programs, Terminal, Kernel, File system, Boot loader, Drivers, Network, Firewall, Services, Setting up and testing, Documents, I don't know]
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repeat
+    attributes:
+      label: How can we see it too?
+      description: The steps. If a random test failed, the number (seed) it printed.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: What was on the screen, or in the log
+      description: Look through it first, and take out anything private.
+      render: text
+  - type: input
+    id: pc
+    attributes:
+      label: Your graphics card and its driver version
+      placeholder: RTX PRO 6000 Blackwell, 621.47

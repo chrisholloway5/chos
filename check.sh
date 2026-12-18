@@ -3,7 +3,7 @@
 # With "full" it also does the slow ones: 100 boots, long transfers, and mistakes put in
 # on purpose to see that the tests notice.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit
 . tools/env.sh
 mkdir -p "$CHOS_BUILD"
 exec 9> "$CHOS_BUILD/lock"

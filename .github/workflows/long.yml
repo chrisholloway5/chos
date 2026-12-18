@@ -1,0 +1,41 @@
+name: Long random tests
+# The random numbers are new each time, so every night tries something never tried before.
+# A failure prints the number that repeats it.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: long
+  cancel-in-progress: false
+
+jobs:
+  long:
+    name: ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [long-kernel, long-files, long-network, long-loader]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          ./tools/check-github.sh setup
+          rustup toolchain install --no-self-update
+      - name: Test
+        run: ./tools/check-github.sh "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}

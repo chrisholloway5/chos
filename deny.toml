@@ -1,0 +1,40 @@
+# What we accept from other people's code. Used by tools/check-security.sh.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[bans]
+# NVIDIA's crates bring two versions of a few small ones. That does no harm.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/NVIDIA/cuda-rust"]
+unused-allowed-source = "allow" # only the programs for the graphics card use it
+
+[licenses]
+unused-allowed-license = "allow" # not every part uses all of them
+# None of these decides what licence chos itself must have. A new one fails the check, so
+# that somebody reads it first.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[licenses.private]
+ignore = true # our own packages have no licence yet

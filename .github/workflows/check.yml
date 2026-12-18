@@ -1,0 +1,56 @@
+name: Check
+# GitHub's computers have no graphics card. What runs on the card is tested by ./check.sh.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer change makes the older run pointless.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [parts, desktop, kernel, files, loader, drives, usb, sound, network]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          ./tools/check-github.sh setup
+          rustup toolchain install --no-self-update
+      - name: Check
+        run: ./tools/check-github.sh "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
+
+  # One result that stands for all of them. The rules for `main` ask for this one.
+  all:
+    name: All checks
+    needs: check
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Did every group pass?
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.check.result }}
