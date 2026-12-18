@@ -446,10 +446,11 @@ impl<const F: usize> Disk<F> {
             if at >= Id::BINS || at == Id::DOOMED {
                 return Err(Error::Gone);
             }
-            at = match self.record(root, at) {
+            at = match self.get_in(root, &record_key(at))? {
+                Some(found) => self.record_at(&found).parent,
+                None if at == id => return Err(Error::Gone),
                 // Something above it is not there, which a good drive never has.
-                Err(Error::Gone) if at != id => return Err(Error::Damaged),
-                other => other?.parent,
+                None => return Err(Error::Damaged),
             };
         }
         Err(Error::Damaged)
