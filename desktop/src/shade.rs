@@ -2,8 +2,10 @@
 
 use crate::art;
 use crate::font::{Face, Font};
+use crate::geom::Rect;
 use crate::geom::SCALES;
 use crate::list::{Bin, CROWDED, Form, List, Shape, TILE, tiles};
+use crate::pictures::{Store, sample};
 use crate::theme::{TINTS, Tint};
 use libm::{cosf, floorf, sinf, sqrtf};
 
@@ -297,7 +299,18 @@ fn letters(list: &List, font: &Font, shape: &Shape, x: i32, y: i32) -> f32 {
     if green < 128 { dark + 0.3 * dark * (1.0 - dark) } else { dark }
 }
 
-fn paint(c: &mut Rgb, list: &List, font: &Font, shape: &Shape, x: i32, y: i32) {
+/// The colour of a picture in video memory at a pixel of the screen.
+fn picture(list: &List, store: &Store, shape: &Shape, x: i32, y: i32) -> Rgb {
+    // In parts of 64, and rounded like in `tiny`.
+    let [left, top, right, bottom] = shape.area.map(|v| floorf(v * 64.0 + 0.51) as i64);
+    let number = shape.set as usize;
+    let [w, h] = list.pictures[number];
+    let at = [x as i64 * 64 - left, y as i64 * 64 - top];
+    let size = [(right - left).max(1), (bottom - top).max(1)];
+    rgb(sample(&store[number], w, &Rect::new(0, 0, w, h), at, size))
+}
+
+fn paint(c: &mut Rgb, list: &List, store: &Store, font: &Font, shape: &Shape, x: i32, y: i32) {
     if !shape.clip_rect().contains(x, y) {
         return;
     }
@@ -324,6 +337,12 @@ fn paint(c: &mut Rgb, list: &List, font: &Font, shape: &Shape, x: i32, y: i32) {
                 let (tint, dark) = (&TINTS[shape.set as usize], list.look.dark != 0);
                 let size = [right - left, bottom - top];
                 *c = mix(*c, wallpaper(tint, dark, fx - left, fy - top, size), covered);
+            }
+        }
+        Form::Picture => {
+            let covered = seen * cover(outside(fx, fy, &shape.area, shape.radius));
+            if covered > 0.0 {
+                *c = mix(*c, picture(list, store, shape, x, y), covered);
             }
         }
         Form::Glass => {
@@ -382,17 +401,34 @@ fn dither(x: i32, y: i32) -> f32 {
 }
 
 /// The colour of the pixel at `x`, `y`, as `0x00RRGGBB`. `bins` holds one entry
-/// for each square, row by row.
-pub fn shade(list: &List, bins: &[Bin], font: &Font, x: i32, y: i32) -> u32 {
-    let bin = &bins[(y / TILE * tiles(list.width) + x / TILE) as usize];
-    let crowded = bin.count == CROWDED;
-    let count = if crowded { list.count } else { bin.count };
+/// for each square, row by row, and `store` the pictures.
+pub fn shade(list: &List, store: &Store, bins: &[Bin], font: &Font, x: i32, y: i32) -> u32 {
+    let lens = &list.lens;
+    // In the lens, first another pixel is worked out, as if the lens was not there. Then comes
+    // what is in front of it.
+    let mut inside = lens.shows(x, y);
+    let (mut at_x, mut at_y, mut from) = (x, y, 0);
+    if inside {
+        at_x = lens.from[0] + (x - lens.area.x) / lens.zoom;
+        at_y = lens.from[1] + (y - lens.area.y) / lens.zoom;
+    }
     let mut c = [0.0; 3];
-    let mut i = 0;
-    while i < count {
-        let number = if crowded { i as usize } else { bin.shapes[i as usize] as usize };
-        paint(&mut c, list, font, &list.shapes[number], x, y);
-        i += 1;
+    loop {
+        let bin = &bins[(at_y / TILE * tiles(list.width) + at_x / TILE) as usize];
+        let crowded = bin.count == CROWDED;
+        let count = if crowded { list.count } else { bin.count };
+        let mut i = 0;
+        while i < count {
+            let number = if crowded { i } else { bin.shapes[i as usize] as u32 };
+            if number >= from && !(inside && lens.owns(number)) {
+                paint(&mut c, list, store, font, &list.shapes[number as usize], at_x, at_y);
+            }
+            i += 1;
+        }
+        if !inside {
+            break;
+        }
+        (inside, at_x, at_y, from) = (false, x, y, lens.end);
     }
     let step = dither(x, y) + 0.5;
     let part = |value: f32| (value + step).clamp(0.0, 255.0) as u32;

@@ -2,6 +2,7 @@
 
 use crate::apps::{self, App};
 use crate::geom::{Rect, SCALES, limit, max, min};
+use crate::jobs;
 use crate::state::{
     BOTTOM, Drag, Hold, LEFT, NONE, Popup, RIGHT, Snap, Spot, State, TOP, Target, WINDOWS, Window,
 };
@@ -40,12 +41,26 @@ impl State {
         let slot = slot as u32;
         let (id, snap) = (self.next_id, Snap::Free);
         self.next_id += 1;
-        *self.window_mut(slot) =
-            Window { open: 1, id, app, minimised: 0, snap, area, free: area, scroll: 0 };
-        self.order[self.count as usize] = slot;
+        *self.window_mut(slot) = Window {
+            open: 1,
+            id,
+            app,
+            minimised: 0,
+            snap,
+            area,
+            free: area,
+            scroll: 0,
+            focus: 0,
+            wake: 0,
+            top: app.on_top() as u32,
+        };
         self.count += 1;
-        self.active = slot;
-        self.icon = NONE;
+        self.put_in_order(slot);
+        self.settle_bar(app);
+        if app.takes_keys() {
+            self.active = slot;
+            self.icon = NONE;
+        }
         apps::start(self, slot);
         self.settle_scroll(slot);
         slot
@@ -73,7 +88,8 @@ impl State {
     /// Shuts down. If there is unsaved work, asks about that first. Called again
     /// after each answer.
     pub fn leave(&mut self) {
-        self.leaving = 1;
+        // 2 if chos should start again afterwards.
+        self.leaving = self.leaving.max(1);
         let mut slot = 0;
         while slot < WINDOWS as u32 {
             if self.window(slot).open != 0 && apps::is_unsaved(self, slot) {
@@ -83,7 +99,7 @@ impl State {
             }
             slot += 1;
         }
-        self.quit = 1;
+        jobs::shut_down(self, self.leaving == 2);
     }
 
     /// Closes a window at once. What was not saved is lost.
@@ -91,23 +107,86 @@ impl State {
         if self.window(slot).open == 0 {
             return;
         }
+        apps::closed(self, slot);
+        self.close_pictures(slot);
         self.window_mut(slot).open = 0;
+        self.settle_bar(self.window(slot).app);
         self.put_away &= !(1 << slot);
         self.take_from_order(slot);
         self.count -= 1;
         self.order[self.count as usize] = NONE;
         self.let_go(slot);
-        if matches!(self.popup, Popup::Menu)
-            && matches!(self.menu_for.spot, Spot::Body | Spot::Title)
+        if matches!(self.popup, Popup::Menu | Popup::List)
+            && matches!(self.menu_for.spot, Spot::Body | Spot::Title | Spot::Part)
             && self.menu_for.index == slot
         {
             self.popup = Popup::None;
         }
-        if matches!(self.popup, Popup::Switcher) {
+        if matches!(self.popup, Popup::Switcher | Popup::Bar)
+            || matches!(self.popup, Popup::List) && matches!(self.menu_for.spot, Spot::Overflow)
+        {
             // The list just became shorter.
             self.popup = Popup::None;
         }
-        self.focus_top();
+        self.keep_focus(slot);
+    }
+
+    /// The keyboard stays where it is, unless this window had it and is gone now.
+    fn keep_focus(&mut self, gone: u32) {
+        if self.active == NONE || self.active == gone || !self.shows(self.active) {
+            self.focus_top();
+        }
+    }
+
+    /// True if a window stands in front of what is open on top of all windows: an on-screen
+    /// keyboard must be able to type there, too.
+    pub fn floats(&self, slot: u32) -> bool {
+        let its_own = matches!(self.popup, Popup::Menu | Popup::List)
+            && matches!(self.menu_for.spot, Spot::Body | Spot::Title | Spot::Part)
+            && self.menu_for.index == slot;
+        self.shows(slot)
+            && !self.window(slot).app.takes_keys()
+            && matches!(self.popup, Popup::Start | Popup::Menu | Popup::List | Popup::Notes)
+            && !its_own
+    }
+
+    /// Puts a window that is in no place yet in front, but not before the ones on top.
+    fn put_in_order(&mut self, slot: u32) {
+        let mut at = self.count as usize - 1;
+        if self.window(slot).top == 0 {
+            while at > 0 && self.window(self.order[at - 1]).top != 0 {
+                self.order[at] = self.order[at - 1];
+                at -= 1;
+            }
+        }
+        self.order[at] = slot;
+    }
+
+    /// Keeps a window on top of the others, or no longer.
+    pub fn keep_on_top(&mut self, slot: u32, on: bool) {
+        if self.window(slot).open != 0 {
+            self.window_mut(slot).top = on as u32;
+            self.focus(slot);
+        }
+    }
+
+    /// Asks for [`apps::Program::wake`] after some time. There is one such wish for each
+    /// window, and a new one replaces it.
+    pub fn wake_in(&mut self, slot: u32, ms: u32) {
+        // Zero means that nothing was asked for.
+        self.window_mut(slot).wake = self.ms.wrapping_add(ms).max(1);
+    }
+
+    /// True if the time that a window asked for has come.
+    pub fn is_due(&self, slot: u32) -> bool {
+        let window = self.window(slot);
+        window.open != 0 && window.wake != 0 && self.ms.wrapping_sub(window.wake) < 1 << 31
+    }
+
+    /// The part that the left button holds down in a window, or zero.
+    pub fn pressed_in(&self, slot: u32) -> u32 {
+        let held = matches!(self.drag.hold, Hold::App) && self.drag.window == slot;
+        if held { self.apps.pressed } else { 0 }
     }
 
     /// Takes a window out of the order and closes the gap. The last place is then
@@ -140,26 +219,31 @@ impl State {
         self.window_mut(slot).minimised = 0;
         self.put_away &= !(1 << slot);
         self.take_from_order(slot);
-        self.order[self.count as usize - 1] = slot;
-        self.active = slot;
-        self.icon = NONE;
+        self.put_in_order(slot);
+        if self.window(slot).app.takes_keys() {
+            self.active = slot;
+            self.icon = NONE;
+        }
     }
 
-    /// Gives the keyboard to the front window, if there is one.
+    /// Gives the keyboard to the front window, if there is one. The windows that stay on top
+    /// only get it if there is no other.
     pub fn focus_top(&mut self) {
         self.active = NONE;
-        let mut i = self.count as usize;
-        while i > 0 {
-            i -= 1;
-            if self.shows(self.order[i]) {
-                self.active = self.order[i];
-                return;
+        let mut i = 0;
+        while i < self.count as usize {
+            let slot = self.order[i];
+            let window = self.window(slot);
+            let first = self.active == NONE || self.window(self.active).top == window.top;
+            if self.shows(slot) && window.app.takes_keys() && first {
+                self.active = slot;
             }
+            i += 1;
         }
     }
 
     /// The front or back window of an app, or [`NONE`].
-    fn find_window(&self, app: App, from_front: bool) -> u32 {
+    pub fn find_window(&self, app: App, from_front: bool) -> u32 {
         let mut i = 0;
         while i < self.count {
             let at = if from_front { self.count - 1 - i } else { i };
@@ -182,13 +266,18 @@ impl State {
     /// What a click on a taskbar button does.
     pub fn press_task(&mut self, app: App) {
         let count = self.windows_of(app);
-        let in_front = self.active != NONE && self.window(self.active).app as u32 == app as u32;
+        let first = self.find_window(app, true);
+        let in_front = if app.takes_keys() {
+            self.active != NONE && self.window(self.active).app.same(app)
+        } else {
+            first != NONE && self.shows(first)
+        };
         if count == 0 {
             self.open(app);
         } else if !in_front {
             self.focus_app(app);
         } else if count == 1 {
-            self.minimise(self.active);
+            self.minimise(first);
         } else {
             // Go through all its windows, one click at a time.
             let back = self.find_window(app, false);
@@ -210,7 +299,7 @@ impl State {
         if self.window(slot).open != 0 {
             self.window_mut(slot).minimised = 1;
             self.let_go(slot);
-            self.focus_top();
+            self.keep_focus(slot);
         }
     }
 
@@ -279,30 +368,31 @@ impl State {
         self.gather();
     }
 
+    /// Makes a window at least this large, at 100%, as far as the screen has room. One that
+    /// fills a part of the screen stays as it is.
+    pub fn grow_to(&mut self, slot: u32, [w, h]: [i32; 2]) {
+        let window = *self.window(slot);
+        if window.open == 0 || window.snap as u32 != Snap::Free as u32 {
+            return;
+        }
+        let work = self.work();
+        let w = min(max(window.area.w, self.px(w)), work.w);
+        let h = min(max(window.area.h, self.px(h)), work.h);
+        let x = limit(window.area.x, 0, work.w - w);
+        let y = limit(window.area.y, 0, work.h - h);
+        let area = self.keep_reachable(window.app, Rect::new(x, y, w, h));
+        let window = self.window_mut(slot);
+        window.area = area;
+        window.free = area;
+        self.settle_scroll(slot);
+    }
+
     /// Scrolls just far enough to show `part` of what is in a window's view.
     pub fn scroll_to(&mut self, slot: u32, part: Rect) {
         let shown = apps::view(self, slot).h;
         let window = self.window_mut(slot);
         window.scroll = min(max(window.scroll, part.bottom() - shown), part.y);
         self.settle_scroll(slot);
-    }
-
-    /// Scrolls the start menu just far enough to show the highlighted item.
-    pub fn show_choice(&mut self) {
-        if self.choice != NONE {
-            let row = self.choice / self.start_columns();
-            self.start_first = min(
-                max(self.start_first as i32, row as i32 + 1 - self.start_rows() as i32),
-                row as i32,
-            ) as u32;
-        }
-    }
-
-    /// Scrolls the start menu by some rows.
-    pub fn scroll_start(&mut self, rows: i32) {
-        let all = self.start_count().div_ceil(self.start_columns());
-        let end = all as i32 - self.start_rows() as i32;
-        self.start_first = limit(self.start_first as i32 + rows, 0, end) as u32;
     }
 
     // ---- Dragging ----

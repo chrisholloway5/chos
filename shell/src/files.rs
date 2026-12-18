@@ -28,6 +28,7 @@
 //! `t` bit, such as `/tmp`, people can only remove their own things. User 0 may do
 //! everything. Each function checks the permissions itself, so no caller can forget.
 
+use crate::accounts::Accounts;
 use crate::text::{Text, copy, decode, is_letter, is_separator, lower, order, same, same_word};
 
 /// How many files and folders there can be, counting the top folder and the bin.
@@ -38,9 +39,14 @@ pub const NAME_MAX: usize = 64;
 pub const PATH_MAX: usize = 512;
 /// Room for any path in either style: `C:` and `Users` need three bytes more.
 pub const PATH_TEXT: usize = PATH_MAX + 4;
-/// Contents are stored in blocks. A small file still takes a whole one.
-pub const BLOCK: usize = 1024;
-pub const BLOCKS: usize = 256;
+/// Contents are stored in blocks. A small file still takes a whole one. There is room for
+/// several pictures as large as the screen.
+pub const BLOCK: usize = 16 * 1024;
+/// In the tests of this crate there are few, so that random events often fill the disk.
+pub const BLOCKS: usize = if cfg!(test) { 128 } else { 8192 };
+/// The most text that a program keeps in one piece. A file can be larger than this, but
+/// then it is not opened as text.
+pub const TEXT_MAX: usize = 256 * 1024;
 
 /// Permission bits for [`Files::allowed`].
 pub const READ: u32 = 4;
@@ -122,6 +128,8 @@ pub enum Error {
     BadMode,
     /// The command line is reading and writing the same file.
     Busy,
+    /// It is longer than [`TEXT_MAX`].
+    TooLong,
 }
 
 impl Error {
@@ -150,6 +158,7 @@ impl Error {
             Error::BadOffset => b"The position is after the end of the file.",
             Error::BadMode => b"This is not a valid permission.",
             Error::Busy => b"The output goes to this file, so it cannot be read here too.",
+            Error::TooLong => b"This file is too long to open as text. The limit is 256 KB.",
         }
     }
 }
@@ -242,6 +251,8 @@ pub enum Style {
 /// The whole file system. Zeroed memory, then [`Files::start`].
 #[repr(C)]
 pub struct Files {
+    /// Who can own files. Change it through [`Files::accounts_mut`].
+    pub accounts: Accounts,
     /// Seconds since 1970, UTC. Used for change times. The owner keeps it up to date.
     pub now: u64,
     /// Goes up whenever anything here changes, so that windows showing a folder know
@@ -251,13 +262,25 @@ pub struct Files {
     used_blocks: u32,
     free_entry: u16,
     free_block: u16,
-    /// For each block, the next one of the same file, or the next free one.
+    free_store: u16,
+    /// For each block of a file, the next one of the same file, or the next free one.
     next_block: [u16; BLOCKS],
+    /// For each block of a file, where its contents are. A copy of a file has blocks of its
+    /// own, but they point at the same contents until one of the two is changed. So a copy
+    /// takes no time, however large it is. Each copy still counts in full towards the limit,
+    /// which makes sure that there is always room for the contents to part later.
+    store: [u16; BLOCKS],
+    /// For each place in `contents`, how many blocks share it, or the next free place.
+    sharers: [u16; BLOCKS],
     entries: [Entry; ENTRIES],
+    /// Last, so that everything before it can be compared and copied on its own.
     contents: [[u8; BLOCK]; BLOCKS],
 }
 
-pub fn blocks_for(size: usize) -> usize {
+/// Where the contents begin. All that comes before is small.
+pub const CONTENTS: usize = core::mem::offset_of!(Files, contents);
+
+pub const fn blocks_for(size: usize) -> usize {
     size.div_ceil(BLOCK)
 }
 
@@ -298,6 +321,7 @@ impl Files {
     pub fn start(&mut self, now: u64) {
         self.now = now;
         self.changes += 1;
+        self.accounts.start();
         for i in 0..ENTRIES {
             let entry = &mut self.entries[i];
             // Generations carry on, so an `Id` from before is never valid again. The
@@ -307,9 +331,12 @@ impl Files {
             entry.next = if i + 1 < ENTRIES { i as u16 + 1 } else { NO_ENTRY };
         }
         for i in 0..BLOCKS {
-            self.next_block[i] = if i + 1 < BLOCKS { i as u16 + 1 } else { NO_ENTRY };
+            let next = if i + 1 < BLOCKS { i as u16 + 1 } else { NO_ENTRY };
+            self.next_block[i] = next;
+            self.sharers[i] = next;
         }
         self.free_block = 0;
+        self.free_store = 0;
         self.used_blocks = 0;
         self.free_entry = 2;
         self.used_entries = 2;
@@ -334,6 +361,7 @@ impl Files {
         } else {
             self.id(found as usize)
         };
+        self.accounts.add_known(who, name);
         let home = self.create(admin, homes, name, FOLDER)?;
         self.set_owner(admin, home, who)?;
         self.set_mode(admin, home, 0o750)?;
@@ -486,7 +514,7 @@ impl Files {
         // As on Linux, only the first group of bits that applies counts.
         let bits = if who.user == entry.owner {
             entry.mode >> 6
-        } else if who.group == entry.group {
+        } else if who.group == entry.group || self.accounts.is_member(who.user, entry.group) {
             entry.mode >> 3
         } else {
             entry.mode
@@ -494,10 +522,31 @@ impl Files {
         bits & want == want
     }
 
+    /// For adding and removing accounts. Windows that show owners look again.
+    pub fn accounts_mut(&mut self) -> &mut Accounts {
+        self.changes += 1;
+        &mut self.accounts
+    }
+
     /// Checks [`READ`], [`WRITE`] and [`PASS`] for one file or folder.
     pub fn allowed(&self, who: Who, id: Id, want: u32) -> Result<(), Error> {
         let index = self.check(id)?;
         if self.may(who, index, want) { Ok(()) } else { Err(Error::NotAllowed) }
+    }
+
+    /// True if someone can get to this through all the folders above it, as a path does. Whoever
+    /// comes by its number instead has to ask this first.
+    pub fn can_reach(&self, who: Who, id: Id) -> bool {
+        let mut at = id;
+        while at != Id::TOP {
+            let Ok(folder) = self.parent(at) else { return false };
+            // The bin is in no folder but itself.
+            if folder == at || self.allowed(who, folder, PASS).is_err() {
+                return false;
+            }
+            at = folder;
+        }
+        true
     }
 
     /// Follows a path, starting from `from` unless it starts with a slash. The last
@@ -747,7 +796,8 @@ impl Files {
         let mut within = offset % BLOCK;
         let mut done = 0;
         loop {
-            done += copy(&mut out[done..count], &self.contents[block][within..]);
+            let store = self.store[block] as usize;
+            done += copy(&mut out[done..count], &self.contents[store][within..]);
             if done >= count {
                 return Ok(count);
             }
@@ -796,7 +846,10 @@ impl Files {
         let mut within = offset % BLOCK;
         let mut done = 0;
         loop {
-            done += copy(&mut self.contents[block][within..], &data[done..]);
+            // What will be written over completely does not need to be copied first.
+            let whole = within == 0 && data.len() - done >= BLOCK;
+            let store = self.own_store(block, !whole);
+            done += copy(&mut self.contents[store][within..], &data[done..]);
             if done >= data.len() {
                 return Ok(());
             }
@@ -815,6 +868,72 @@ impl Files {
         self.entries[index].size = size as u32;
         self.note_change(index);
         Ok(())
+    }
+
+    // ---- Large contents ----
+    //
+    // One thread of the GPU is too slow for a picture. So the file is only prepared here, and
+    // then many threads copy the contents at once. See `pictures.rs` in the desktop.
+
+    /// Lists where the contents of a whole file are, one place for each block, and returns how
+    /// many there are. To change them, ask for [`WRITE`]. Then nothing else shares them, and
+    /// what was in them may be gone.
+    pub fn places(&mut self, who: Who, id: Id, want: u32, out: &mut [u16]) -> Result<usize, Error> {
+        let index = if want & WRITE != 0 { self.check_writable(who, id)? } else { self.check(id)? };
+        self.allowed(who, id, want)?;
+        if self.entries[index].kind != FILE {
+            return Err(Error::IsFolder);
+        }
+        let count = blocks_for(self.entries[index].size as usize);
+        if count > out.len() {
+            return Err(Error::DiskFull);
+        }
+        let (mut block, mut i) = (self.entries[index].first_block, 0);
+        while i < count {
+            let at = block as usize;
+            out[i] =
+                if want & WRITE != 0 { self.own_store(at, false) as u16 } else { self.store[at] };
+            block = self.next_block[at];
+            i += 1;
+        }
+        Ok(count)
+    }
+
+    /// Makes a file `size` bytes long. Whoever calls this must fill all of it before anyone
+    /// else can look, because it still holds what was there before.
+    pub fn set_size(&mut self, who: Who, id: Id, size: usize) -> Result<(), Error> {
+        let index = self.check_writable(who, id)?;
+        let old = self.entries[index].size as usize;
+        if size > BLOCK * BLOCKS || !self.fits(size, old) {
+            return Err(Error::DiskFull);
+        }
+        self.drop_blocks_after(index, blocks_for(size));
+        for _ in blocks_for(old)..blocks_for(size) {
+            self.add_block(index);
+        }
+        self.entries[index].size = size as u32;
+        self.note_change(index);
+        Ok(())
+    }
+
+    /// One place that [`Files::places`] named.
+    #[inline(always)]
+    pub fn contents(&self, place: u16) -> &[u8; BLOCK] {
+        &self.contents[place as usize]
+    }
+
+    #[inline(always)]
+    pub fn contents_mut(&mut self, place: u16) -> &mut [u8; BLOCK] {
+        &mut self.contents[place as usize]
+    }
+
+    /// Names the places that hold nothing, for tests that compare two file systems.
+    pub fn free_places(&self, mut each: impl FnMut(u16)) {
+        let mut at = self.free_store;
+        while at != NO_ENTRY {
+            each(at);
+            at = self.sharers[at as usize];
+        }
     }
 
     /// True if there is room for a file of `old` bytes to become `new` bytes long.
@@ -837,9 +956,52 @@ impl Files {
 
     /// The caller has checked that there is a free one.
     fn add_block(&mut self, index: usize) {
+        let store = self.take_store();
+        self.add_block_with(index, store);
+    }
+
+    /// A free place for contents.
+    fn take_store(&mut self) -> u16 {
+        let store = self.free_store;
+        self.free_store = self.sharers[store as usize];
+        self.sharers[store as usize] = 1;
+        store
+    }
+
+    /// One block less uses this place.
+    fn drop_store(&mut self, store: u16) {
+        let at = store as usize;
+        self.sharers[at] -= 1;
+        if self.sharers[at] == 0 {
+            self.sharers[at] = self.free_store;
+            self.free_store = store;
+        }
+    }
+
+    /// Makes sure that no other file shares the contents of a block, and returns where they
+    /// are.
+    fn own_store(&mut self, block: usize, keep: bool) -> usize {
+        let old = self.store[block];
+        if self.sharers[old as usize] == 1 {
+            return old as usize;
+        }
+        let new = self.take_store();
+        let (from, to) = (old as usize, new as usize);
+        let mut i = 0;
+        while keep && i < BLOCK {
+            self.contents[to][i] = self.contents[from][i];
+            i += 1;
+        }
+        self.drop_store(old);
+        self.store[block] = new;
+        to
+    }
+
+    fn add_block_with(&mut self, index: usize, store: u16) {
         let block = self.free_block;
         self.free_block = self.next_block[block as usize];
         self.next_block[block as usize] = NO_ENTRY;
+        self.store[block as usize] = store;
         self.used_blocks += 1;
         let entry = &mut self.entries[index];
         if entry.first_block == NO_ENTRY {
@@ -866,6 +1028,11 @@ impl Files {
             first = self.next_block[kept];
             self.next_block[kept] = NO_ENTRY;
             self.entries[index].last_block = kept as u16;
+        }
+        let mut block = first;
+        for _ in keep..have {
+            self.drop_store(self.store[block as usize]);
+            block = self.next_block[block as usize];
         }
         // The blocks are already chained together, so free them all in one go.
         self.next_block[last as usize] = self.free_block;
@@ -1143,6 +1310,13 @@ impl Files {
         Ok(())
     }
 
+    /// Sets the change time, for a file that keeps the time it had in an archive.
+    pub fn set_changed(&mut self, who: Who, id: Id, time: u64) -> Result<(), Error> {
+        self.touch(who, id)?;
+        self.entries[id.index as usize].changed = time;
+        Ok(())
+    }
+
     // ---- Whole folders at once ----
 
     /// Copies a file, or a folder with everything in it. If that fails, nothing is left
@@ -1199,22 +1373,15 @@ impl Files {
         let copy = new.index as usize;
         let mut from = self.entries[index].first_block;
         while from != NO_ENTRY {
-            self.add_block(copy);
-            self.copy_block(from as usize, self.entries[copy].last_block as usize);
+            let store = self.store[from as usize];
+            self.sharers[store as usize] += 1;
+            self.add_block_with(copy, store);
             from = self.next_block[from as usize];
         }
         self.entries[copy].size = size as u32;
         // Not being able to write a new folder would stop it from being filled.
         self.entries[copy].mode = if kind == FOLDER { mode | 0o700 } else { mode };
         Ok(new)
-    }
-
-    fn copy_block(&mut self, from: usize, to: usize) {
-        let mut i = 0;
-        while i < BLOCK {
-            self.contents[to][i] = self.contents[from][i];
-            i += 1;
-        }
     }
 
     /// Deletes a file, or a folder with everything in it, for good. If something in it
@@ -1316,6 +1483,7 @@ impl Files {
     pub fn assert_sound(&self) {
         let mut seen = [false; ENTRIES];
         let mut owned = [false; BLOCKS];
+        let mut sharers = [0u16; BLOCKS];
         let mut stack = vec![ROOT, BIN];
         while let Some(index) = stack.pop() {
             assert!(!seen[index], "entry {index} is in two places");
@@ -1325,6 +1493,7 @@ impl Files {
             while block != NO_ENTRY {
                 assert!(!owned[block as usize], "block {block} has two owners");
                 owned[block as usize] = true;
+                sharers[self.store[block as usize] as usize] += 1;
                 last = block;
                 blocks += 1;
                 block = self.next_block[block as usize];
@@ -1364,6 +1533,13 @@ impl Files {
         }
         assert_eq!(free + self.used_blocks as usize, BLOCKS);
         assert!(owned.iter().all(|&o| o), "a block is lost");
+        let mut at = self.free_store;
+        while at != NO_ENTRY {
+            assert_eq!(sharers[at as usize], 0, "a file uses the free place {at}");
+            sharers[at as usize] = self.sharers[at as usize];
+            at = self.sharers[at as usize];
+        }
+        assert!(sharers[..] == self.sharers[..], "somebody lost count of who shares what");
         let used = self.entries.iter().filter(|e| e.kind != FREE || e.generation == u32::MAX);
         assert_eq!(used.count(), self.used_entries as usize);
         assert!(seen.iter().zip(&self.entries).all(|(&s, e)| s || e.generation == u32::MAX));

@@ -2,6 +2,8 @@
 
 use std::cell::RefCell;
 use std::error::Error;
+use std::fs::File;
+use std::io::Read;
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,6 +12,8 @@ use chos_desktop::state::{SCREEN_MAX, SCREEN_MIN};
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 
 use crate::card::{Card, Times};
+use crate::clicks::{Count, Listener};
+use crate::meter;
 
 /// Collects everything from the keyboard in the order it happened. Asking the window
 /// which keys are down would lose that order, and quick presses altogether.
@@ -62,6 +66,10 @@ fn key_code(k: Key) -> Option<u32> {
         Key::LeftSuper | Key::RightSuper => key::SUPER,
         Key::Space => b' ' as u32,
         Key::Backquote => b'`' as u32,
+        // These are only needed together with the Windows key.
+        Key::Equal => b'=' as u32,
+        Key::Minus | Key::NumPadMinus => b'-' as u32,
+        Key::NumPadPlus => b'+' as u32,
         _ => return None,
     })
 }
@@ -69,6 +77,17 @@ fn key_code(k: Key) -> Option<u32> {
 /// Seconds since 1970, or zero if that is not known.
 fn seconds() -> i32 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| now.as_secs() as u32 as i32)
+}
+
+/// Random numbers from Linux. Without them, games still work, but their cards depend on the
+/// clock only.
+fn seed() -> Event {
+    let mut bytes = [0; 8];
+    if let Err(error) = File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)) {
+        eprintln!("There are no random numbers for games: {error}");
+    }
+    let [code, x] = [0, 4].map(|at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()));
+    Event::new(Kind::Seed, code, x as i32, 0)
 }
 
 /// How many minutes the local clock is ahead of UTC, or zero if that is not known.
@@ -102,7 +121,10 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
     let (mut place, mut buttons, mut was_active) = ((-1, -1), [false; 2], true);
     let (mut zone, mut zone_read, mut memory_read) = (time_zone(), start, start);
     card.send(&card.memory())?;
+    card.send(&seed())?;
+    let meter = meter::start(card.place.clone());
     let mut drawing = None;
+    let (mut listener, mut counts) = (Listener::start(), [Count::default(), Count::default()]);
     while window.is_open() {
         let frame_start = Instant::now();
         // Reading the time zone starts a small program, so do it rarely.
@@ -112,6 +134,9 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
         if memory_read.elapsed() > Duration::from_secs(1) {
             memory_read = Instant::now();
             card.send(&card.memory())?;
+        }
+        for event in meter.try_iter() {
+            card.send(&event)?;
         }
         // Task Manager shows how long the last picture took.
         if let Some(event) = drawing.take() {
@@ -137,12 +162,29 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
                 card.send(&Event::new(Kind::Move, 0, place.0, place.1))?;
             }
         }
+        // Only what happens on our window is for us.
+        let ours = active && window.get_mouse_pos(MouseMode::Discard).is_some();
+        if let Some(listener) = &mut listener {
+            listener.listen(|button, down| {
+                if ours {
+                    counts[button].hear(down);
+                }
+            });
+        }
         for (i, button) in [MouseButton::Left, MouseButton::Right].into_iter().enumerate() {
             let down = window.get_mouse_down(button);
             if down != buttons[i] {
                 buttons[i] = down;
                 let kind = if down { Kind::Down } else { Kind::Up };
                 card.send(&Event::new(kind, i as u32, place.0, place.1))?;
+                if down {
+                    counts[i].tell();
+                }
+            }
+            for _ in 0..counts[i].lost() {
+                for kind in [Kind::Down, Kind::Up] {
+                    card.send(&Event::new(kind, i as u32, place.0, place.1))?;
+                }
             }
         }
         if let Some((_, turn)) = window.get_scroll_wheel() {
@@ -164,6 +206,9 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
             drawing = Some(Event::new(Kind::Frame, all as u32, step, colour));
             let (w, h) = (note.width as usize, note.height as usize);
             window.update_with_buffer(card.picture(&note), w, h)?;
+            if note.capture != 0 {
+                card.send(&Event::new(Kind::Captured, 0, 0, 0))?;
+            }
         } else {
             window.update();
         }

@@ -1,23 +1,35 @@
-//! A million random events, and proof that sorting shapes into squares does not
+//! Six million random events, and proof that sorting shapes into squares does not
 //! change the picture.
 
 mod common;
 
 use std::collections::HashSet;
 
-use chos_desktop::apps::{self, App};
-use chos_desktop::behave::event;
+use chos_desktop::apps::{self, App, ME};
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
+use chos_desktop::guard;
 use chos_desktop::layout::layout;
 use chos_desktop::list::{Bin, CROWDED, List, SHAPES, TEXT, tiles};
 use chos_desktop::shade::shade;
-use chos_desktop::state::{Hold, State, WINDOWS};
+use chos_desktop::state::{Hold, NONE, State, WINDOWS};
 use chos_desktop::storm::Storm;
-use common::zeroed;
+use chos_shell::files::Id;
+use common::{built, zeroed};
 
-const SEEDS: u64 = 10;
-const EVENTS: u32 = 100_000;
+const SEEDS: u64 = 20;
+const EVENTS: u32 = 300_000;
+
+/// As on the GPU, but a picture of the screen is always grey. Working it out takes long here,
+/// and what becomes of it does not depend on its colours.
+fn event(state: &mut State, list: &mut List, event: &Event) {
+    let asked = event.kind == Kind::Captured && state.pictures.wants_screen != 0;
+    if asked {
+        layout(state, &Font::new(font::file()), list);
+    }
+    let size = if asked { state.screen_w * state.screen_h } else { 0 };
+    common::screen::event_with(state, event, &vec![0x80_8080; size as usize]);
+}
 
 /// Draws the state and checks that everything fits and makes sense.
 fn check_list(state: &State, list: &mut List) {
@@ -46,7 +58,7 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
     let (mut shapes, mut letters) = (0, 0);
     for i in 0..EVENTS {
         let e = random.event(&state);
-        event(&mut state, &e);
+        event(&mut state, &mut list, &e);
         if let Err(wrong) = state.check() {
             panic!("seed {seed}, event {i}, {e:?}: {wrong}");
         }
@@ -55,7 +67,13 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
         seen.insert(format!("preview {:?}", state.drag.preview));
         seen.insert(format!("scale {}", state.look.scale));
         seen.insert(format!("{} windows", state.count));
-        if state.active != chos_desktop::state::NONE {
+        for slot in 0..WINDOWS as u32 {
+            // These are never the one in use.
+            if state.shows(slot) && !state.window(slot).app.takes_keys() {
+                seen.insert(format!("app {:?}", state.window(slot).app));
+            }
+        }
+        if state.active != NONE {
             seen.insert(format!("app {:?}", state.window(state.active).app));
             seen.insert(format!("snap {:?}", state.window(state.active).snap));
             if state.window(state.active).scroll > 0 {
@@ -67,6 +85,24 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
             ("notice", !state.notice.is_empty()),
             ("file found", state.found_count > 0),
             ("leaving", state.leaving != 0),
+            ("noted", state.notes.count > 1),
+            ("pinned", state.is_pinned(App::About)),
+            ("all programs", state.start_all != 0),
+            ("on top", (0..WINDOWS).any(|w| state.shows(w as u32) && state.windows[w].top != 0)),
+            ("overflow", state.bar_is_full()),
+            (
+                "saved",
+                state.apps.files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.png").is_ok(),
+            ),
+            ("ruled", guard::rule_count(&state) > 0),
+            ("firewall asks", guard::question(&state, 0).is_some()),
+            ("terminal asks", state.guard.asked.what != guard::NOTHING),
+            ("logged", guard::log_line(&state, true, 0).is_some()),
+            ("settings file", state.apps.files.is_there(state.prefs.file)),
+            ("contrast", state.look.contrast != 0),
+            ("hung", state.wallpaper() != NONE),
+            ("told", !state.apps.system.told.is_empty()),
+            ("focus", state.active != NONE && state.window(state.active).focus != 0),
         ] {
             if happened {
                 seen.insert(name.into());
@@ -88,7 +124,7 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
 }
 
 #[test]
-fn a_million_random_events_leave_the_desktop_in_order() {
+fn millions_of_random_events_leave_the_desktop_in_order() {
     let runs: Vec<_> = std::thread::scope(|s| {
         let threads: Vec<_> = (1..=SEEDS).map(|seed| s.spawn(move || storm(seed))).collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
@@ -96,10 +132,18 @@ fn a_million_random_events_leave_the_desktop_in_order() {
     let seen: HashSet<_> = runs.iter().flat_map(|r| r.0.iter().cloned()).collect();
     // A storm that never gets anywhere would prove nothing.
     let mut expected: Vec<String> = Vec::new();
-    for name in ["Start", "Menu", "Switcher", "Move", "Resize", "Scroll", "App", "scrolled"] {
+    let popups = ["Start", "Menu", "Switcher", "List", "Notes", "Bar", "Snip"];
+    expected.extend(popups.map(String::from));
+    for name in ["Move", "Resize", "Scroll", "App", "scrolled"] {
         expected.push(name.into());
     }
-    for name in ["busy", "notice", "file found", "leaving", "unsaved"] {
+    for name in ["busy", "notice", "file found", "leaving", "unsaved", "noted", "pinned"] {
+        expected.push(name.into());
+    }
+    for name in ["all programs", "on top", "overflow", "told", "focus", "saved", "hung"] {
+        expected.push(name.into());
+    }
+    for name in ["ruled", "firewall asks", "terminal asks", "logged", "settings file", "contrast"] {
         expected.push(name.into());
     }
     for snap in
@@ -109,7 +153,7 @@ fn a_million_random_events_leave_the_desktop_in_order() {
         expected.push(format!("preview {snap}"));
     }
     expected.extend([1, 2, 4, 5, 6, 8, 9, 10].map(|e| format!("edges {e}")));
-    expected.extend(App::ALL.map(|a| format!("app {a:?}")));
+    expected.extend(built().into_iter().map(|a| format!("app {a:?}")));
     expected.extend((0..3).map(|s| format!("scale {s}")));
     expected.extend((0..=WINDOWS).map(|n| format!("{n} windows")));
     for what in expected {
@@ -132,12 +176,12 @@ fn squares_do_not_change_the_picture() {
             let e = random.event(&state);
             // Keep the picture small, so that the test is quick.
             if !matches!(e.kind, Kind::Screen) {
-                event(&mut state, &e);
+                event(&mut state, &mut list, &e);
             }
         }
         state.look.dark = dark;
-        event(&mut state, &Event::new(Kind::KeyDown, key::SUPER, 0, 0));
-        event(&mut state, &Event::new(Kind::KeyUp, key::SUPER, 0, 0));
+        event(&mut state, &mut list, &Event::new(Kind::KeyDown, key::SUPER, 0, 0));
+        event(&mut state, &mut list, &Event::new(Kind::KeyUp, key::SUPER, 0, 0));
         layout(&state, &font, &mut list);
         let (columns, rows) = (tiles(list.width), tiles(list.height));
         let mut bins = vec![Bin::EMPTY; (columns * rows) as usize];
@@ -146,10 +190,12 @@ fn squares_do_not_change_the_picture() {
         for (i, bin) in bins.iter_mut().enumerate() {
             bin.fill(&list, i as i32 % columns, i as i32 / columns);
         }
+        let colour =
+            |list: &List, bins: &[Bin], x, y| shade(list, &state.pixels, bins, &font, x, y);
         assert!(bins.iter().all(|b| b.count > 0 && b.count < list.count));
         for y in 0..list.height {
             for x in 0..list.width {
-                let (a, b) = (shade(&list, &bins, &font, x, y), shade(&list, &all, &font, x, y));
+                let (a, b) = (colour(&list, &bins, x, y), colour(&list, &all, x, y));
                 assert_eq!(a, b, "at {x},{y}");
             }
         }
@@ -161,10 +207,11 @@ fn the_same_events_always_give_the_same_desktop() {
     let run = || {
         let mut state = zeroed::<State>();
         state.start(1600, 900, &Font::new(font::file()));
+        let mut list = zeroed::<List>();
         let mut random = Storm::new(7);
         for _ in 0..20_000 {
             let e = random.event(&state);
-            event(&mut state, &e);
+            event(&mut state, &mut list, &e);
         }
         state
     };

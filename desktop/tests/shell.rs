@@ -2,15 +2,20 @@
 
 mod common;
 
-use chos_desktop::apps::{self, App};
+use chos_desktop::apps::{App, Group};
 use chos_desktop::event::key;
 use chos_desktop::geom::Rect;
 use chos_desktop::place::Action;
 use chos_desktop::state::{NONE, Popup, Snap};
-use common::{Desk, centre};
+use common::{Desk, built, centre};
 
 fn start_button(d: &Desk) -> (i32, i32) {
     centre(d.bar_button(0))
+}
+
+/// How many programs the first page of the start menu has from the start.
+fn pinned() -> u32 {
+    built().into_iter().filter(|app| app.on_start()).count() as u32
 }
 
 /// Chooses a menu item by what it does.
@@ -53,10 +58,56 @@ fn the_start_menu_opens_apps() {
 }
 
 #[test]
+fn the_start_menu_has_a_list_of_all_programs() {
+    let mut d = Desk::new(1600, 900);
+    d.key(key::SUPER);
+    assert_eq!(d.start_count(), pinned());
+    d.press("All programs");
+    assert_eq!(d.start_count(), built().len() as u32);
+    // It is sorted by group and then by name, and has nothing in it that is not ready.
+    let listed: Vec<_> = (0..d.start_count()).map(|i| d.start_app(i).unwrap()).collect();
+    let key = |app: &App| (app.group() as u32, app.name().bytes().to_ascii_lowercase());
+    assert!(listed.is_sorted_by_key(key));
+    // Each group that has programs has a heading, and no other has.
+    let groups = [Group::Everyday, Group::Pictures, Group::Games, Group::Ease, Group::System];
+    let mut seen = [false; 5];
+    d.go(centre(d.start_item(1)));
+    for _ in 0..40 {
+        for (group, seen) in groups.into_iter().zip(&mut seen) {
+            // "Pictures" is also the name of a folder, but none is in the list.
+            *seen |= d.sees(std::str::from_utf8(group.name().bytes()).unwrap());
+        }
+        d.wheel(1);
+    }
+    assert_eq!(seen, groups.map(|g| listed.iter().any(|app| app.group() == g)));
+    for _ in 0..40 {
+        if !d.sees("About this PC") {
+            d.wheel(-1);
+        }
+    }
+    d.press("About this PC");
+    assert_eq!((d.popup, d.window(d.active).app), (Popup::None, App::About));
+    d.key(key::SUPER);
+    assert_eq!(d.start_count(), pinned(), "it opens with the pinned ones again");
+}
+
+/// Random events open the programs like this too, so it must work for each.
+#[test]
+fn a_program_opens_when_its_name_is_typed() {
+    for app in common::built() {
+        let mut d = Desk::new(1600, 900);
+        d.key(key::SUPER);
+        d.type_text(std::str::from_utf8(app.name().bytes()).unwrap());
+        d.key(key::ENTER);
+        assert_eq!(d.windows_of(app), 1, "{app:?}");
+    }
+}
+
+#[test]
 fn typing_in_the_start_menu_finds_apps() {
     let mut d = Desk::new(1600, 900);
     d.key(key::SUPER);
-    assert_eq!(d.start_count(), apps::COUNT);
+    assert_eq!(d.start_count(), pinned());
     // Capitals do not matter, and "graphics" is only in the hidden words.
     d.type_text("GRAPHics");
     assert_eq!((d.start_count(), d.start_app(0)), (1, Some(App::About)));
@@ -73,7 +124,7 @@ fn typing_in_the_start_menu_finds_apps() {
     for _ in 0..5 {
         d.key(key::BACKSPACE);
     }
-    assert_eq!(d.start_count(), apps::COUNT);
+    assert_eq!(d.start_count(), pinned());
     // A letter of two bytes goes away in one piece.
     d.type_text("aé");
     assert_eq!(d.search_len, 3);
@@ -206,11 +257,21 @@ fn every_choice_in_settings_can_be_reached_with_the_mouse() {
     let body = d.body(slot);
     for y in (0..body.h).step_by(12) {
         for x in (0..body.w).step_by(12) {
-            // The size changes where everything is, so put it back each time.
+            // The size changes where everything is, and other tabs show other things, so put
+            // them back each time.
             d.set_scale(0);
+            let first = d.body(slot);
+            d.go((first.x + 80, first.y + 36));
+            d.down();
+            d.up();
             d.go((d.body(slot).x + x, d.body(slot).y + y));
             d.down();
             d.up();
+            // The button for all settings opens a window of its own.
+            while d.active != slot {
+                let other = d.active;
+                d.title_click(other, 0);
+            }
             let look = d.look;
             seen.insert(("dark", look.dark));
             seen.insert(("accent", look.accent));
@@ -225,6 +286,9 @@ fn every_choice_in_settings_can_be_reached_with_the_mouse() {
 fn settings_works_with_the_keyboard() {
     let mut d = Desk::new(1600, 900);
     d.open_app(App::Settings);
+    // The tabs come first.
+    d.key(key::TAB);
+    d.key(key::TAB);
     d.key(key::RIGHT);
     d.key(key::TAB);
     d.key(key::RIGHT);
@@ -280,9 +344,9 @@ fn contents_that_do_not_fit_can_be_scrolled() {
     d.key(key::PAGE_UP);
     assert_eq!(d.window(slot).scroll, 0);
 
-    // The last group comes into view when the keyboard gets there. Below it there
+    // The last button comes into view when the keyboard gets there. Below it there
     // is only the empty edge of the page.
-    for _ in 0..3 {
+    for _ in 0..6 {
         d.key(key::TAB);
     }
     assert!(d.window(slot).scroll >= end - 24);

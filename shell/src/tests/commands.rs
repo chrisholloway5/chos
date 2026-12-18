@@ -89,13 +89,13 @@ fn dir() {
         "dir documents",
         "\n Folder of C:\\Users\\me\\Documents\n\n\
          2026-12-18 05:10                 6 a b.txt\n\
-         \n 1 file (6 bytes), 0 folders, 259,072 bytes free\n",
+         \n 1 file (6 bytes), 0 folders, 2,048,000 bytes free\n",
     );
     pc.shows(
         "dir /home",
         "\n Folder of C:\\Users\n\n\
          2026-12-18 05:10    <DIR>          me\n\
-         \n 0 files (0 bytes), 1 folder, 259,072 bytes free\n",
+         \n 0 files (0 bytes), 1 folder, 2,048,000 bytes free\n",
     );
     pc.shows("dir /b *.txt", "list.txt\nnotes.txt\n");
     pc.shows(
@@ -516,10 +516,10 @@ fn free_and_df() {
     pc.shows(
         "df",
         "Drive         KiB      Used      Free  Use%  Files\n\
-         C:            256         3       253    2%  14 of 256\n\
+         C:           2048        48      2000    3%  14 of 256\n\
          This drive is kept in memory. Turning off the PC erases it.\n",
     );
-    assert!(pc.run("df -h").contains("C:           256K      3.0K      253K"));
+    assert!(pc.run("df -h").contains("C:           2.0M       48K      1.9M"));
 }
 
 #[test]
@@ -903,4 +903,143 @@ fn open_asks_the_desktop() {
     pc.fails("open nothing", "There is no such file or folder.");
     pc.fails("open a b", "Open one thing at a time.");
     assert_eq!(pc.system.open, before);
+}
+
+#[test]
+fn describe_waits_for_the_screen() {
+    let mut pc = Pc::new();
+    // Without one it says so in the end.
+    pc.fails("describe", "There is no screen to describe.");
+    pc.screen = Some("window: Files\n  button: Back\n  list: Files, 1 of 3\n");
+    pc.shows("describe", "window: Files\n  button: Back\n  list: Files, 1 of 3\n");
+    pc.shows("describe | grep -c list", "1\n");
+    pc.shows("describe | head -n 1; describe | wc -l", "window: Files\n3\n");
+    pc.screen = Some("");
+    pc.shows("describe", "");
+}
+
+#[test]
+fn the_desktop_gets_the_whole_line() {
+    let mut pc = Pc::new();
+    pc.fails("firewall", "Nothing here can answer this.");
+    pc.system.request.state = 0;
+    pc.desktop = true;
+    pc.shows("firewall", "firewall\n");
+    pc.shows(
+        "firewall block 'task manager'  to $HOME",
+        "firewall block \"task manager\" to /home/me\n",
+    );
+    pc.shows("systemctl stop 'a \"b\" c'", "systemctl stop \"a \"\"b\"\" c\"\n");
+    pc.shows("ufw deny 22/tcp | wc -w", "3\n");
+    pc.shows("firewall no || echo failed", "firewall no\nfailed\n");
+    pc.shows("firewall no; ufw; echo $?", "firewall no\nufw\n0\n");
+    // Half an order could mean something else, so too much is refused.
+    pc.fails(&format!("firewall {}", "x".repeat(600)), "This line is too long.");
+    pc.shows("ufw on", "ufw on\n");
+}
+
+#[test]
+fn notify_joins_its_words() {
+    let mut pc = Pc::new();
+    pc.quiet("notify Tea is 'ready  now'");
+    assert_eq!(pc.system.notify.bytes(), b"Tea is ready  now");
+    pc.quiet("true && notify \"$HOME\"");
+    assert_eq!(pc.system.notify.bytes(), b"/home/me");
+    let long = "x".repeat(300);
+    pc.quiet(&format!("notify {long}"));
+    assert_eq!(pc.system.notify.len(), 120);
+    pc.fails("notify", "notify");
+}
+
+#[test]
+fn zip_and_unzip() {
+    let mut pc = pc();
+    pc.shows("zip work notes.txt Documents", "notes.txt\nDocuments/\nDocuments/a b.txt\n");
+    pc.fails("zip work.zip notes.txt", "zip: work.zip: Something with this name is already there.");
+    pc.shows("zip -q all.zip .; ls all.zip", "all.zip\n");
+    assert!(pc.run("unzip -l all").contains("Documents/a b.txt"));
+    let list = pc.run("unzip -l work.zip");
+    let line = list.lines().next().unwrap();
+    assert!(
+        line.starts_with("            14  2026-12-18 ") && line.ends_with("  notes.txt"),
+        "{list}"
+    );
+    pc.shows("mkdir x; cd x; unzip ../work", "notes.txt\nDocuments\nDocuments/a b.txt\n");
+    pc.shows("cat notes.txt 'Documents/a b.txt'", "one\ntwo\nthree\nspace\n");
+    pc.fails("unzip ../work", "unzip: notes.txt: Something with this name is already there.");
+    pc.quiet("echo new > notes.txt; unzip -oq ../work.zip");
+    pc.shows("cat notes.txt", "one\ntwo\nthree\n");
+    // Only some of it, into a folder that is not there yet.
+    pc.shows("unzip ../work.zip 'Documents/a b.txt' -d only", "Documents/a b.txt\n");
+    pc.shows("find only -type f", "only/Documents/a b.txt\n");
+    pc.fails(
+        "unzip ../work.zip nothing -d only",
+        "unzip: nothing: There is nothing with this name",
+    );
+    pc.shows("cd ..; unzip -q work.zip -d 'new one'; ls -1 'new one'", "Documents\nnotes.txt\n");
+    // Names are kept as they were typed, but never lead out of a folder.
+    pc.shows(
+        "zip up.zip ../me/notes.txt ./list.txt C:\\Users\\me\\Documents",
+        "me/notes.txt\nlist.txt\nUsers/me/Documents/\nUsers/me/Documents/a b.txt\n",
+    );
+    pc.fails("zip bad.zip missing", "zip: There is nothing to pack, so nothing was made.");
+    assert!(!pc.exists("/home/me/bad.zip"));
+    pc.fails("unzip notes.txt", "unzip: This is not a ZIP or tar file");
+    pc.fails("unzip missing", "unzip: missing: There is no such file or folder.");
+    pc.fails("unzip Documents", "unzip: Documents: This is a folder.");
+    pc.fails("unzip work.zip -d", "Put a space and then a name");
+    pc.fails("unzip work.zip -d notes.txt", "unzip: notes.txt: This is a file, not a folder.");
+    pc.fails("zip work.zip", "This needs two names.");
+    // There is one packer, so in a pipe they take turns.
+    pc.shows("zip 1 list.txt | zip 2 notes.txt", "notes.txt\n");
+    assert!(pc.exists("/home/me/1.zip") && pc.exists("/home/me/2.zip"));
+}
+
+#[test]
+fn tar() {
+    let mut pc = pc();
+    pc.quiet("tar -cf a.tar notes.txt Documents");
+    pc.shows("tar -tf a.tar", "notes.txt\nDocuments/\nDocuments/a b.txt\n");
+    pc.shows("tar czvf b.tgz Documents", "Documents/\nDocuments/a b.txt\n");
+    pc.quiet("tar -cf c.tar.gz notes.txt");
+    assert_eq!(pc.contents("/home/me/b.tgz")[..2], [0x1f, 0x8b]);
+    assert_eq!(pc.contents("/home/me/c.tar.gz")[..2], [0x1f, 0x8b]);
+    assert_eq!(pc.contents("/home/me/a.tar").len() % 512, 0);
+    pc.quiet("mkdir x; tar -xf a.tar -C x; tar xf b.tgz -C x");
+    pc.shows("cat 'x/Documents/a b.txt' x/notes.txt", "space\none\ntwo\nthree\n");
+    pc.fails("tar -xkf a.tar -C x", "tar: notes.txt: Something with this name is already there.");
+    pc.shows("tar -tvf c.tar.gz | wc -l", "1\n");
+    // Names are looked up in the folder after -C.
+    pc.quiet("tar -cf d.tar -C Documents 'a b.txt'");
+    pc.shows("tar tf d.tar", "a b.txt\n");
+    pc.shows("tar xvf a.tar Documents -C /tmp", "Documents\nDocuments/a b.txt\n");
+    pc.fails("tar -f a.tar", "tar: Say what to do");
+    pc.fails("tar -cxf a.tar", "tar: Say what to do");
+    pc.fails("tar -x", "tar: Name the tar file after -f");
+    pc.fails("tar -xf", "Put a space and then a name");
+    pc.fails("tar -cf e.tar", "Name the files and folders to pack.");
+    pc.fails("tar -xf missing.tar", "tar: missing.tar: There is no such file or folder.");
+    pc.fails("tar -xf a.tar -C missing/er", "There is no such file or folder.");
+    pc.quiet("head -c 900 a.tar > cut.tar");
+    pc.fails("tar -xf cut.tar", "tar: The tar file is damaged or cut short.");
+}
+
+/// Ctrl+C while packing leaves nothing behind, and the next command can start at once.
+#[test]
+fn packing_can_be_stopped() {
+    let mut pc = pc();
+    pc.put("/home/me/big", &vec![7; 300_000]);
+    for steps in [1, 3, 10, 50] {
+        let terminal = &mut *pc.terminal;
+        let mut world =
+            World { files: &mut pc.files, system: &mut pc.system, console: &mut terminal.console };
+        terminal.shell.run(b"zip a.zip big", &mut world);
+        for _ in 0..steps {
+            terminal.shell.step(&mut world, 64);
+        }
+        terminal.shell.stop(&mut world);
+        assert!(!pc.exists("/home/me/a.zip"), "{steps}");
+    }
+    pc.shows("zip a.zip big", "big\n");
+    assert!(pc.worst <= crate::shell::OVER, "{}", pc.worst);
 }

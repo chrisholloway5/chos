@@ -3,14 +3,25 @@
 //! There are no pointers, no gaps and no unused bits with a meaning, so the same
 //! events always give exactly the same bytes, on the GPU and on the processor.
 
-use chos_shell::files::Id;
+use core::mem::offset_of;
+
+use chos_shell::files::{self, Id};
 use chos_shell::text::Text;
 
 use crate::apps::{self, App};
+use crate::chance::Chance;
 use crate::font::Font;
 use crate::geom::{Rect, SCALES, Scale, limit, max, min};
+use crate::guard;
+use crate::machine;
 use crate::metrics::Metrics;
-use crate::place::{Action, FOUND, ICONS, MENU};
+use crate::notices::Notes;
+use crate::pictures::{self, Pictures};
+use crate::place::{Action, ICONS, MENU};
+use crate::png;
+use crate::prefs;
+use crate::shelf::Shelf;
+use crate::start::FOUND;
 use crate::theme::{ACCENTS, Look, TINTS};
 
 /// The most windows that can be open at once.
@@ -53,6 +64,12 @@ pub struct Window {
     pub free: Rect,
     /// How far its contents are scrolled down, in pixels.
     pub scroll: i32,
+    /// The part that the keyboard is on, or zero for the program as a whole.
+    pub focus: u32,
+    /// When the program wants to be woken, or zero. See [`State::wake_in`].
+    pub wake: u32,
+    /// 1 if it stays on top of the others.
+    pub top: u32,
 }
 
 /// What is open on top of the windows. Only one at a time.
@@ -63,6 +80,15 @@ pub enum Popup {
     Start = 1,
     Menu = 2,
     Switcher = 3,
+    /// A list to choose from: the choices of a drop-down, or the programs that have no room
+    /// on the taskbar. `menu_for` says which.
+    List = 4,
+    /// The notifications, which open from the clock.
+    Notes = 5,
+    /// The keyboard is on the taskbar.
+    Bar = 6,
+    /// Choosing what to take a picture of, see `apps/screenshot`.
+    Snip = 7,
 }
 
 /// The kinds of thing the pointer can be on.
@@ -75,7 +101,7 @@ pub enum Spot {
     Icon = 2,
     Bar = 3,
     Start = 4,
-    /// `index` counts the buttons.
+    /// `index` is the number of the app.
     Task = 5,
     Theme = 6,
     ShowDesktop = 7,
@@ -96,6 +122,24 @@ pub enum Spot {
     Edge = 19,
     ScrollBar = 20,
     Body = 21,
+    /// Something inside a window. `edges` is the number its program gave it.
+    Part = 22,
+    /// The button that changes between the pinned programs and all of them.
+    StartAll = 23,
+    ListPanel = 24,
+    ListItem = 25,
+    NotesPanel = 26,
+    /// `index` counts the notifications, with the newest first.
+    Note = 27,
+    NotesClear = 28,
+    NotesQuiet = 29,
+    /// The button for the programs that have no room on the taskbar.
+    Overflow = 30,
+    Clock = 31,
+    /// The message above the taskbar.
+    Toast = 32,
+    /// Something on the screen while [`Popup::Snip`] is open. `edges` is its number.
+    Snip = 33,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,11 +210,49 @@ pub struct Facts {
     pub card_name: [u8; NAME],
 }
 
+/// The days of the week and the months are written out in these orders.
+pub const DATE_FORMS: u32 = 3;
+/// The limits of how long a double click may take, in milliseconds.
+pub const DOUBLE_MS: [i32; 2] = [200, 900];
+/// The limits of how long a notification stays, in seconds.
+pub const TOAST_SECONDS: [i32; 2] = [2, 30];
+
+/// What the owner chose in Settings, apart from the [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Habits {
+    /// How soon a second press must follow to count as a double click.
+    pub double_ms: u32,
+    /// How long a notification stays on the screen.
+    pub toast_seconds: u32,
+    /// 0 for `Fri 18 Dec`, 1 for `18/12/2026`, 2 for `2026-12-18`.
+    pub date_form: u32,
+    /// 1 for a clock with am and pm.
+    pub half_days: u32,
+    /// 1 if notifications go to the list without showing up first.
+    pub quiet: u32,
+    /// 1 if the right button of the mouse does what the left one does for others.
+    pub swap_buttons: u32,
+    /// How far the wheel scrolls, in percent.
+    pub wheel_speed: u32,
+    /// 1 if the page goes the same way as the wheel.
+    pub wheel_back: u32,
+    /// 0 for the time zone of the PC that chos runs on, or one that [`prefs::ahead`] knows.
+    pub zone: u32,
+    /// A position in [`prefs::POINTERS`].
+    pub pointer: u32,
+    /// 1 if nothing moves by itself.
+    pub still: u32,
+    /// 1 if the start menu finds programs only.
+    pub hide_files: u32,
+}
+
 #[repr(C)]
 pub struct State {
     pub screen_w: i32,
     pub screen_h: i32,
     pub look: Look,
+    pub habits: Habits,
     /// Milliseconds since the start.
     pub ms: u32,
     /// Minutes since 1970 on the local clock. Zero until it is known.
@@ -192,6 +274,8 @@ pub struct State {
     pub super_alone: u32,
     /// 1 if the last thing used was the keyboard, so the focus should be shown.
     pub by_keyboard: u32,
+    /// The mouse buttons that are down: 1 for the left one, 2 for the right one.
+    pub buttons: u32,
     /// What the left button went down on. It only counts if it comes up there too.
     pub pressed: Target,
     pub drag: Drag,
@@ -208,6 +292,17 @@ pub struct State {
     /// The selected desktop icon, or [`NONE`]. The last one is the Recycle Bin.
     pub icon: u32,
 
+    /// The programs on the taskbar: the pinned ones, and those that run.
+    pub bar_apps: Shelf,
+    /// The programs that stay there when they do not run, one bit each.
+    pub bar_pins: u64,
+    /// The programs on the first page of the start menu.
+    pub start_pins: Shelf,
+    /// The programs that the start menu shows now.
+    pub start_list: Shelf,
+    /// 1 while the start menu shows all programs.
+    pub start_all: u32,
+
     pub popup: Popup,
     /// The highlighted item of the popup, or [`NONE`].
     pub choice: u32,
@@ -217,6 +312,12 @@ pub struct State {
     pub menu_for: Target,
     pub menu_list: [Action; MENU],
     pub menu_count: u32,
+    /// What a list belongs to: it opens below this, or above it.
+    pub list_from: Rect,
+    /// The choice that was in use when the list opened, or [`NONE`].
+    pub list_now: u32,
+    /// The first row shown of a list or of the notifications.
+    pub list_first: u32,
     pub search: [u8; SEARCH],
     pub search_len: u32,
     /// The files and folders that the search found.
@@ -228,10 +329,44 @@ pub struct State {
     /// A short message in the corner, and when it appeared.
     pub notice: Text<120>,
     pub notice_ms: u32,
+    /// Above the message, if it is a notification. `notice_app` is then the number of the
+    /// program plus one.
+    pub notice_title: Text<64>,
+    pub notice_app: u32,
+    pub notes: Notes,
+    /// The file with the settings, and what can be undone.
+    pub prefs: prefs::Memory,
+    pub guard: guard::Memory,
+    pub machine: machine::Memory,
+    /// What an on-screen keyboard typed, to be handled next.
+    pub sent: [Sent; SENT],
+    pub sent_count: u32,
 
+    /// Where games take their random numbers from.
+    pub chance: Chance,
     pub facts: Facts,
     pub metrics: Metrics,
+    pub pictures: Pictures,
+    /// Ends with the contents of all files.
     pub apps: apps::Apps,
+    /// The firewall itself.
+    pub walls: guard::Walls,
+    /// The colours of the pictures. Nothing else is this large.
+    pub pixels: pictures::Store,
+    /// Nothing in here has to last.
+    pub scratch: png::Scratch,
+}
+
+/// The most keys that can wait.
+pub const SENT: usize = 8;
+
+/// A key pressed by a program, as in [`crate::event::Event`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct Sent {
+    /// 1 for a character, 2 for a key.
+    pub kind: u32,
+    pub code: u32,
 }
 
 pub const CTRL: u32 = 1;
@@ -273,21 +408,36 @@ impl State {
             i += 1;
         }
         self.metrics.start(font);
+        self.habits.double_ms = 500;
+        self.habits.toast_seconds = 5;
+        self.habits.wheel_speed = 100;
+        prefs::start(self);
+        let mut i = 0;
+        while i < apps::COUNT {
+            let app = App::ALL[i as usize];
+            if app.on_bar() {
+                self.bar_apps.add(app);
+                self.bar_pins |= 1 << i;
+            }
+            if app.on_start() {
+                self.start_pins.add(app);
+            }
+            i += 1;
+        }
         // Number 1 is the desktop itself.
         self.next_id = 2;
         apps::power_on(self);
     }
 
-    /// Every byte, so that tests can compare the GPU with the processor.
+    /// Where the contents of the files start in the state. They and the pictures after them
+    /// are very large, so tests look at the used parts of them only.
+    pub const CONTENTS: usize =
+        offset_of!(State, apps) + offset_of!(apps::Apps, files) + files::CONTENTS;
+
+    /// Every byte before those, so that tests can compare the GPU with the processor.
     pub fn bytes(&self) -> &[u8] {
         // SAFETY: the memory was all zero at the start, so no byte is undefined.
-        unsafe { core::slice::from_raw_parts((self as *const State).cast(), size_of::<State>()) }
-    }
-
-    /// Shows a short message for a while.
-    pub fn notice(&mut self, text: &[u8]) {
-        self.notice.set(text);
-        self.notice_ms = self.ms;
+        unsafe { core::slice::from_raw_parts((self as *const State).cast(), State::CONTENTS) }
     }
 
     pub fn scale(&self) -> Scale {
@@ -315,6 +465,15 @@ impl State {
     pub fn shows(&self, slot: u32) -> bool {
         let window = self.window(slot);
         window.open != 0 && window.minimised == 0
+    }
+
+    /// True if a window of this program is not minimised.
+    pub fn shows_app(&self, app: App) -> bool {
+        let mut slot = 0;
+        while slot < WINDOWS as u32 && !(self.shows(slot) && self.window(slot).app.same(app)) {
+            slot += 1;
+        }
+        slot < WINDOWS as u32
     }
 
     /// The smallest size a window may have.
@@ -450,8 +609,12 @@ impl State {
         must(self.search_len as usize <= SEARCH, "the search is too long")?;
         must(self.facts.card_name_len as usize <= NAME, "the card's name is too long")?;
 
+        prefs::check(self)?;
+
         let mut in_order = 0u32;
-        let mut top = NONE;
+        // The front window that can have the keyboard, below the ones on top and among them.
+        let mut front = [NONE; 2];
+        let mut last_top = 0;
         let mut i = 0;
         while i < WINDOWS {
             let slot = self.order[i];
@@ -460,8 +623,11 @@ impl State {
                 must(in_order & 1 << slot == 0, "a window is in the order twice")?;
                 must(self.window(slot).open != 0, "a closed window is in the order")?;
                 in_order |= 1 << slot;
-                if self.shows(slot) {
-                    top = slot;
+                let window = self.window(slot);
+                must(window.top >= last_top && window.top < 2, "a window hides one on top")?;
+                last_top = window.top;
+                if self.shows(slot) && window.app.takes_keys() {
+                    front[last_top as usize] = slot;
                 }
             } else {
                 must(slot == NONE, "there is something after the end of the order")?;
@@ -469,7 +635,7 @@ impl State {
             i += 1;
         }
         must(
-            self.active == NONE || self.active == top,
+            self.active == NONE || self.active == front[0] || self.active == front[1],
             "the active window is not the one in front",
         )?;
 
@@ -516,13 +682,21 @@ impl State {
         let items = match self.popup {
             Popup::Switcher => self.count,
             Popup::Menu => self.menu_count,
-            Popup::Start => self.start_count(),
-            Popup::None => u32::MAX,
+            Popup::Start => self.start_stops(),
+            Popup::List => self.list_count(),
+            Popup::Notes => self.notes_stops(),
+            Popup::Bar => self.bar_stops(),
+            Popup::None | Popup::Snip => u32::MAX,
         };
         must(self.choice == NONE || self.choice < items, "an unknown item is highlighted")?;
         must(self.menu_count as usize <= MENU, "the menu is too long")?;
         must(self.found_count as usize <= FOUND, "too many files were found")?;
+        apps::screenshot::check(self)?;
         must(self.icon == NONE || self.icon < ICONS, "an unknown icon is selected")?;
+        must(self.sent_count as usize <= SENT, "too many keys are waiting")?;
+        self.check_shelves()?;
+        self.notes.check()?;
+        self.check_pictures()?;
         apps::check(self)
     }
 }

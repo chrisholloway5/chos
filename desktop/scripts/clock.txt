@@ -1,0 +1,127 @@
+# Clock: other cities, alarms, the timer and the stopwatch, by mouse and by keyboard.
+# The script starts at 09:41:00 on Friday 18 December 2026, one hour ahead of UTC.
+wait 20
+open Clock
+wait 20
+see 09:41:00
+see Friday 18 December 2026
+see The time here, 1 hour ahead of UTC
+see IANA tz database 2026f, read on 18 December 2026.
+shot 01-empty
+click Add a city
+see Amsterdam
+see Azores
+shot 02-cities
+click Auckland
+see Today, 12 hours ahead of here
+see 21:41
+# The same with the keyboard.
+key Tab
+key Tab
+key Enter
+key End
+key Up
+key Enter
+wait 20
+see Yangon
+see 15:11
+see Today, 5 hours 30 minutes ahead of here
+shot 03-cities
+# A city that is there already is not added again.
+click Add a city
+click Auckland
+see That city is in the list already.
+# Alarms.
+click Alarms
+see chos has no sound yet, so an alarm cannot wake you.
+click New alarm
+wait 20
+see 10
+see Without a day, it goes off once.
+type Tea
+shot 04-form
+# From 10:00 to 09:42 with the keyboard.
+key Shift+F6
+key Enter
+key End
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Up
+key Enter
+key Shift+F6
+key Up
+wait 20
+click Mon
+see It goes off on these days, every week.
+click Mon
+click Save
+wait 20
+see Tea
+shot 05-alarms
+# Nobody has to look at the window.
+key Alt+F4
+wait 57000
+see Alarm, 09:42
+see Tea
+shot 06-went-off
+open Clock
+wait 20
+click Timer
+see Hours
+see A notification says when it is over.
+click 1 min
+see 1:00
+key Escape
+key Enter
+wait 3000
+see 0:57
+shot 07-timer
+key Enter
+wait 5000
+see Go on
+key Enter
+wait 57000
+see Time is up: 1 minute.
+shot 08-time-is-up
+click Stopwatch
+key Escape
+key Enter
+wait 1250
+type l
+wait 2000
+type l
+wait 500
+key Enter
+see Lap 2:
+see Lap 1:
+shot 09-stopwatch
+type r
+wait 20
+not Lap 1
+see 0:00.00
+# Dark and large, in the smallest window.
+click 1480 876
+open Settings
+wait 20
+click 150%
+key Alt+F4
+wait 20
+shot 10-large
+click World clock
+wait 20
+shot 11-large
+key Alt+F4

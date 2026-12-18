@@ -47,10 +47,10 @@ impl Shell {
         if self.has(s, b'l') {
             self.add_mode(info.kind, info.mode);
             self.row.add(b" 1 ");
-            self.add_user(info.owner);
+            w.files.accounts.write_user(info.owner, &mut self.row);
             self.row.pad_to(22);
             self.row.push(b' ');
-            self.add_user(info.group);
+            w.files.accounts.write_group(info.group, &mut self.row);
             self.row.pad_to(31);
             self.row.push(b' ');
             if self.has(s, b'h') {

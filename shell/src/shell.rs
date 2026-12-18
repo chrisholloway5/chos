@@ -9,9 +9,10 @@
 
 use crate::console::{Console, ERROR, LINE, PLAIN};
 use crate::files::{
-    BLOCK, BLOCKS, Error, FILE, Files, Id, NAME_MAX, PASS, PATH_TEXT, STICKY, Style, WRITE, Who,
+    Error, FILE, Files, Id, NAME_MAX, PASS, PATH_TEXT, STICKY, Style, TEXT_MAX, WRITE, Who,
 };
 use crate::help::{self, letters};
+use crate::pack::Packer;
 use crate::parse::{self, REDIRECT, STAGES, SyntaxError, Variables, WORD_MAX, Words};
 use crate::pattern::{Pattern, Search, wildcard};
 use crate::system::System;
@@ -46,7 +47,7 @@ const CHUNK: usize = 256;
 const ROOM: usize = 6 * 1024;
 const PIPE: usize = 2 * ROOM;
 /// What `sort` and `tail` can hold: any file, plus a new line if the last one is missing.
-pub(crate) const HOLD: usize = BLOCK * BLOCKS + 8;
+pub(crate) const HOLD: usize = TEXT_MAX + 8;
 /// How many lines `sort` can sort.
 pub(crate) const ITEMS: usize = 32 * 1024;
 
@@ -203,6 +204,8 @@ pub struct Shell {
     mode: u32,
     /// How much work this call has done.
     pub(crate) spent: u32,
+    /// 1 if this call must end now, because somebody else has to do something first.
+    pub(crate) waits: u32,
     line: Text<LINE>,
     line_at: u32,
     /// What ended the commands that are running now, such as `&&`.
@@ -228,6 +231,9 @@ pub struct Shell {
     pub(crate) row: Text<2048>,
     message: Text<2304>,
     pub(crate) path: Text<PATH_TEXT>,
+    /// For `zip` and the like, and 1 more than the number of the stage that uses it.
+    pub(crate) packer: Packer,
+    pub(crate) packer_user: u32,
     pub(crate) stages: [Stage; STAGES],
 }
 
@@ -366,6 +372,7 @@ impl Shell {
     /// Takes on a command line. Then call [`Shell::step`] until it is done.
     pub fn run(&mut self, line: &[u8], w: &mut World) {
         self.mode = IDLE;
+        self.packer_user = 0;
         self.line.set(line);
         if let Err(error) = parse::check(line) {
             self.fail_line(w, error);
@@ -395,7 +402,8 @@ impl Shell {
     pub fn step(&mut self, w: &mut World, work: u32) -> State {
         w.files.now = w.system.now;
         self.spent = 0;
-        while self.mode != IDLE && self.spent < work {
+        self.waits = 0;
+        while self.mode != IDLE && self.spent < work && self.waits == 0 {
             self.spent += 1;
             match self.mode {
                 READING => self.read_word(w),
@@ -420,6 +428,9 @@ impl Shell {
         }
         if self.mode == RUNNING {
             for s in 0..self.stage_count as usize {
+                if self.stages[s].done == 0 && self.packer_user == s as u32 + 1 {
+                    self.packer.stop(w.files);
+                }
                 // Half a copy would look like a whole one.
                 if self.stages[s].done == 0 && self.stages[s].made.exists() {
                     let _ = w.files.remove(self.who, self.stages[s].made);
@@ -870,7 +881,7 @@ impl Shell {
                 self.stages[s].extra_word = self.stages[s].name_word;
                 return true;
             }
-            if command == help::ECHO || command == help::ASSIGN {
+            if command == help::ECHO || command == help::ASSIGN || help::asks(command) {
                 return true; // These take everything as it is.
             }
             // The text after /c: is nearly always in quotes.
@@ -896,7 +907,12 @@ impl Shell {
                 }
                 continue;
             }
-            if word.len() < 2 || word[0] != b'-' || self.words.is_quoted(current) {
+            // `tar xf file` is as good as `tar -xf file`.
+            let bare = command == help::TAR
+                && current == self.stages[s].name_word + 1
+                && !word.is_empty()
+                && word[0] != b'-';
+            if !bare && (word.len() < 2 || word[0] != b'-' || self.words.is_quoted(current)) {
                 continue;
             }
             if same(word, b"--") {
@@ -911,7 +927,7 @@ impl Shell {
                 continue;
             }
             self.words.marks[current as usize] = parse::OPTION;
-            let mut at = 1;
+            let mut at = if bare { 0 } else { 1 };
             while at < self.words.get(current).len() {
                 let word = self.words.get(current);
                 let letter = word[at];
@@ -919,7 +935,21 @@ impl Shell {
                 let small = letter.is_ascii_lowercase();
                 let big = letter.is_ascii_uppercase();
                 let set = if small || big { letters(&[letter]) } else { 0 };
-                if command == help::LS && letter == b'1' {
+                if help::takes_name(command, letter) {
+                    if at < word.len() && !bare || index >= self.stages[s].last {
+                        let text = b"Put a space and then a name after the last letter.";
+                        self.complain(s, w, current, text);
+                        return false;
+                    }
+                    self.words.marks[index as usize] = parse::OPTION;
+                    // The tar file itself, or the folder to work in.
+                    if letter == b'f' {
+                        self.stages[s].word = index;
+                    } else {
+                        self.stages[s].extra_word = index;
+                    }
+                    index += 1;
+                } else if command == help::LS && letter == b'1' {
                     self.stages[s].small |= help::DIGIT_ONE;
                 } else if small && known.small & set != 0 {
                     self.stages[s].small |= set;

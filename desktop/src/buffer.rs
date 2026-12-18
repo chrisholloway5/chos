@@ -3,11 +3,11 @@
 //! The text lies in two parts with a gap between them. Typing fills the gap, so the
 //! rest of the text only moves when the typing goes on somewhere else.
 
-use chos_shell::files::{BLOCK, BLOCKS, Error, Files, Id, Who};
+use chos_shell::files::{Error, Files, Id, TEXT_MAX, Who};
 use chos_shell::text::{Letter, decode, is_middle};
 
-/// The longest text: as much as the largest file can hold.
-pub const SIZE: usize = BLOCK * BLOCKS;
+/// The longest text.
+pub const SIZE: usize = TEXT_MAX;
 /// How many changes can be undone, and how much text they can hold in all. Replacing
 /// the longest text by another one that long still fits.
 const CHANGES: usize = 512;
@@ -74,8 +74,12 @@ impl Buffer {
         self.kept_end = 0;
     }
 
-    /// Reads a whole file. If that is not allowed, the text stays as it was.
+    /// Reads a whole file. If that is not allowed or not possible, the text stays as it was.
     pub fn load(&mut self, files: &Files, who: Who, id: Id) -> Result<(), Error> {
+        // Only a part of it would be lost for good when it is saved.
+        if files.info(id)?.size as usize > SIZE {
+            return Err(Error::TooLong);
+        }
         let len = files.read(who, id, 0, &mut self.bytes)?;
         self.clear();
         self.gap_start = len as u32;

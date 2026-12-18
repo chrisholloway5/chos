@@ -3,8 +3,9 @@
 
 mod common;
 
-use chos_desktop::apps::App;
+use chos_desktop::apps::{App, thing_icon};
 use chos_desktop::event::{Event, Kind, key};
+use chos_desktop::icon::Icon;
 use chos_desktop::state::{NONE, Popup};
 use common::{Desk, Hand, centre};
 
@@ -63,6 +64,16 @@ fn files_opens_folders_and_goes_back_and_forward() {
     d.type_text("nowhere");
     d.key(key::ENTER);
     assert!(d.sees("There is no such file or folder."));
+}
+
+#[test]
+fn the_picture_next_to_a_name_says_what_it_is() {
+    let number = |name: &str, folder| thing_icon(name.as_bytes(), folder) as u32;
+    assert_eq!(number("holiday.png", false), Icon::Photos as u32);
+    assert_eq!(number("holiday.BMP", false), Icon::Photos as u32);
+    assert_eq!(number("holiday.png", true), Icon::YellowFolder as u32);
+    assert_eq!(number("old.tar.gz", false), Icon::Zip as u32);
+    assert_eq!(number("png", false), Icon::Paper as u32);
 }
 
 #[test]
@@ -562,6 +573,7 @@ fn the_terminal_scrolls_back() {
     assert!(d.scroll_thumb(slot).h > 0);
     d.go(centre(d.body(slot)));
     d.wheel(-100);
+    d.wheel(-100);
     assert!(d.sees("the very first"));
     d.type_text("x");
     assert!(!d.sees("the very first"), "typing goes back to the end");
@@ -629,7 +641,9 @@ fn the_start_menu_finds_files_and_opens_them() {
     // A folder opens in Files.
     d.key(key::SUPER);
     d.type_text("Pictur");
-    d.key(key::ENTER);
+    // Photos is found as well, and comes first.
+    assert!(d.sees("Photos"));
+    d.press("Pictures");
     assert!(d.sees(r"C:\Users\me\Pictures"));
     // Things in the bin are not found.
     d.press("Home");
@@ -638,6 +652,19 @@ fn the_start_menu_finds_files_and_opens_them() {
     d.key(key::SUPER);
     d.type_text("budg");
     assert!(d.sees("Nothing found. Try another word."));
+}
+
+/// A folder that is closed to us hides what is in it, and nothing else.
+#[test]
+fn a_closed_folder_does_not_stop_the_search() {
+    let mut d = Desk::new(1600, 900);
+    d.start_services();
+    d.open_app(App::Terminal);
+    d.enter("mkdir /tmp/closed; echo 1 > /tmp/closed/plan-a.txt; chmod 000 /tmp/closed");
+    d.enter("echo 1 > /tmp/plan-b.txt; clear");
+    d.key(key::SUPER);
+    d.type_text("plan-");
+    assert!(d.sees("plan-b.txt") && !d.sees("plan-a.txt"));
 }
 
 #[test]

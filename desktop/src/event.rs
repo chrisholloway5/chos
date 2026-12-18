@@ -25,11 +25,17 @@ pub mod key {
     pub const F1: u32 = 269;
     pub const F2: u32 = F1 + 1;
     pub const F4: u32 = F1 + 3;
+    pub const F6: u32 = F1 + 5;
+    pub const F10: u32 = F1 + 9;
     pub const CTRL: u32 = 281;
     pub const SHIFT: u32 = 282;
     pub const ALT: u32 = 283;
     /// The Windows key.
     pub const SUPER: u32 = 284;
+    /// The key that opens a menu, next to the right Ctrl key.
+    pub const MENU: u32 = 285;
+    /// Print Screen.
+    pub const PRINT: u32 = 286;
 }
 
 macro_rules! kinds {
@@ -79,6 +85,16 @@ kinds! {
     Frame = 13,
     /// The desktop has set aside `code` KiB of the card's memory.
     OurMemory = 14,
+    /// The picture of the screen that was asked for is ready. The processor sends this right
+    /// after a frame that had `wants_screen` set.
+    Captured = 15,
+    /// Random numbers from the processor's own system, in `code` and `x`, so that nobody can
+    /// guess how the cards lie.
+    Seed = 16,
+    /// A number about the PC outside: `code` says which one, see [`crate::machine`].
+    Machine = 17,
+    /// Eight letters about it.
+    MachineText = 18,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

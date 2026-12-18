@@ -1,14 +1,19 @@
 //! The commands there are: their names, their options and their help.
 
-/// Packs a name of up to 8 letters into a number, so names are quick to compare.
-pub const fn pack(name: &[u8]) -> u64 {
-    if name.is_empty() || name.len() > 8 {
-        return 0;
+use crate::text::Text;
+
+/// The longest name of a command.
+pub const LONGEST: usize = 16;
+
+/// Packs a name of up to 16 letters into two numbers, so names are quick to compare.
+pub const fn pack(name: &[u8]) -> [u64; 2] {
+    let mut packed = [0; 2];
+    if name.len() > LONGEST {
+        return packed;
     }
-    let mut packed = 0;
     let mut i = 0;
     while i < name.len() {
-        packed |= (crate::text::lower(name[i]) as u64) << (8 * i);
+        packed[i / 8] |= (crate::text::lower(name[i]) as u64) << (8 * (i % 8));
         i += 1;
     }
     packed
@@ -56,15 +61,56 @@ pub const EXIT: u32 = 37;
 pub const TRUE: u32 = 38;
 pub const FALSE: u32 = 39;
 pub const OPEN: u32 = 40;
+pub const DESCRIBE: u32 = 41;
+pub const NOTIFY: u32 = 42;
+pub const ZIP: u32 = 43;
+pub const UNZIP: u32 = 44;
+pub const TAR: u32 = 45;
+// The desktop does these, see `request.rs`.
+pub const SYSTEMCTL: u32 = 46;
+pub const JOURNAL: u32 = 47;
+pub const SC: u32 = 48;
+pub const NET: u32 = 49;
+pub const SCHTASKS: u32 = 50;
+pub const CRONTAB: u32 = 51;
+pub const SHUTDOWN: u32 = 52;
+pub const ID: u32 = 53;
+pub const USERADD: u32 = 54;
+pub const GROUPADD: u32 = 55;
+pub const USERMOD: u32 = 56;
+pub const CHOWN: u32 = 57;
+pub const STARTUP: u32 = 58;
+
+/// True if the desktop has to do this command. It then gets the line as it is.
+pub const fn asks(command: u32) -> bool {
+    command >= SYSTEMCTL && command <= UFW
+}
+pub const FIREWALL: u32 = 59;
+pub const UFW: u32 = 60;
 
 /// A name that can be typed.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Name {
-    pub packed: u64,
+    pub packed: [u64; 2],
     pub command: u32,
     /// 1 for the Windows name, which takes options such as `/s`.
     pub windows: u32,
+}
+
+impl Name {
+    pub fn write(&self, out: &mut Text<LONGEST>) {
+        out.clear();
+        let mut i = 0;
+        while i < LONGEST {
+            let letter = (self.packed[i / 8] >> (8 * (i % 8))) as u8;
+            if letter == 0 {
+                return;
+            }
+            out.push(letter);
+            i += 1;
+        }
+    }
 }
 
 const fn linux(name: &[u8], command: u32) -> Name {
@@ -75,21 +121,25 @@ const fn windows(name: &[u8], command: u32) -> Name {
     Name { packed: pack(name), command, windows: 1 }
 }
 
-pub const NAMES: usize = 59;
+pub const NAMES: usize = 86;
 
 /// Every name, in alphabetical order for Tab completion.
 static TABLE: [Name; NAMES] = [
     linux(b"cat", CAT),
     linux(b"cd", CD),
     windows(b"chdir", CD),
+    linux(b"chgrp", CHOWN),
     linux(b"chmod", CHMOD),
+    linux(b"chown", CHOWN),
     linux(b"clear", CLEAR),
     windows(b"cls", CLEAR),
     windows(b"copy", CP),
     linux(b"cp", CP),
+    linux(b"crontab", CRONTAB),
     linux(b"date", DATE),
     windows(b"del", RM),
     linux(b"df", DF),
+    linux(b"describe", DESCRIBE),
     windows(b"dir", DIR),
     linux(b"echo", ECHO),
     linux(b"env", SET),
@@ -99,11 +149,18 @@ static TABLE: [Name; NAMES] = [
     linux(b"false", FALSE),
     linux(b"find", FIND),
     windows(b"findstr", GREP),
+    linux(b"firewall", FIREWALL),
     linux(b"free", FREE),
+    linux(b"gpasswd", USERMOD),
     linux(b"grep", GREP),
+    linux(b"groupadd", GROUPADD),
+    linux(b"groupdel", GROUPADD),
+    linux(b"groups", ID),
     linux(b"head", HEAD),
     linux(b"help", HELP),
     linux(b"history", HISTORY),
+    linux(b"id", ID),
+    linux(b"journalctl", JOURNAL),
     linux(b"kill", KILL),
     linux(b"ls", LS),
     linux(b"man", HELP),
@@ -111,30 +168,46 @@ static TABLE: [Name; NAMES] = [
     linux(b"mkdir", MKDIR),
     windows(b"move", MV),
     linux(b"mv", MV),
+    windows(b"net", NET),
+    linux(b"notify", NOTIFY),
     linux(b"open", OPEN),
+    linux(b"poweroff", SHUTDOWN),
     linux(b"ps", PS),
     linux(b"pwd", PWD),
     windows(b"rd", RMDIR),
+    linux(b"reboot", SHUTDOWN),
     windows(b"ren", REN),
     windows(b"rename", REN),
     linux(b"restore", RESTORE),
     linux(b"rm", RM),
     linux(b"rmdir", RMDIR),
+    windows(b"sc", SC),
+    windows(b"schtasks", SCHTASKS),
     windows(b"set", SET),
+    linux(b"shutdown", SHUTDOWN),
     linux(b"sort", SORT),
     windows(b"start", OPEN),
+    linux(b"startup", STARTUP),
+    linux(b"systemctl", SYSTEMCTL),
     linux(b"tail", TAIL),
+    linux(b"tar", TAR),
     windows(b"taskkill", KILL),
     windows(b"tasklist", PS),
     linux(b"touch", TOUCH),
     linux(b"trash", TRASH),
     linux(b"true", TRUE),
     windows(b"type", CAT),
+    linux(b"ufw", UFW),
     linux(b"uname", UNAME),
     linux(b"unset", UNSET),
+    linux(b"unzip", UNZIP),
+    linux(b"useradd", USERADD),
+    linux(b"userdel", USERADD),
+    linux(b"usermod", USERMOD),
     windows(b"ver", VER),
     linux(b"wc", WC),
     linux(b"whoami", WHOAMI),
+    linux(b"zip", ZIP),
     // Not in the list above because Tab has better things to offer.
     linux(b"logout", EXIT),
     linux(b"quit", EXIT),
@@ -150,12 +223,13 @@ pub fn find(word: &[u8]) -> Name {
     let packed = pack(word);
     let mut i = 0;
     while i < NAMES {
-        if packed != 0 && TABLE[i].packed == packed {
+        let name = TABLE[i].packed;
+        if packed[0] != 0 && name[0] == packed[0] && name[1] == packed[1] {
             return TABLE[i];
         }
         i += 1;
     }
-    Name { packed: 0, command: UNKNOWN, windows: 0 }
+    Name { packed: [0; 2], command: UNKNOWN, windows: 0 }
 }
 
 /// A set of letters, with `a` as bit 0.
@@ -210,8 +284,16 @@ pub fn dash_options(command: u32) -> Options {
         DF => options(b"hk", b"", b""),
         HISTORY => options(b"c", b"", b""),
         TRASH => options(b"e", b"", b""),
+        ZIP => options(b"qrv", b"", b""),
+        UNZIP => options(b"lnoqv", b"", b""),
+        TAR => options(b"ckptvxz", b"", b""),
         _ => options(b"", b"", b""),
     }
+}
+
+/// True for options that are followed by a name, such as `tar -f work.tar`.
+pub fn takes_name(command: u32, letter: u8) -> bool {
+    command == TAR && (letter == b'f' || letter == b'C') || command == UNZIP && letter == b'd'
 }
 
 /// What an option such as `/s` means for a command, as the letters of the matching `-`
@@ -261,14 +343,14 @@ pub fn slash_option(command: u32, windows: bool, text: &[u8]) -> u32 {
 /// How many names a command needs at least.
 pub fn least_names(command: u32) -> u32 {
     match command {
-        MKDIR | RM | RMDIR | TOUCH | GREP | KILL | UNSET | RESTORE => 1,
-        CP | MV | REN | CHMOD => 2,
+        MKDIR | RM | RMDIR | TOUCH | GREP | KILL | UNSET | RESTORE | NOTIFY | UNZIP => 1,
+        CP | MV | REN | CHMOD | ZIP => 2,
         _ => 0,
     }
 }
 
 /// The lines that `help` shows.
-pub const LIST_LINES: usize = 32;
+pub const LIST_LINES: usize = 42;
 
 pub fn list_line(line: usize) -> &'static [u8] {
     match line {
@@ -284,25 +366,35 @@ pub fn list_line(line: usize) -> &'static [u8] {
         9 => b"  rm, del, rmdir, rd   Delete for good\n",
         10 => b"  trash, restore       Use the Recycle Bin\n",
         11 => b"  open, start          Open a file or folder in a window\n",
-        12 => b"  find                 Find files by name\n",
-        13 => b"  grep, findstr        Find text in files\n",
-        14 => b"  head, tail           Show the first or last lines\n",
-        15 => b"  sort, wc             Sort lines, count lines and words\n",
-        16 => b"  chmod                Change permissions\n",
-        17 => b"  ps, tasklist         List running programs\n",
-        18 => b"  kill, taskkill       End a program\n",
-        19 => b"  free, df             Show free memory and free disk space\n",
-        20 => b"  date, whoami         Show the date, show your name\n",
-        21 => b"  uname, ver           Show the version of the system\n",
-        22 => b"  set, export, unset   Change variables\n",
-        23 => b"  history              List the commands you typed\n",
-        24 => b"  clear, cls           Clear the screen\n",
-        25 => b"  exit                 Close the command line\n",
-        26 => b"\nJoining commands:\n",
-        27 => b"  a | b        give the output of a to b\n",
-        28 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
-        29 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
-        30 => b"  *.txt        all names that fit (? is one letter)\n",
+        12 => b"  zip, unzip, tar      Pack files together, unpack them\n",
+        13 => b"  describe, notify     Put the screen in words, show a notification\n",
+        14 => b"  find                 Find files by name\n",
+        15 => b"  grep, findstr        Find text in files\n",
+        16 => b"  head, tail           Show the first or last lines\n",
+        17 => b"  sort, wc             Sort lines, count lines and words\n",
+        18 => b"  chmod                Change permissions\n",
+        19 => b"  ps, tasklist         List running programs\n",
+        20 => b"  kill, taskkill       End a program\n",
+        21 => b"  free, df             Show free memory and free disk space\n",
+        22 => b"  date, whoami         Show the date, show your name\n",
+        23 => b"  uname, ver           Show the version of the system\n",
+        24 => b"  firewall, ufw        See and change the firewall\n",
+        25 => b"  set, export, unset   Change variables\n",
+        26 => b"  history              List the commands you typed\n",
+        27 => b"  clear, cls           Clear the screen\n",
+        28 => b"  exit                 Close the command line\n",
+        29 => b"  systemctl, sc, net   See, start and stop services\n",
+        30 => b"  journalctl           Show the system log\n",
+        31 => b"  schtasks, crontab    Run commands at set times\n",
+        32 => b"  startup              Choose what opens when chos starts\n",
+        33 => b"  useradd, usermod, id Manage accounts and groups\n",
+        34 => b"  chown, chgrp         Change who a file belongs to\n",
+        35 => b"  shutdown, reboot     Turn off, or start chos again\n",
+        36 => b"\nJoining commands:\n",
+        37 => b"  a | b        give the output of a to b\n",
+        38 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
+        39 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
+        40 => b"  *.txt        all names that fit (? is one letter)\n",
         _ => b"  $HOME        the value of a variable (%HOME% is the same)\n",
     }
 }
@@ -414,6 +506,23 @@ Ask a program to close. -9 and /f stop it at once, and unsaved work is lost.\n"
             b"open [name]    start [name]\n\
 Open a file or folder in a window. Without a name, open this folder.\n"
         }
+        DESCRIBE => {
+            b"describe\n\
+Show everything on the screen in words: what it is, its name and how it is set.\n"
+        }
+        NOTIFY => b"notify text ...\nShow a notification. It stays in the list behind the clock.\n",
+        FIREWALL | UFW => {
+            b"firewall [on|off|rules|log]\n\
+firewall allow|block [out|in] [PROGRAM] [ADDRESS] [tcp|udp|ping] [PORT] [for MINUTES]\n\
+firewall remove NUMBER    firewall network public|private    firewall default ask|allow\n\
+firewall try PROGRAM ADDRESS PORT    firewall practise PROGRAM ADDRESS PORT\n\
+See and change the firewall. Without anything, show how it is set.\n\
+  ADDRESS  203.0.113.80, 203.0.113.0/24, 2001:db8::80, or local for this network\n\
+  PORT     80, 80-90 or 22/tcp    PROGRAM  files, terminal, task-manager and so on\n\
+  try      ask whether this would be allowed    practise  act as if it happened\n\
+Security asks you before it does anything that lets more through. ufw allow, deny,\n\
+delete, status, enable and disable work too. With ufw, a rule is about coming in.\n"
+        }
         FREE => b"free [-h] [-m]\nShow how much memory is in use, in KiB. -m uses MiB.\n",
         DF => b"df [-h]\nShow how full the drive is, in KiB.\n",
         HISTORY => b"history [-c]\nList the commands you typed. -c forgets them.\n",
@@ -421,6 +530,27 @@ Open a file or folder in a window. Without a name, open this folder.\n"
         SET | ASSIGN => {
             b"set NAME=value    export NAME=value    NAME=value\n\
 Change a variable. Use it as $NAME or %NAME%. Without a name, list them all.\n"
+        }
+        ZIP => {
+            b"zip [-q] file.zip name ...\n\
+Pack files and folders into a new ZIP file. Folders go in with everything in them.\n\
+  -q  do not show the names    -r  allowed, but folders are always packed whole\n"
+        }
+        UNZIP => {
+            b"unzip [-l] [-o] [-q] file.zip [name ...] [-d folder]\n\
+Unpack a ZIP file, or only some names from it. It can open tar files too.\n\
+  -l  only list what is in it    -o  replace files that are there\n\
+  -d  the folder to unpack to    -q  do not show the names\n"
+        }
+        TAR => {
+            b"tar -c [-z] [-v] -f file.tar [-C folder] name ...\n\
+tar -x [-k] [-v] -f file.tar [-C folder] [name ...]\n\
+tar -t [-v] -f file.tar [name ...]\n\
+Pack files into a new tar file (-c), unpack one (-x) or list what is in it (-t).\n\
+  -f  the tar file    -C  the folder to work in    -v  show each name\n\
+  -z  pack it with gzip. Names that end in .gz or .tgz do that by themselves.\n\
+  -k  keep files that are there. Without it they are replaced.\n\
+tar xf file.tar works as well, and so do ZIP files.\n"
         }
         UNSET => b"unset NAME ...\nRemove variables.\n",
         TRASH => {
@@ -433,6 +563,59 @@ Put something from the Recycle Bin back where it was. If there are several with\
 this name, the last one deleted comes back.\n"
         }
         EXIT => b"exit\nClose the command line.\n",
+        SYSTEMCTL => {
+            b"systemctl [status|start|stop|restart|enable|disable|mask|unmask|cat] SERVICE\n\
+systemctl list-units    systemctl list-timers    systemctl link FILE\n\
+See and control services. enable starts one with chos, disable only when asked, and\n\
+mask never. link adds the service or task that a file describes.\n"
+        }
+        JOURNAL => {
+            b"journalctl [-u NAME] [-p err|warning] [-n 20] [-f]\n\
+Show the system log. -f goes on showing what is new, until you press Ctrl+C.\n"
+        }
+        SC => {
+            b"sc query|qc|start|stop NAME    sc config NAME start= auto|demand|disabled\n\
+sc create NAME binpath= \"COMMAND\" [start= auto] [depend= NAME/NAME]\n\
+sc delete NAME\n\
+See and control services. A service that you create runs one command line.\n"
+        }
+        NET => {
+            b"net start [SERVICE]    net stop SERVICE [/y]\n\
+net user [NAME [/add|/delete]]    net localgroup [GROUP [USER] [/add|/delete]]\n\
+Control services, and manage accounts and groups.\n"
+        }
+        SCHTASKS => {
+            b"schtasks /query    schtasks /run|/end|/delete /tn NAME\n\
+schtasks /change /tn NAME /enable|/disable, or a new /tr and /sc\n\
+schtasks /create /tn NAME /tr \"COMMAND\" /sc TYPE [/mo N] [/d DAYS] [/st HH:MM]\n\
+Run a command line at set times. TYPE is once, minute, hourly, daily, weekly,\n\
+monthly or onstart. once also needs /sd and a date such as 2026-12-24. DAYS is\n\
+mon,thu for weekly, or 1 to 31 for monthly. /f replaces a task that is there.\n"
+        }
+        CRONTAB => b"crontab -l\nList the scheduled tasks the way cron writes them.\n",
+        SHUTDOWN => {
+            b"shutdown [/s|/r]    poweroff    reboot\n\
+Turn off, or start chos again with /r. Programs with unsaved work ask first.\n"
+        }
+        ID => b"id [USER]    groups [USER]\nShow the number and the groups of an account.\n",
+        USERADD => {
+            b"useradd NAME    userdel [-r] NAME\n\
+Add an account with a home folder, or remove one. -r also deletes its files.\n\
+There are no passwords yet.\n"
+        }
+        GROUPADD => b"groupadd NAME    groupdel NAME\nAdd or remove a group of accounts.\n",
+        USERMOD => {
+            b"usermod -aG GROUP USER    gpasswd -a USER GROUP    gpasswd -d USER GROUP\n\
+Put an account in a group (-a) or take it out (-d).\n"
+        }
+        CHOWN => {
+            b"chown USER[:GROUP] NAME    chgrp GROUP NAME\n\
+Change who a file or folder belongs to. Only for administrators.\n"
+        }
+        STARTUP => {
+            b"startup    startup add PROGRAM    startup remove PROGRAM\n\
+List or choose the programs that open when chos starts, such as Calculator.\n"
+        }
         TRUE => b"true\nDo nothing, and succeed.\n",
         FALSE => b"false\nDo nothing, and fail.\n",
         _ => b"There is no such command. Type help to see them all.\n",

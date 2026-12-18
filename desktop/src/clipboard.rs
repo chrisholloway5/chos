@@ -1,9 +1,9 @@
 //! The clipboard that every app shares. It holds text, or a list of files.
 
-use chos_shell::files::{BLOCK, BLOCKS, ENTRIES, Id};
+use chos_shell::files::{ENTRIES, Id, TEXT_MAX};
 
-/// As much text as the largest file can hold.
-pub const TEXT: usize = BLOCK * BLOCKS;
+/// As much text as an editor can hold.
+pub const TEXT: usize = TEXT_MAX;
 
 pub const NOTHING: u32 = 0;
 pub const HAS_TEXT: u32 = 1;
@@ -50,6 +50,17 @@ impl Clipboard {
     }
 
     pub fn clear(&mut self) {
+        self.holds = NOTHING;
+    }
+
+    /// Clears it and wipes the text as well, so that nothing of it stays in memory.
+    pub fn forget(&mut self) {
+        let mut i = 0;
+        while i < self.len as usize && i < TEXT {
+            self.text[i] = 0;
+            i += 1;
+        }
+        self.len = 0;
         self.holds = NOTHING;
     }
 

@@ -2,7 +2,8 @@
 
 use chos_shell::text::{Text, is_space};
 
-use crate::apps::{Act, Input};
+use crate::apps::{Act, App, Group, Input, Program};
+use crate::control::{CHOSEN, MAIN, Part, Ui, Widget};
 use crate::decimal::{DIGITS, Decimal};
 use crate::draw::{Align, Painter};
 use crate::event::key;
@@ -10,9 +11,10 @@ use crate::font::Face;
 use crate::geom::{Rect, Scale, max};
 use crate::icon::{self, Icon};
 use crate::place::Action;
-use crate::state::{CTRL, State as Desktop};
+use crate::state::{CTRL, State as Desktop, WINDOWS};
 use crate::theme::Role;
 use crate::words;
+use crate::words::Words;
 
 const FINE: u32 = 0;
 const BY_ZERO: u32 = 1;
@@ -40,6 +42,99 @@ pub struct State {
     line: Text<88>,
 }
 
+pub type Memory = [State; WINDOWS];
+
+pub struct This;
+
+/// The number of the display. The buttons come before it.
+const DISPLAY: u32 = BUTTONS.len() as u32 + 1;
+
+impl Program for This {
+    const APP: App = App::Calculator;
+    const NAME: Words = words!("Calculator");
+    const WORDS: Words = words!("sums maths plus minus");
+    const GROUP: Group = Group::Everyday;
+    const ICON: Icon = Icon::Calculator;
+    const SIZE: [i32; 2] = [320, 452];
+    const SMALLEST: [i32; 2] = [260, 272];
+    const MEMORY: usize = size_of::<State>();
+    const ON_BAR: bool = true;
+    const ON_START: bool = true;
+
+    fn start(state: &mut Desktop, slot: u32) {
+        state.apps.calculators[slot as usize].reset();
+    }
+
+    fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
+        let me = &state.apps.calculators[slot as usize];
+        let mut shown = Text::<40>::new();
+        if ui.reads() {
+            me.display(&mut shown);
+        }
+        let top = Rect { h: state.px(104), ..body };
+        ui.add_with(Part::new(Widget::Note, DISPLAY, top), b"Display", shown.bytes());
+        let mut i = 0;
+        while i < BUTTONS.len() {
+            let part = Part::new(Widget::Button, i as u32 + 1, button(state.scale(), body, i));
+            let sign = BUTTONS[i];
+            let waits = me.sign == sign as u32 && me.ready == 0;
+            ui.add(part.when(waits, CHOSEN).when(sign == b'=', MAIN), name(sign));
+            i += 1;
+        }
+    }
+
+    fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
+        draw(state, slot, body, p);
+    }
+
+    fn press(state: &mut Desktop, slot: u32, id: u32) {
+        if id > 0 && id < DISPLAY {
+            state.apps.calculators[slot as usize].press(BUTTONS[id as usize - 1]);
+        }
+    }
+
+    fn event(state: &mut Desktop, slot: u32, input: &Input) {
+        event(state, slot, input);
+    }
+
+    fn menu(_state: &Desktop, _slot: u32) -> &'static [Action] {
+        &MENU
+    }
+
+    fn can(state: &Desktop, slot: u32, action: Action) -> bool {
+        can(state, slot, action)
+    }
+
+    fn perform(state: &mut Desktop, slot: u32, action: Action) {
+        perform(state, slot, action);
+    }
+}
+
+/// What a button is called.
+fn name(button: u8) -> Words {
+    match button {
+        b'0' => words!("0"),
+        b'1' => words!("1"),
+        b'2' => words!("2"),
+        b'3' => words!("3"),
+        b'4' => words!("4"),
+        b'5' => words!("5"),
+        b'6' => words!("6"),
+        b'7' => words!("7"),
+        b'8' => words!("8"),
+        b'9' => words!("9"),
+        b'.' => words!("Point"),
+        b'+' => words!("Plus"),
+        b'-' => words!("Minus"),
+        b'*' => words!("Times"),
+        b'/' => words!("Divide"),
+        b'=' => words!("Equals"),
+        b'n' => words!("Change sign"),
+        b'b' => words!("Remove the last digit"),
+        _ => words!("Clear"),
+    }
+}
+
 pub static MENU: [Action; 2] = [Action::Copy, Action::Paste];
 
 /// The buttons, row by row. `n` changes between plus and minus, `b` takes away the
@@ -56,10 +151,6 @@ fn button(scale: Scale, body: Rect, number: usize) -> Rect {
     let wide = if number == 16 { 2 } else { 1 };
     let (column, row) = (place % 4, place / 4);
     Rect::new(body.x + pad + column * w, body.y + top + row * h, wide * w - gap, max(h - gap, 1))
-}
-
-pub fn start(state: &mut Desktop, slot: u32) {
-    state.apps.calculators[slot as usize].reset();
 }
 
 impl State {
@@ -256,25 +347,8 @@ fn grouped(entry: &[u8], out: &mut Text<40>) {
 }
 
 pub fn event(state: &mut Desktop, slot: u32, input: &Input) {
-    let scale = state.scale();
-    let area = state.body(slot);
-    let body = Rect { x: 0, y: 0, ..area };
-    let mut under = 0;
-    let mut i = 0;
-    while i < BUTTONS.len() {
-        if button(scale, body, i).contains(input.x, input.top) {
-            under = i as u32 + 1;
-        }
-        i += 1;
-    }
     let me = &mut state.apps.calculators[slot as usize];
     match input.act {
-        Act::Press => state.apps.pressed = under,
-        Act::Release => {
-            if under != 0 && under == state.apps.pressed {
-                me.press(BUTTONS[under as usize - 1]);
-            }
-        }
         Act::Char => match input.code as u8 {
             _ if input.code > 127 => {}
             b',' => me.press(b'.'),
@@ -293,7 +367,7 @@ pub fn event(state: &mut Desktop, slot: u32, input: &Input) {
                 _ => {}
             }
         }
-        Act::Drag | Act::Menu => {}
+        Act::Press | Act::Drag | Act::Release | Act::Menu => {}
     }
 }
 
