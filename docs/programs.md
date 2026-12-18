@@ -35,7 +35,7 @@ Each program of the second set has a number, a name, an icon and a file of its o
 |---|---|
 | Buttons, tabs, switches, check boxes, sliders, number boxes, drop-downs and tables | `control.rs`, and `settings.rs` to copy from |
 | Words for every control, for a screen reader. `describe` in the Terminal shows them | The same list that finds clicks and moves the Tab key |
-| Pictures up to 3840 × 2160, eight at a time, and `.png` and `.bmp` files | `pictures.rs`, `png.rs` |
+| Pictures up to 3840 × 2160, sixteen at a time, and `.png` and `.bmp` files | `pictures.rs`, `png.rs` |
 | Notifications, windows that stay on top, and being woken after a while | `notify`, `keep_on_top` and `wake_in` |
 
 More programs cost little. This was measured on 18 December 2026, with copies of the seven real programs in all the empty places:

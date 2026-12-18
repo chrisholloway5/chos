@@ -6,7 +6,8 @@
 //! - `desktop` opens the window. `desktop 1920 1080` chooses its size.
 //! - `desktop play <script> <folder>` plays a script and saves its pictures.
 //! - `desktop test <scripts>` checks the GPU against the same code on the
-//!   processor, and measures how long a frame takes.
+//!   processor. Without scripts, it does that with random events and the largest pictures,
+//!   and measures how long a frame takes.
 //! - `desktop warm-up` only translates the program for this card, so that it opens quickly.
 
 mod card;
@@ -43,7 +44,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [] => window::run(1600, 900),
         ["play", script, folder] => play(Path::new(script), Path::new(folder)),
-        ["test", scripts @ ..] if !scripts.is_empty() => test::run(scripts),
+        ["test"] => test::stress(),
+        ["test", scripts @ ..] => test::scripts(scripts),
         ["warm-up"] => {
             if let Err(error) = translate::prepare() {
                 // It still works, but the first start takes minutes.
@@ -52,7 +54,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Card::start(640, 480)?.step().map(|_| ())
         }
         [width, height] => window::run(width.parse()?, height.parse()?),
-        _ => Err("give a width and height, or: play <script> <folder>, or: test <scripts>".into()),
+        _ => Err("give a width and height, or: play <script> <folder>, or: test [scripts]".into()),
     }
 }
 
