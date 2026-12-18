@@ -2,7 +2,29 @@
 
 A service is a program that works in the background, such as the one that prints. This part of chos starts services in the right order, watches them, starts them again when they crash, and stops them in order when the PC shuts down. It also runs tasks at set times and keeps the system log.
 
-**It doesn't run anything yet.** This part only decides. It is built and tested, and gives the same answers on the processor and on the GPU. The kernel still has to carry out what it decides: start and stop programs, and hold them to their limits. Nothing is saved to a drive until Phase 7.
+**It runs on the desktop now.** The engine in `services/` only decides, with the same answers on the processor and on the GPU, and the desktop carries that out and reports back. The kernel can't run separate programs yet, so a service is one of two things: a part of the desktop, or a line for the Terminal. Memory limits and `allow` are kept but not enforced until the kernel can do that. Restarting chos keeps your services, tasks and accounts. Shutting down erases them, because nothing is saved to a drive until Phase 7.
+
+## What runs today
+
+| Name | What it does | Without it |
+|---|---|---|
+| `notifications` | Shows messages from programs | They are not shown, and a short note says so |
+| `alerts` | Tells you when a service or task fails | Failures are only in the log |
+| `search` | Finds your files in the start menu | The start menu finds only programs |
+| `log-file` | Copies the log to a text file | The log is only in memory |
+| `start-up` | Opens the programs you chose, once | Nothing opens by itself |
+| `recycle-bin`, a task | Deletes what has been in the Recycle Bin for 30 days | It stays there |
+| `temporary-files`, a task | Deletes old files in `/tmp` | They stay there |
+
+Five programs show and change all this: Services, System Log, Scheduled Tasks, Start-up Programs, and Users and Permissions. Their buttons run the same commands as you can type. To make your own service or task in the Terminal:
+
+```
+sc create greet binpath= "echo hello >> diary.txt" start= auto
+schtasks /create /tn tea /tr "notify Tea is ready" /sc daily /st 16:00
+```
+
+- Commands of services and tasks run one after another, not at the same time. One that never ends is stopped.
+- There are accounts and groups, but no passwords and no signing in. They keep people out of each other's files by mistake, not on purpose.
 
 ## One file for each service
 

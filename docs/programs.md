@@ -57,13 +57,13 @@ The ones Windows keeps under "Windows Tools", and what Linux users do from the c
 | Task Manager | Task Manager | `top`, `ps`, `kill` | First set |
 | Terminal | Command Prompt, PowerShell | a shell | First set |
 | Run box | Win+R | Alt+F2 | Second set |
-| Services | Services | `systemctl` | Second set |
-| System log | Event Viewer | `journalctl` | Second set |
+| Services | Services | `systemctl` | Second set, done |
+| System log | Event Viewer | `journalctl` | Second set, done |
 | System information | System Information | `uname`, `lscpu` | Second set |
 | Performance graphs | Resource Monitor, Performance Monitor | `htop`, `vmstat` | Second set |
-| Start-up programs | Task Manager, Start-up tab | autostart | Second set |
-| Scheduled tasks | Task Scheduler | `cron`, timers | Second set |
-| Users and permissions | Computer Management | `useradd`, `chmod` | Second set |
+| Start-up programs | Task Manager, Start-up tab | autostart | Second set, done |
+| Scheduled tasks | Task Scheduler | `cron`, timers | Second set, done |
+| Users and permissions | Computer Management | `useradd`, `chmod` | Second set, done |
 | Settings editor | Registry Editor | `gsettings`, `/etc` | Second set |
 | Storage use and clean-up | Disk Clean-up | `du`, `df` | Second set |
 | ZIP files | File Explorer | `zip`, `tar` | Second set |

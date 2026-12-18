@@ -462,6 +462,18 @@ fn an_account_is_added_promoted_and_deleted() {
     assert!(account(&d, "anna").is_none());
     let files = &d.apps.files;
     assert!(files.find(ROOT, Id::TOP, b"/home/anna").is_err());
+    // The other answer keeps the files, so nobody else can get that name by accident.
+    commands(&mut d, &["useradd ben"]);
+    d.press("ben");
+    d.press("Delete");
+    d.press("Keep files");
+    assert!(account(&d, "ben").is_none());
+    assert!(d.apps.files.find(ROOT, Id::TOP, b"/home/ben").is_ok());
+    d.press("New account");
+    d.type_text("ben");
+    d.key(key::ENTER);
+    assert!(account(&d, "ben").is_none());
+    d.key(key::ESCAPE);
     // The one who sits here has to stay.
     d.press("me");
     d.press("Delete");
