@@ -101,5 +101,9 @@ fn main() -> ExitCode {
         "{} handles from another group, {} memory accesses tried, {} programs ended",
         g.crossed, g.accesses, g.ends
     );
+    println!(
+        "{} sleeping tasks woken, {} stops of one group, all groups carried on from a copy {} times",
+        g.woken, g.pauses, g.resumes
+    );
     if failed.into_inner() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

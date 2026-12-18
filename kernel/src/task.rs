@@ -12,7 +12,7 @@ use chos_abi::capability::Rights;
 
 use crate::channel::Ready;
 use crate::kernel::Kernel;
-use crate::table::{Kind, index_of, is_away, is_kind};
+use crate::table::{Kind, index_of, is_away, is_kind, object};
 use crate::{Link, PERIOD_US, PROGRAMS, TASKS, at, link};
 
 pub const LEVELS: usize = 4;
@@ -192,6 +192,7 @@ impl Kernel {
         }
         self.tasks[index].state = ENDED;
         self.tasks[index].exit_code = exit_code;
+        self.tell(object(Kind::Task, index));
     }
 
     /// Frees the slot of a task that nobody can reach any more.
@@ -279,6 +280,7 @@ impl Kernel {
         let Task { program, level, stop, orphan, .. } = self.tasks[index];
         let program = program as usize;
         self.tasks[index].time_used += used_us;
+        self.worked(used_us);
 
         let owner = &mut self.programs[program];
         owner.overruns += (used_us > PIECE_US) as u64;
@@ -304,6 +306,7 @@ impl Kernel {
                 Outcome::Wait { handle, time_limit_us } => {
                     self.tasks[index].wait_handle = handle;
                     self.tasks[index].deadline = self.deadline(time_limit_us);
+                    self.rest_task(index);
                 }
             }
         }
@@ -316,16 +319,18 @@ impl Kernel {
 
     /// The waiting task that `wake_one` looks at next.
     pub(crate) fn next_to_wake(&self) -> Option<usize> {
-        let later = self.waiting_tasks & (u64::MAX << self.wake_from);
-        let from = if later != 0 { later } else { self.waiting_tasks };
+        let due = self.waiting_tasks & self.due_tasks;
+        let later = due & (u64::MAX << self.wake_from);
+        let from = if later != 0 { later } else { due };
         if from == 0 { None } else { Some(from.trailing_zeros() as usize) }
     }
 
-    /// Looks at one waiting task, a different one each time. It wakes up if there is
-    /// something to read, if that can never happen, or if its time is up.
+    /// Looks at one waiting task that is due, a different one each time. It wakes up if
+    /// there is something to read, if that can never happen, or if its time is up.
     fn wake_one(&mut self) {
         let Some(index) = self.next_to_wake() else { return };
         self.wake_from = (index as u32 + 1) % TASKS as u32;
+        self.due_tasks &= !(1 << index);
         let Task { program, wait_handle, deadline, .. } = self.tasks[index];
         if !self.is_running(program as usize) {
             return; // Clean-up will end it.
@@ -336,7 +341,7 @@ impl Kernel {
         }
     }
 
-    fn can_wake(&self, program: usize, handle: u64) -> Result<Ready, Status> {
+    pub(crate) fn can_wake(&self, program: usize, handle: u64) -> Result<Ready, Status> {
         if handle == 0 {
             return Ok(if self.has_unseen(program) { Ready::Yes } else { Ready::NotYet });
         }
@@ -365,6 +370,8 @@ impl Kernel {
     /// Starts the next stretch of time. Whoever took too much still owes it.
     pub(crate) fn next_period(&mut self) {
         let periods = (self.clock - self.period_start) / PERIOD_US;
+        self.work_before = self.work / periods;
+        self.work = 0;
         self.period_start += periods * PERIOD_US;
         for program in 0..PROGRAMS {
             let found = &mut self.programs[program];

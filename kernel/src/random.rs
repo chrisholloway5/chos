@@ -34,11 +34,18 @@ pub struct Fresh {
 /// its random numbers different from those of any copy.
 pub struct Run<'a> {
     pub(crate) world: World<'a>,
-    number: u64,
+    pub(crate) number: u64,
     /// Blocks made in this run.
     pub(crate) made: u64,
     /// One bit for each source it has heard from.
     sources: u32,
+}
+
+impl Run<'_> {
+    /// Has it heard from enough sources to make random numbers?
+    pub(crate) fn has_enough(&self) -> bool {
+        self.sources.count_ones() >= ENOUGH
+    }
 }
 
 /// What a block is for, in the low byte of its counter. So no two uses can get the same
@@ -117,6 +124,8 @@ impl Kernel {
     /// is new, carries on after a stop, or is a copy of an older state.
     pub fn begin_in<'a>(&mut self, world: World<'a>, fresh: &Fresh) -> Run<'a> {
         let mut run = Run { world, number: fresh.number, made: 0, sources: 0 };
+        self.left = 0;
+        self.come_back(&run);
         // With the group, so that groups started together do not share a key.
         self.mix(&mut run, &[self.group, 0, 0, 0, 0, 0, 0, 0], BEGIN);
         for (source, seed) in fresh.seeds.iter().enumerate() {
@@ -134,13 +143,14 @@ impl Kernel {
         self.mix(run, seed, SEED + source as u32);
         run.sources |= 1 << source;
         self.seeded_at = self.clock;
+        self.tell_seeded();
         true
     }
 
     /// Is it time for new randomness? The kernel goes on without it, because its
     /// numbers stay good if the key was ever good.
     pub fn wants_seed(&self, run: &Run) -> bool {
-        run.sources.count_ones() < ENOUGH || self.clock - self.seeded_at >= RESEED_US
+        !run.has_enough() || self.clock - self.seeded_at >= RESEED_US
     }
 
     fn mix(&mut self, run: &mut Run, with: &[u32; 8], purpose: u32) {
@@ -163,7 +173,7 @@ impl Kernel {
 
     /// 24 bytes nobody can guess. `None` if this run has not heard from enough sources.
     pub(crate) fn draw(&mut self, run: &mut Run) -> Option<[u64; 3]> {
-        if run.sources.count_ones() < ENOUGH {
+        if !run.has_enough() {
             return None;
         }
         let [a, b, c, d, e, f] = self.next_block(run, DRAW);

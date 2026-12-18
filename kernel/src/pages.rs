@@ -8,6 +8,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use chos_abi::call::Status;
 
+use crate::home::{Far, PageList};
 use crate::kernel::Kernel;
 use crate::table::{home_of, index_of, is_away};
 use crate::{Link, MAX_ORDER, MAX_PAGES, PAGE_BYTES, PAGE_WORDS, ZERO_WORDS, at, link};
@@ -49,7 +50,7 @@ pub(crate) struct Pages {
     /// How far the first dirty block has been zeroed.
     pub zeroed_words: u32,
     _pad: u32,
-    pub pages: [Page; MAX_PAGES],
+    pub pages: Far<PageList>,
 }
 
 impl Pages {

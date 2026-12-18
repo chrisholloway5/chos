@@ -185,7 +185,9 @@ pub fn introduce(kernel: &mut Kernel, run: &Run, group: usize, groups: usize) ->
         return kernel.introduce(SECOND, FIRST, FRIEND).is_ok();
     }
     let before = if group == 0 { groups - 1 } else { group - 1 };
-    kernel.introduce_away(run, SECOND, before * PROGRAMS + FIRST, FRIEND)
+    // It is the first program that ever had this number.
+    let name = 1 << 32 | (before * PROGRAMS + FIRST) as u64;
+    kernel.introduce_away(run, SECOND, name, FRIEND)
 }
 
 /// One turn of a group: the mail, one request of the list, both travellers, and all the
