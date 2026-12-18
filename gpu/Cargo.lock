@@ -124,6 +124,7 @@ name = "chos-desktop"
 version = "0.1.0"
 dependencies = [
  "chos-abi",
+ "chos-services",
  "chos-shell",
  "libm",
 ]
@@ -141,6 +142,13 @@ dependencies = [
  "minifb",
  "png",
  "x11-dl",
+]
+
+[[package]]
+name = "chos-services"
+version = "0.1.0"
+dependencies = [
+ "chos-abi",
 ]
 
 [[package]]

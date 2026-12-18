@@ -873,7 +873,7 @@ impl Shell {
                 self.stages[s].extra_word = self.stages[s].name_word;
                 return true;
             }
-            if command == help::ECHO || command == help::ASSIGN {
+            if command == help::ECHO || command == help::ASSIGN || help::asks(command) {
                 return true; // These take everything as it is.
             }
             // The text after /c: is nearly always in quotes.

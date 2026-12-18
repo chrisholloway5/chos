@@ -454,6 +454,7 @@ fn the_title_bar_is_dark_behind_a_question() {
 fn a_desktop_at_rest_draws_nothing() {
     for app in common::built() {
         let mut d = Desk::new(1600, 900);
+        d.start_services();
         let slot = d.open_app(app);
         // A typing mark blinks and Task Manager measures. Those are not at rest.
         d.minimise(slot);

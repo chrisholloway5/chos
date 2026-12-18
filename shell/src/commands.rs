@@ -30,7 +30,7 @@ static VERSION: [u8; VERSION_LEN] = {
 };
 
 /// Text is shown in pieces of this many bytes.
-const PIECE: usize = 256;
+pub(crate) const PIECE: usize = 256;
 
 impl Shell {
     /// Runs once, after the options have been read.
@@ -109,6 +109,7 @@ impl Shell {
                 self.finish(s, w, 0);
             }
             help::FALSE => self.finish(s, w, 1),
+            command if help::asks(command) => self.order(s, w),
             _ => self.finish(s, w, 0),
         }
         true
@@ -129,16 +130,6 @@ impl Shell {
         self.row.add(b"chos");
         self.row.push(b' ');
         self.row.add(&VERSION);
-    }
-
-    fn add_user(&mut self, user: u32) {
-        if user == self.who.user {
-            self.row.add(self.user.bytes());
-        } else if user == ADMIN {
-            self.row.add(b"root");
-        } else {
-            self.row.number(user as u64);
-        }
     }
 
     fn add_time(&mut self, w: &World, seconds: u64) {
@@ -550,7 +541,7 @@ impl Shell {
         }
         self.row.number_right(task.id as u64, 7, b' ');
         self.row.add(b"  ");
-        self.add_user(task.user);
+        w.files.accounts.write_user(task.user, &mut self.row);
         self.row.pad_to(17);
         self.row.size(task.memory_kib * 1024, 10);
         self.row.add(b"  ");

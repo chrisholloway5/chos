@@ -1,0 +1,266 @@
+//! The services and scheduled tasks, and the commands about them and about accounts, typed in
+//! a Terminal.
+
+mod common;
+
+use chos_desktop::apps::App;
+use chos_desktop::event::key;
+use chos_desktop::jobs;
+use common::{Desk, script};
+
+/// A desktop whose services have started, with a large Terminal.
+fn desk() -> Desk {
+    let mut d = Desk::new(1900, 1200);
+    d.start_services();
+    terminal(&mut d);
+    d
+}
+
+fn terminal(d: &mut Desk) {
+    let slot = d.open_app(App::Terminal);
+    let grip = d.grip(slot);
+    d.double_click(grip);
+}
+
+/// Types a command in a cleared Terminal, and checks that the answer has all of these.
+#[track_caller]
+fn ask(d: &mut Desk, command: &str, answers: &[&str]) {
+    d.enter("clear");
+    d.enter(command);
+    for answer in answers {
+        if !d.sees(answer) {
+            panic!("{command}: no {answer:?} in {}", script::read_out(d.look_at()));
+        }
+    }
+}
+
+/// The text form of the log, which the service log-file keeps.
+fn log(d: &Desk) -> String {
+    String::from_utf8(d.file("/var/log/system.log").unwrap_or_default()).unwrap()
+}
+
+#[test]
+fn our_own_services_start() {
+    let mut d = desk();
+    ask(&mut d, "systemctl", &["notifications", "alerts", "search", "log-file"]);
+    ask(&mut d, "sc query search", &["RUNNING"]);
+    // It opened its programs, and is done.
+    ask(&mut d, "sc query start-up", &["STOPPED"]);
+    ask(&mut d, "schtasks /query", &["recycle-bin", "temporary-files", "2026-12-19 03:00"]);
+    ask(&mut d, "journalctl -u search", &["search: Running."]);
+    let log = log(&d);
+    assert!(log.starts_with("2026-12-18 06:10:5"), "{log}");
+    assert!(log.contains("search"));
+}
+
+#[test]
+fn search_works_only_while_its_service_runs() {
+    let mut d = desk();
+    let find = |d: &mut Desk, seen: bool| {
+        d.key(key::SUPER);
+        d.type_text("readme");
+        assert_eq!(d.sees("readme.txt"), seen);
+        assert_eq!(d.sees("the service search is stopped"), !seen);
+        d.key(key::ESCAPE);
+        d.key(key::ESCAPE);
+    };
+    d.enter("echo hello > readme.txt");
+    d.enter("clear");
+    find(&mut d, true);
+    ask(&mut d, "systemctl stop search", &[]);
+    d.enter("clear");
+    find(&mut d, false);
+    ask(&mut d, "net start search", &[]);
+    d.enter("clear");
+    find(&mut d, true);
+}
+
+#[test]
+fn notifications_stop_and_say_so() {
+    let mut d = desk();
+    let before = d.notes.count;
+    d.enter("systemctl stop notifications");
+    d.enter("notify Tea is ready");
+    assert_eq!(d.notes.count, before);
+    assert!(d.sees("A message was not shown"));
+    d.enter("systemctl start notifications");
+    d.enter("notify Tea is ready");
+    assert_eq!(d.notes.count, before + 1);
+}
+
+#[test]
+fn a_service_of_your_own_runs_a_command() {
+    let mut d = desk();
+    ask(&mut d, "sc create hello binpath= \"echo it works > hello.txt\"", &["SUCCESS"]);
+    ask(&mut d, "sc create hello binpath= \"echo\"", &["1073"]);
+    assert!(d.file("/home/me/hello.txt").is_none(), "nobody started it");
+    ask(&mut d, "systemctl start hello", &[]);
+    assert_eq!(d.file("/home/me/hello.txt").unwrap(), b"it works\n");
+    ask(&mut d, "sc delete hello", &["SUCCESS"]);
+    ask(&mut d, "sc query hello", &["1060"]);
+}
+
+#[test]
+fn a_failure_shows_its_reason_and_an_alert() {
+    let mut d = desk();
+    let before = d.notes.count;
+    ask(&mut d, "sc create broken binpath= \"cat nothing.txt\"", &["SUCCESS"]);
+    ask(&mut d, "systemctl start broken", &[]);
+    ask(&mut d, "systemctl status broken", &["nothing.txt"]);
+    // It tries again a few times before it gives up.
+    assert_eq!(d.notes.count, before);
+    d.later(120);
+    assert!(d.notes.count > before, "an alert tells about it");
+    assert!(log(&d).contains("broken error"), "{}", log(&d));
+}
+
+#[test]
+fn a_task_runs_at_its_time() {
+    let mut d = desk();
+    let make = "schtasks /create /tn tea /tr \"echo tea >> tea.txt\" /sc once";
+    ask(&mut d, make, &["needs a time"]);
+    ask(&mut d, &format!("{make} /st 06:12"), &["needs a date"]);
+    ask(&mut d, &format!("{make} /st 06:99 /sd 2026-12-18"), &["when"]);
+    ask(&mut d, &format!("{make} /st 06:12 /sd 2026-12-18"), &["SUCCESS"]);
+    ask(&mut d, &format!("{make} /st 06:12 /sd 2026-12-18"), &["add /f"]);
+    ask(&mut d, "schtasks /query", &["tea", "2026-12-18 06:12"]);
+    ask(&mut d, "schtasks /run /tn tea", &["SUCCESS"]);
+    assert_eq!(d.file("/home/me/tea.txt").unwrap(), b"tea\n");
+    // The clock of the PC is what counts.
+    d.later(90);
+    assert_eq!(d.file("/home/me/tea.txt").unwrap(), b"tea\ntea\n");
+    d.later(90);
+    assert_eq!(d.file("/home/me/tea.txt").unwrap(), b"tea\ntea\n", "once is once");
+    ask(&mut d, "schtasks /delete /tn tea /f", &["SUCCESS"]);
+}
+
+#[test]
+fn a_task_can_start_a_service() {
+    let mut d = desk();
+    d.enter("systemctl stop search");
+    let make = "schtasks /create /tn look /tr \"net start search\" /sc minute /mo 5";
+    ask(&mut d, make, &["SUCCESS"]);
+    ask(&mut d, "schtasks /run /tn look", &["SUCCESS"]);
+    ask(&mut d, "sc query search", &["RUNNING"]);
+}
+
+#[test]
+fn a_command_that_goes_on_is_stopped_in_the_end() {
+    let mut d = desk();
+    ask(&mut d, "sc create slow binpath= \"journalctl -f\"", &["SUCCESS"]);
+    d.enter("systemctl start slow");
+    ask(&mut d, "sc query slow", &["RUNNING"]);
+    d.enter("systemctl stop slow");
+    ask(&mut d, "sc query slow", &["STOPPED"]);
+}
+
+#[test]
+fn a_file_describes_a_service() {
+    let mut d = desk();
+    for line in ["[service]", "name = kettle", "program = /system/run", "options = echo boils"] {
+        d.enter(&format!("echo \"{line}\" >> kettle.service"));
+    }
+    ask(&mut d, "systemctl link kettle.service", &["account"]);
+    d.enter("echo \"account = me\" >> kettle.service");
+    ask(&mut d, "systemctl link kettle.service", &["Added: kettle"]);
+    d.enter("systemctl start kettle");
+    ask(&mut d, "journalctl -u kettle", &["boils"]);
+    ask(&mut d, "systemctl link nothing.service", &["not"]);
+}
+
+#[test]
+fn old_things_are_deleted_and_new_ones_stay() {
+    let mut d = desk();
+    d.enter("echo 1 > old.txt");
+    d.enter("trash old.txt");
+    d.enter("echo 1 > /tmp/old");
+    ask(&mut d, "schtasks /run /tn recycle-bin", &["SUCCESS"]);
+    ask(&mut d, "journalctl -u recycle-bin", &["Deleted 0 old items."]);
+    assert!(d.file("/tmp/old").is_some());
+    // The tasks run by themselves, at night.
+    d.days_later(31);
+    d.enter("echo 1 > /tmp/new");
+    ask(&mut d, "journalctl -u recycle-bin", &["Deleted 1 old item."]);
+    ask(&mut d, "journalctl -u temporary-files", &["Deleted 1 old item."]);
+    assert!(d.file("/tmp/old").is_none());
+    assert!(d.file("/tmp/new").is_some());
+    ask(&mut d, "restore old.txt", &[]);
+    assert!(d.file("/home/me/old.txt").is_none());
+}
+
+#[test]
+fn accounts_and_groups() {
+    let mut d = desk();
+    ask(&mut d, "id", &["uid=1000(me)", "10(admins)"]);
+    ask(&mut d, "useradd anna", &["Added the account: anna"]);
+    ask(&mut d, "useradd anna", &["already"]);
+    ask(&mut d, "net user", &["root", "me", "anna"]);
+    ask(&mut d, "groupadd family", &["Added the group: family"]);
+    ask(&mut d, "usermod -aG family anna", &["Now in the group"]);
+    ask(&mut d, "id anna", &["(anna)", "(family)"]);
+    ask(&mut d, "net localgroup family", &["anna"]);
+    d.enter("echo hello > letter.txt");
+    d.enter("chown anna:family letter.txt");
+    ask(&mut d, "ls -l letter.txt", &["anna", "family"]);
+    ask(&mut d, "userdel me", &["cannot remove the account that you are using"]);
+    ask(&mut d, "userdel -r anna", &["Removed the account and its files"]);
+    ask(&mut d, "ls /home", &["me"]);
+    assert!(!d.sees("anna"));
+    ask(&mut d, "chown nobody letter.txt", &["There is no account"]);
+}
+
+#[test]
+fn starting_again_keeps_everything_but_what_ran() {
+    let mut d = desk();
+    ask(&mut d, "sc create hello binpath= \"echo it works\" start= auto", &["SUCCESS"]);
+    ask(&mut d, "startup add calculator", &["Opens when chos starts: Calculator"]);
+    d.enter("reboot");
+    assert_eq!(d.quit, 0);
+    d.start_services();
+    d.start_services();
+    assert!(d.sees("Calculator"));
+    assert_eq!(d.count, 1);
+    terminal(&mut d);
+    ask(&mut d, "journalctl -u hello", &["it works"]);
+    ask(&mut d, "startup", &["Calculator"]);
+    ask(&mut d, "startup remove calculator", &["No longer opens"]);
+    // A second time too.
+    d.enter("shutdown /r");
+    d.start_services();
+    d.start_services();
+    assert_eq!(d.count, 0);
+    d.open_app(App::Terminal);
+    d.enter("shutdown /s");
+    assert_eq!(d.quit, 1);
+}
+
+#[test]
+fn only_administrators_change_the_system() {
+    let mut d = desk();
+    ask(&mut d, "gpasswd -d me admins", &["At least one person has to stay"]);
+    d.enter("useradd anna");
+    d.enter("usermod -aG admins anna");
+    ask(&mut d, "gpasswd -d me admins", &["No longer in the group: me"]);
+    ask(&mut d, "systemctl stop search", &["You may not do this."]);
+    ask(&mut d, "sc create x binpath= \"echo\"", &["You are not allowed to do this."]);
+    for command in
+        ["useradd x", "groupadd x", "gpasswd -a me admins", "shutdown /s", "chown root nothing"]
+    {
+        ask(&mut d, command, &["dministrator"]);
+    }
+    assert_eq!(d.quit, 0);
+    assert!(d.apps.jobs.is_on(jobs::SEARCH));
+    // Looking is for everyone.
+    ask(&mut d, "sc query search", &["RUNNING"]);
+}
+
+#[test]
+fn a_page_that_follows_the_log_stops_with_ctrl_c() {
+    let mut d = desk();
+    d.enter("journalctl -f");
+    assert!(chos_desktop::apps::is_busy(&d));
+    d.with(key::CTRL, u32::from(b'C'));
+    d.wait(10);
+    d.wait(10);
+    assert!(!chos_desktop::apps::is_busy(&d));
+}
