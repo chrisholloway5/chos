@@ -76,3 +76,8 @@ fn the_limits_work() {
 fn what_programs_share_works() {
     play("shared");
 }
+
+#[test]
+fn photos_works() {
+    play("photos");
+}

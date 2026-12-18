@@ -46,5 +46,6 @@ pub mod start;
 pub mod state;
 pub mod storm;
 pub mod theme;
+pub mod toolbar;
 pub mod windows;
 pub mod words;

@@ -96,7 +96,7 @@ const COUNT: usize = {
 
 /// The parts of all icons in one row, and for each number where its parts start and
 /// how many there are. The GPU compiler cannot take the lists as they are above.
-const TABLE: ([Part; COUNT], [[u32; 2]; NUMBERS]) = {
+const fn table() -> ([Part; COUNT], [[u32; 2]; NUMBERS]) {
     let mut all = [PLAIN; COUNT];
     let mut spans = [[0; 2]; NUMBERS];
     let (mut at, mut i) = (0, 0);
@@ -112,9 +112,9 @@ const TABLE: ([Part; COUNT], [[u32; 2]; NUMBERS]) = {
         i += 1;
     }
     (all, spans)
-};
-const PARTS: &[Part; COUNT] = &TABLE.0;
-const SPANS: &[[u32; 2]; NUMBERS] = &TABLE.1;
+}
+const PARTS: &[Part; COUNT] = &table().0;
+const SPANS: &[[u32; 2]; NUMBERS] = &table().1;
 
 /// The parts of the icon with this number, from back to front.
 pub fn parts(icon: u32) -> &'static [Part] {
@@ -123,7 +123,7 @@ pub fn parts(icon: u32) -> &'static [Part] {
 }
 
 /// One more than the highest number of an icon.
-const NUMBERS: usize = 94;
+const NUMBERS: usize = 124;
 const INK: u32 = 0xff8296b2;
 const TOOTH: u32 = 0xff61738c;
 const KEY: u32 = 0xfff4fcf8;
@@ -423,6 +423,99 @@ icons! {
         line(9.5, 4.5, 14.5, 4.5),
         line(14.5, 4.5, 16.0, 7.0),
         ring(12.0, 13.0, 3.4),
+    ]
+
+    // ---- Pictures and drawing, in one colour ----
+
+    ZoomIn = 110 [
+        ring(10.5, 10.5, 6.2),
+        line(15.2, 15.2, 20.0, 20.0),
+        line(7.8, 10.5, 13.2, 10.5),
+        line(10.5, 7.8, 10.5, 13.2),
+    ]
+    ZoomOut = 111 [
+        ring(10.5, 10.5, 6.2),
+        line(15.2, 15.2, 20.0, 20.0),
+        line(7.8, 10.5, 13.2, 10.5),
+    ]
+    /// As large as fits.
+    Fit = 112 [
+        line(13.5, 10.5, 19.5, 4.5),
+        line(19.5, 4.5, 14.5, 4.5),
+        line(19.5, 4.5, 19.5, 9.5),
+        line(10.5, 13.5, 4.5, 19.5),
+        line(4.5, 19.5, 9.5, 19.5),
+        line(4.5, 19.5, 4.5, 14.5),
+    ]
+    /// A quarter to the right.
+    Turn = 113 [
+        arc(12.0, 13.0, 7.0, 2.356, 2.4),
+        line(12.3, 6.0, 15.5, 6.0),
+        line(15.5, 6.0, 12.3, 2.8),
+        line(15.5, 6.0, 12.3, 9.2),
+    ]
+    Brush = 114 [
+        line(20.0, 4.0, 11.0, 13.0),
+        ring(8.2, 15.8, 3.0),
+        line(6.0, 18.0, 3.8, 20.2),
+    ]
+    Eraser = 115 [
+        line(4.5, 14.5, 13.5, 5.5),
+        line(13.5, 5.5, 19.5, 11.5),
+        line(19.5, 11.5, 11.0, 20.0),
+        line(11.0, 20.0, 10.0, 20.0),
+        line(10.0, 20.0, 4.5, 14.5),
+        line(9.0, 10.0, 15.0, 16.0),
+        line(11.0, 20.0, 20.0, 20.0),
+    ]
+    /// A tin of paint with a drop.
+    Bucket = 116 [
+        line(10.0, 4.5, 17.5, 12.0),
+        line(17.5, 12.0, 10.5, 19.0),
+        line(10.5, 19.0, 3.5, 12.0),
+        line(3.5, 12.0, 10.0, 4.5),
+        line(3.5, 12.0, 17.5, 12.0),
+        line(20.4, 16.0, 20.4, 18.0).weight(3.0),
+    ]
+    /// Picks up a colour.
+    Dropper = 117 [
+        line(4.5, 19.5, 5.5, 15.5),
+        line(5.5, 15.5, 12.5, 8.5),
+        line(4.5, 19.5, 8.5, 18.5),
+        line(8.5, 18.5, 15.5, 11.5),
+        line(11.0, 7.0, 17.0, 13.0),
+        line(15.0, 9.0, 18.5, 5.5).weight(4.4),
+    ]
+    Ellipse = 118 [ring(12.0, 12.0, 8.0),]
+    Stroke = 119 [line(4.5, 19.5, 19.5, 4.5),]
+    /// The letter A.
+    Letter = 120 [
+        line(5.0, 19.5, 12.0, 4.5),
+        line(12.0, 4.5, 19.0, 19.5),
+        line(7.6, 14.0, 16.4, 14.0),
+    ]
+    /// A small square that becomes a large one.
+    NewSize = 121 [
+        frame(3.5, 10.5, 13.5, 20.5, 1.5),
+        line(12.5, 11.5, 20.0, 4.0),
+        line(20.0, 4.0, 14.5, 4.0),
+        line(20.0, 4.0, 20.0, 9.5),
+    ]
+    /// The key that takes away the last letter.
+    Rubout = 122 [
+        line(8.5, 6.0, 20.5, 6.0),
+        line(20.5, 6.0, 20.5, 18.0),
+        line(20.5, 18.0, 8.5, 18.0),
+        line(8.5, 18.0, 3.5, 12.0),
+        line(3.5, 12.0, 8.5, 6.0),
+        line(11.5, 9.5, 16.5, 14.5),
+        line(16.5, 9.5, 11.5, 14.5),
+    ]
+    EnterKey = 123 [
+        line(19.5, 5.5, 19.5, 13.0),
+        line(19.5, 13.0, 5.0, 13.0),
+        line(5.0, 13.0, 9.5, 8.5),
+        line(5.0, 13.0, 9.5, 17.5),
     ]
 
     // ---- Pictures in colour ----

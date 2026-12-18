@@ -35,7 +35,7 @@ pub const JOBS: usize = 16;
 const HEAD: usize = 54;
 /// About how many bytes of a file from another program are unpacked at one tick. One thread of
 /// the GPU does this, and the desktop waits for it.
-const READ_EACH: u32 = 40_000;
+const READ_EACH: u32 = 16_000;
 
 /// Belongs to the desktop itself. A window has its position plus two.
 const DESKTOP: u32 = 1;
@@ -77,6 +77,8 @@ enum Kind {
     Unpack = 8,
     Above = 9,
     Read = 10,
+    /// Copies a whole picture, turned a quarter to the right.
+    Turn = 11,
 }
 
 /// What comes next for a `.png` file when the jobs are done.
@@ -134,6 +136,8 @@ pub struct Pictures {
     file: Id,
     file_size: u32,
     picture: u32,
+    /// Its size. Kept here, because its window may close while it is being saved.
+    size: [i32; 2],
     /// The picture that is being read bit by bit, plus one, how far it is out of 100, and the
     /// file it comes from. Zero if there is none.
     reading: u32,
@@ -142,6 +146,8 @@ pub struct Pictures {
     read_version: u64,
     /// The picture that is the wallpaper, plus one. Zero if it is one of ours.
     wallpaper: u32,
+    /// The picture that was copied last, plus one. Zero if there is none.
+    copied: u32,
     /// A picture that is only needed until its jobs are done, plus one.
     passing: u32,
     /// 1 if a picture of the screen was asked for.
@@ -287,6 +293,55 @@ impl State {
         self.add_job(&Job { kind: Kind::Copy, to, from, area, place, source, ..Job::NOTHING })
     }
 
+    /// Turns a picture a quarter to the right. Returns the number it has from then on, or
+    /// [`NONE`] if there is no room, and then nothing has changed.
+    pub fn turn_picture(&mut self, number: u32) -> u32 {
+        let old = self.picture(number);
+        if old.w == 0 || self.pictures.count as usize == JOBS {
+            return NONE;
+        }
+        let owner = self.pictures.table[number as usize].owner;
+        let to = self.take_picture(owner, old.h, old.w);
+        if to != NONE {
+            let area = self.picture(to);
+            self.add_job(&Job { kind: Kind::Turn, to, from: number, area, ..Job::NOTHING });
+            // Its colours stay where they are until the job is done.
+            self.close_picture(number);
+        }
+        to
+    }
+
+    /// Makes a copy of a part of a picture for the desktop itself. Returns [`NONE`] if there
+    /// is no room.
+    fn keep_copy(&mut self, number: u32, area: Rect) -> u32 {
+        let area = area.meet(&self.picture(number));
+        if self.pictures.count as usize == JOBS {
+            return NONE;
+        }
+        let to = self.take_picture(DESKTOP, area.w, area.h);
+        if to != NONE {
+            self.copy_picture(number, area, to, Rect { x: 0, y: 0, ..area });
+        }
+        to
+    }
+
+    /// Puts a part of a picture on the clipboard, where Paint can get it. Returns false if
+    /// there is no room.
+    pub fn copy_to_clipboard(&mut self, number: u32, area: Rect) -> bool {
+        let old = self.copied_picture();
+        let new = self.keep_copy(number, area);
+        if new != NONE {
+            self.pictures.copied = new + 1;
+            self.close_picture(old);
+        }
+        new != NONE
+    }
+
+    /// The picture on the clipboard, or [`NONE`].
+    pub fn copied_picture(&self) -> u32 {
+        self.pictures.copied.wrapping_sub(1)
+    }
+
     // ---- The screen ----
 
     /// Saves a picture of the whole screen as soon as everything that was just open on top of
@@ -375,6 +430,17 @@ impl State {
         }
     }
 
+    /// Shows a copy of a picture behind everything. Returns false if there is no room.
+    pub fn hang_copy(&mut self, number: u32) -> bool {
+        let copy = self.keep_copy(number, self.picture(number));
+        if copy != NONE {
+            let old = self.wallpaper();
+            self.pictures.wallpaper = copy + 1;
+            self.close_picture(old);
+        }
+        copy != NONE
+    }
+
     // ---- Files ----
 
     /// Reads a file into a new picture for a window, and returns its number or what is wrong
@@ -395,6 +461,11 @@ impl State {
 
     pub fn is_reading(&self) -> bool {
         self.pictures.reading != 0
+    }
+
+    /// True if a file is read or written in this event, so that another one has to wait.
+    pub fn is_saving(&self) -> bool {
+        self.pictures.blocks != 0 || self.pictures.count as usize == JOBS
     }
 
     /// True if some of the picture was missing or wrong in its file.
@@ -442,6 +513,7 @@ impl State {
             mine.blocks = blocks as u32;
             mine.file_size = info.size;
             mine.picture = number;
+            mine.size = [w, h];
             mine.task = Task::Unpack;
             let rows = Rect::new(0, 0, 1, h);
             self.add_job(&Job { kind: Kind::Unpack, to: number, area: rows, ..Job::NOTHING });
@@ -573,6 +645,7 @@ impl State {
         mine.task = Task::Pack;
         mine.file = file;
         mine.picture = number;
+        mine.size = [area.w, area.h];
         let rows = Rect::new(0, 0, 1, area.h);
         self.add_job(&Job { kind: Kind::Pack, to: number, area: rows, ..Job::NOTHING });
         Ok(())
@@ -584,12 +657,10 @@ impl State {
         let task = mine.task;
         mine.task = Task::Nothing;
         let number = mine.picture;
-        let size = &mine.table[number as usize % PICTURES];
-        let (w, h) = (size.width, size.height);
+        let [w, h] = mine.size;
+        let is_there = mine.table[number as usize % PICTURES].width != 0;
         let job = match task {
             Task::Nothing => return false,
-            // It was closed in the event that asked for this.
-            _ if w == 0 => return false,
             Task::Pack => {
                 let (files, places) = (&mut self.apps.files, &mine.places);
                 let put = |at: usize, byte: u8| {
@@ -600,6 +671,8 @@ impl State {
                 let _ = files.cut_to(ME, mine.file, len);
                 Job { kind: Kind::Place, area: Rect::new(0, 0, 1, h), ..Job::NOTHING }
             }
+            // It was closed in the event that asked for this.
+            Task::Unpack if !is_there => return false,
             Task::Unpack if png::all_ready(&self.scratch, h) => {
                 Job { kind: Kind::Above, area: Rect::new(0, 0, w, 1), ..Job::NOTHING }
             }
@@ -714,6 +787,9 @@ impl State {
         if mine.wallpaper != 0 && self.picture(self.wallpaper()).w == 0 {
             return Err("the wallpaper is gone");
         }
+        if mine.copied != 0 && self.picture(self.copied_picture()).w == 0 {
+            return Err("the copied picture is gone");
+        }
         if mine.count as usize > JOBS { Err("too many jobs") } else { Ok(()) }
     }
 }
@@ -813,7 +889,7 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
     }
     let (x, y) = (area.x + i as i32 % area.w, area.y + i as i32 / area.w);
     let to = job.to as usize % PICTURES;
-    if job.kind as u32 >= Kind::Pack as u32 {
+    if matches!(job.kind, Kind::Pack | Kind::Place | Kind::Unpack | Kind::Above | Kind::Read) {
         // SAFETY: the caller promises the same.
         return unsafe { work_on_file(state, pictures, job, i as usize) };
     }
@@ -839,6 +915,12 @@ pub unsafe fn work(state: *mut State, number: u32, i: u32, screen: *const u32) {
             let place = [(x - job.place.x) as i64, (y - job.place.y) as i64];
             let size = [job.place.w as i64, job.place.h as i64];
             sample(pixels, wide, &job.source, [place[0] * 64, place[1] * 64], size.map(|v| v * 64))
+        }
+        Kind::Turn => {
+            let from = job.from as usize % PICTURES;
+            // SAFETY: as for a copy.
+            let pixels = unsafe { &*core::ptr::addr_of!((*state).pixels[from]) };
+            pixels[((area.w - 1 - x) * job.from_wide + y) as usize]
         }
         // SAFETY: the caller gives the whole screen, and it is as large as `area`.
         Kind::Screen => unsafe { *screen.add(i as usize) },
@@ -894,7 +976,7 @@ unsafe fn put(state: *mut State, places: &Places, at: usize, byte: u8) {
 /// As for [`work`].
 unsafe fn work_on_file(state: *mut State, pictures: &Pictures, job: &Job, i: usize) {
     let to = job.to as usize % PICTURES;
-    let size = [job.to_wide, pictures.table[to].height];
+    let size = pictures.size;
     // SAFETY: each kind of job keeps its promises: the threads share out the rows or columns,
     // and the file and the scratch belong to the one task that there is.
     unsafe {

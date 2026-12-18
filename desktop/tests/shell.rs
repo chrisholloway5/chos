@@ -68,8 +68,13 @@ fn the_start_menu_has_a_list_of_all_programs() {
     let listed: Vec<_> = (0..d.start_count()).map(|i| d.start_app(i).unwrap()).collect();
     let key = |app: &App| (app.group() as u32, app.name().bytes().to_ascii_lowercase());
     assert!(listed.is_sorted_by_key(key));
-    assert!(d.sees("Everyday") && d.sees("System"));
-    assert!(!d.sees("Games"), "a heading without programs");
+    let mut headings = d.sees("Everyday");
+    assert!(headings && !d.sees("Games"), "a heading without programs");
+    // The rest is further down.
+    d.go(centre(d.start_item(0)));
+    (0..40).for_each(|_| d.wheel(1));
+    headings &= d.sees("System");
+    assert!(headings && !d.sees("Games"));
     d.press("About this PC");
     assert_eq!((d.popup, d.window(d.active).app), (Popup::None, App::About));
     d.key(key::SUPER);

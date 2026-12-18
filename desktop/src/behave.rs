@@ -205,12 +205,17 @@ fn move_to(state: &mut State, x: i32, y: i32) {
     }
 }
 
-fn tell_app(state: &mut State, slot: u32, act: Act, code: u32) {
+/// Where the pointer is in a window, in the way that programs are told.
+fn pointing(state: &State, slot: u32, act: Act, code: u32) -> Input {
     let body = state.body(slot);
     let x = state.pointer_x - body.x;
     let top = state.pointer_y - body.y;
-    let y = top + state.window(slot).scroll;
-    apps::event(state, slot, &Input { act, code, x, y, top, part: 0 });
+    Input { act, code, x, y: top + state.window(slot).scroll, top, part: 0 }
+}
+
+fn tell_app(state: &mut State, slot: u32, act: Act, code: u32) {
+    let input = pointing(state, slot, act, code);
+    apps::event(state, slot, &input);
     // The app may have changed how tall it is, or closed the window.
     if state.window(slot).open != 0 {
         state.settle_scroll(slot);
@@ -488,7 +493,10 @@ fn wheel(state: &mut State, turn: i32) {
     let on = state.hit(state.pointer_x, state.pointer_y);
     let turn = limit(turn, -1200, 1200);
     if matches!(on.spot, Spot::Body | Spot::ScrollBar) && matches!(state.drag.hold, Hold::None) {
-        state.window_mut(on.index).scroll += turn * state.px(96) / 120;
+        let input = pointing(state, on.index, Act::Drag, 0);
+        if !apps::wheel(state, on.index, &input, turn) {
+            state.window_mut(on.index).scroll += turn * state.px(96) / 120;
+        }
         state.settle_scroll(on.index);
     } else if matches!(on.spot, Spot::StartPanel | Spot::StartItem) {
         state.scroll_start(turn.signum());

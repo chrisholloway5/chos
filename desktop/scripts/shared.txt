@@ -5,9 +5,11 @@ wait 1000
 key Super
 click All programs
 see Everyday
-see About this PC
 not Games
 shot 01-all-programs
+move Calculator
+wheel 1 40
+see About this PC
 click Pinned
 key Escape
 

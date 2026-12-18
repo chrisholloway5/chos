@@ -366,10 +366,15 @@ impl Picker {
 
 /// The name a file gets if it was typed without an ending.
 pub fn with_ending(name: &[u8], out: &mut Text<PATH_TEXT>) {
+    add_ending(name, b".txt", out);
+}
+
+/// The same with another ending, which has three letters.
+pub fn add_ending(name: &[u8], ending: &[u8], out: &mut Text<PATH_TEXT>) {
     out.set(name);
     let start = chos_shell::text::name_start(name);
     let last = &name[start..];
     if !last.is_empty() && find_byte(last, b'.') == last.len() && last.len() + 4 <= NAME_MAX {
-        out.add(b".txt");
+        out.add(ending);
     }
 }
