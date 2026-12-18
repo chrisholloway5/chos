@@ -59,6 +59,7 @@ Goal 4 is where the graphics card might help most. We haven't measured it, and t
 | Splitting the card in hardware | Your card [supports it, as MIG](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/deployment-considerations.html), but the parts can't show a picture, and it needs Linux and NVIDIA's driver |
 | CHERI chips | This year's is a small [250 MHz chip on a test board](https://cheriot.org/silicon/2026/03/04/cheriot-first-silicon.html). We found none for desktops or graphics cards, so we follow the rules in software |
 | Mathematical proof of the whole OS | Even with AI helpers, a tiny 6,657-line OS took [1.6 million lines and 102 days](https://people.csail.mit.edu/nickolai/papers/kaashoek-machcsl.pdf). We prove small, vital parts |
+| The newest [network-flow method](https://arxiv.org/abs/2203.00671), for spreading work over a cluster | Almost as fast as theory allows, on very large networks. The one [partial version](https://arxiv.org/abs/2407.10034) we found says it was never designed to be fast in practice. Older flow methods already [place work on over 10,000 machines in under a second](https://www.usenix.org/conference/osdi16/technical-sessions/presentation/gog) |
 | Fast cluster link over a USB4 cable | Apple offers it [between Macs only](https://developer.apple.com/documentation/technotes/tn3205-low-latency-communication-with-rdma-over-thunderbolt). On Linux it is a [proof of concept](https://blog.hellas.ai/blog/thunderbolt-ibverbs/5-closing/) |
 
 ## The rule for new technology
