@@ -129,6 +129,31 @@ fn read_all(machine: &mut Machine<512>, id: Id) -> Result<u64, Error> {
     }
 }
 
+/// Using the file system repairs too: whatever is read from its good copy.
+#[test]
+fn reading_repairs_a_bad_copy() {
+    let good = sound(2);
+    let head = newest_head(&good).unwrap();
+    for copy in 0..2 {
+        let mut drive = good.clone();
+        drive.plant(head.roots[0].addr[copy], |data| data.words[900] ^= 1);
+        let mut machine = Machine::<512>::new(drive);
+        machine.reopen(0);
+        machine.call(|disk| disk.first(ADMIN, Id::TOP)).unwrap();
+        // What opening read was read too early to be repaired. So it is read once more.
+        machine.save();
+        let mut random = Random::new(3);
+        (0..60).for_each(|_| machine.disk.forget_half(&mut random));
+        machine.call(|disk| disk.first(ADMIN, Id::TOP)).unwrap();
+        machine.save();
+        // The second copy is only read when the first is bad. Checking finds the rest.
+        assert_eq!(machine.disk.mended, 1 - copy as u32);
+        machine.close();
+        machine.drive.settle();
+        assert_eq!(inspect(&machine.drive).is_ok(), copy == 0);
+    }
+}
+
 /// Without `repair`, it only tells.
 #[test]
 fn looking_changes_nothing() {
