@@ -519,6 +519,9 @@ impl<const F: usize> Disk<F> {
             }
             // From now on it is found by its place on the drive.
             self.set_key(frame, Kind::Data, addr + i as u64, 0);
+            if self.frames[frame as usize].phase == Phase::Clean {
+                self.at_rest(frame);
+            }
         }
         self.runs[index] = Run::NONE;
         self.leave();

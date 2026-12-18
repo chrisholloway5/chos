@@ -1045,6 +1045,9 @@ impl<const F: usize> Disk<F> {
         }
         self.check_room(0, 1)?;
         if record.trail != 0 || self.is_copied(id.number) {
+            if self.not_cleared == Error::Damaged as u32 && !self.is_copied(id.number) {
+                return Err(Error::Damaged);
+            }
             // Old contents after the end have to go first.
             (self.cleaning, self.doomed_from) = (1, 0);
             return Err(Error::Later);

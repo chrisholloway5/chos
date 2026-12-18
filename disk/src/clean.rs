@@ -21,8 +21,8 @@ impl<const F: usize> Disk<F> {
     pub(crate) fn clean(&mut self) -> Result<(), Error> {
         match self.turn_back() {
             Ok(()) | Err(Error::Later) => {}
-            Err(_) if self.changing == 0 && self.state == State::Ready => {
-                self.asked.what = Ask::Failed;
+            Err(error) if self.changing == 0 && self.state == State::Ready => {
+                self.give_up_cleaning(error);
             }
             Err(error) => return Err(error),
         }
@@ -33,16 +33,24 @@ impl<const F: usize> Disk<F> {
             self.step = self.step.wrapping_add(1);
             match self.clean_step() {
                 Ok(()) => {}
-                Err(Error::Damaged | Error::DiskFull)
+                Err(error @ (Error::Damaged | Error::DiskFull))
                     if self.changing == 0 && self.state == State::Ready =>
                 {
-                    // It stays, and the space with it. The next start tries again.
-                    self.cleaning = 0;
+                    self.give_up_cleaning(error);
                 }
                 Err(error) => return Err(error),
             }
         }
         Ok(())
+    }
+
+    /// What cannot be cleared away stays, and the space with it. The next start tries again.
+    /// Nobody may wait for it now.
+    fn give_up_cleaning(&mut self, why: Error) {
+        (self.cleaning, self.not_cleared) = (0, why as u32);
+        if self.asked.what == Ask::GoBack {
+            self.asked.what = Ask::Failed;
+        }
     }
 
     fn clean_step(&mut self) -> Result<(), Error> {
@@ -99,6 +107,7 @@ impl<const F: usize> Disk<F> {
             Err(Error::Damaged) if self.changing == 0 && self.state == State::Ready => {
                 // Go on with the others.
                 self.doomed_from = place + 1;
+                self.not_cleared = Error::Damaged as u32;
                 Ok(1)
             }
             other => other,
