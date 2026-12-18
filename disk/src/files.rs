@@ -91,6 +91,27 @@ impl Id {
     }
 }
 
+/// Counts how many levels there are in a folder. See [`Disk::height`].
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct Count {
+    top: Id,
+    /// How far it is, or [`Id::NONE`] when it is done.
+    at: Id,
+    /// The count is only right while this is [`Disk::changes`].
+    changes: u64,
+    most: u32,
+    tries: u32,
+}
+
+impl Count {
+    pub const NONE: Count = Count { top: Id::NONE, at: Id::NONE, changes: 0, most: 0, tries: 0 };
+}
+
+/// Steps in one call, and how often it may begin again.
+const COUNT_STEPS: u32 = 32;
+const COUNT_TRIES: u32 = 8;
+
 pub(crate) const RECORD_WORDS: usize = 30;
 
 /// What the tree knows about a file or folder. Its name follows.
@@ -1129,13 +1150,12 @@ impl<const F: usize> Disk<F> {
         while below <= DEPTH_MAX {
             // A copy that is being made is in the hidden folder.
             let Some(mut record) = self.any_record(at)? else { return Err(Error::Damaged) };
-            if record.below >= below {
-                break;
-            }
-            count += 1;
-            if change != 0 {
-                record.below = below;
-                self.save_record(at, &record)?;
+            if record.below < below {
+                count += 1;
+                if change != 0 {
+                    record.below = below;
+                    self.save_record(at, &record)?;
+                }
             }
             if at == Id::TOP.number {
                 break;
@@ -1143,6 +1163,38 @@ impl<const F: usize> Disk<F> {
             (at, below) = (record.parent, below + 1);
         }
         Ok(count)
+    }
+
+    /// How many levels are below something that goes into a folder `depth` levels deep.
+    /// What a folder says is only a limit, because nothing is counted again when things
+    /// leave it. So if it says too many, they are counted, over several calls.
+    pub(crate) fn height(&mut self, id: Id, record: &Record, depth: u32) -> Result<u32, Error> {
+        let room = DEPTH_MAX.saturating_sub(depth + 1);
+        if record.below <= room {
+            return Ok(record.below);
+        }
+        let changes = self.head.changes;
+        if self.count.top != id || self.count.changes != changes {
+            // Begin again, but not for ever if other programs change things all the time.
+            let tries = if self.count.top == id { self.count.tries + 1 } else { 0 };
+            self.count = Count { top: id, at: id, changes, most: 0, tries };
+        }
+        for step in 0..COUNT_STEPS {
+            let Count { at, most, tries, .. } = self.count;
+            if !at.exists() || most > room || tries > COUNT_TRIES {
+                if at.exists() || most > room {
+                    return Err(Error::PathTooLong);
+                }
+                // What the caller has looked at may be forgotten by now, so it begins again.
+                return if step == 0 { Ok(most) } else { Err(Error::Later) };
+            }
+            let next = self.walk(Who { user: ADMIN, group: ADMIN }, id, at, true)?;
+            if next.exists() {
+                self.count.most = most.max(self.depth_below(id, next)? as u32);
+            }
+            self.count.at = next;
+        }
+        Err(Error::Later)
     }
 
     /// Enough new nodes for changing the folders above too.
@@ -1328,11 +1380,11 @@ impl<const F: usize> Disk<F> {
             }
             self.check_takeable(who, found, &other)?;
             self.name_of(&root, found, &mut other_name)?;
+            self.look_at_place(folder.number, other_name.bytes(), 0)?;
             self.look(FILES, &entry_key(Id::DOOMED, b"", found))?;
         }
-        if depth + 1 + record.below > DEPTH_MAX {
-            return Err(Error::PathTooLong);
-        }
+        let below = self.height(Id::now(id), &record, depth)?;
+        let record = Record { below, ..record };
         self.check_room(16, 1)?;
         self.room_to_raise(folder.number, 1 + record.below)?;
         let name = real_name(folder.number, name);
@@ -1522,6 +1574,8 @@ impl<const F: usize> Disk<F> {
                 self.look_wide(FILES, &body_key(file, found.item.at), few)?;
             }
         }
+        // What comes before it is looked at when the range is empty.
+        self.seek_back(&root, &body_key(file, first))?;
         self.look_wide(FILES, &body_key(file, first), few)?;
         self.look_wide(FILES, &body_key(file, end), few)?;
         let mut at = first;

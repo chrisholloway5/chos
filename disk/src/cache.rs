@@ -126,7 +126,7 @@ impl Frame {
         asked_in: 0,
     };
 
-    fn can_go(&self, step: u32, epoch: u64, saving: bool) -> bool {
+    pub(crate) fn can_go(&self, step: u32, epoch: u64, saving: bool) -> bool {
         // A page is not on the drive yet as far as the tree knows.
         let done = matches!(self.phase, Phase::Clean | Phase::Bad) && self.kind != Kind::Page;
         // While saving, the levels above still need the checksums of new nodes.

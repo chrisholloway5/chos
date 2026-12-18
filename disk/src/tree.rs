@@ -434,6 +434,12 @@ impl<const F: usize> Disk<F> {
         if !self.blocks[frame as usize].is_at(slot, key) {
             return Err(Error::Stopped);
         }
+        // Tests fail here even when the leaves happen to be in memory for another reason.
+        #[cfg(any(test, feature = "sim"))]
+        if path.depth > 1 && self.blocks[frame as usize].count() <= 1 {
+            let ready = self.leaf_beside(&path, 0).and(self.leaf_beside(&path, usize::MAX));
+            assert!(ready.is_ok(), "the call has not looked at what it removes");
+        }
         self.own(tree, &path)?;
         self.blocks[frame as usize].remove_item(slot);
         self.mend_path(tree, &path)

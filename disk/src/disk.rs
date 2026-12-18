@@ -4,7 +4,7 @@ use crate::block::Block;
 use crate::cache::{Frame, Kind, List, NONE, OUTBOX, Phase, Request, list};
 use crate::copying::Copying;
 use crate::error::Error;
-use crate::files::Id;
+use crate::files::{Count, Id};
 use crate::hash::{self, PARTS, Part, Sum};
 use crate::head::{FORMAT, HEADS, Head, MAGIC, MAX_BLOCKS, MIN_BLOCKS, SUM_AT, Shape};
 use crate::head::{Fields, TREES};
@@ -131,6 +131,7 @@ pub struct Disk<const F: usize> {
     pub(crate) asked: crate::snapshots::Asked,
     pub(crate) copying: Copying,
     pub(crate) scrub: Scrub,
+    pub(crate) count: Count,
 
     pub(crate) release_count: u32,
     pub(crate) job_count: u32,
@@ -186,6 +187,7 @@ impl<const F: usize> Disk<F> {
         self.asked = crate::snapshots::Asked::NONE;
         self.copying = Copying::NONE;
         self.scrub = Scrub::NONE;
+        self.count = Count::NONE;
         for i in 0..3 {
             self.pockets[i] = Pocket::NONE;
             self.pocket_held[i].clear();

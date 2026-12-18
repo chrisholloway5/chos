@@ -56,6 +56,9 @@ pub struct Machine<const F: usize> {
     pub drive: Drive,
     /// The drive was made by someone who means harm.
     pub hostile: bool,
+    /// So often in 10,000 turns, half of what is in memory is forgotten. It finds calls that
+    /// begin to change something before all they need is there.
+    pub forgetful: u32,
 }
 
 /// After so many turns without an answer, something hangs.
@@ -63,7 +66,7 @@ const PATIENCE: u32 = 200_000;
 
 impl<const F: usize> Machine<F> {
     pub fn new(drive: Drive) -> Self {
-        Machine { disk: new_disk(), drive, hostile: false }
+        Machine { disk: new_disk(), drive, hostile: false, forgetful: 0 }
     }
 
     /// A drive with an empty file system that is ready.
@@ -105,6 +108,9 @@ impl<const F: usize> Machine<F> {
     /// One turn. Calls `each` after every request that the drive has carried out.
     pub fn turn_with(&mut self, each: &mut impl FnMut(&Drive, &Disk<F>)) {
         self.check_whole();
+        if self.disk.state() == State::Ready && self.drive.random.happens(self.forgetful) {
+            self.disk.forget_half(&mut self.drive.random);
+        }
         self.disk.turn();
         self.check_whole();
         for job in 0..self.disk.jobs() {
@@ -155,6 +161,18 @@ impl<const F: usize> Machine<F> {
 }
 
 impl<const F: usize> Disk<F> {
+    /// Forgets half of what could be forgotten at any time.
+    pub fn forget_half(&mut self, random: &mut Random) {
+        self.step = self.step.wrapping_add(1);
+        let saving = self.is_saving();
+        for frame in 0..F {
+            let can_go = self.frames[frame].can_go(self.step, self.epoch, saving);
+            if can_go && random.below(2) == 0 {
+                self.let_go(frame as u32);
+            }
+        }
+    }
+
     /// For messages about failed tests.
     pub fn describe(&self) -> String {
         format!(

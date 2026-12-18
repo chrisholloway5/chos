@@ -231,7 +231,11 @@ impl Block {
 
     /// The first item that is not lower than the key.
     pub fn find(&self, key: &Key) -> usize {
-        let (mut low, mut high) = (0, self.count());
+        self.find_from(0, key)
+    }
+
+    fn find_from(&self, start: usize, key: &Key) -> usize {
+        let (mut low, mut high) = (start, self.count());
         while low < high {
             let middle = (low + high) / 2;
             if self.compare(middle, key) < 0 {
@@ -247,10 +251,11 @@ impl Block {
         slot < self.count() && self.compare(slot, key) == 0
     }
 
-    /// Which pointer leads to the key.
+    /// Which pointer leads to the key. The first one leads to everything before the second,
+    /// and its own key says nothing: it may even be higher than what is below it.
     pub fn find_child(&self, key: &Key) -> usize {
-        let slot = self.find(key);
-        if self.is_at(slot, key) || slot == 0 { slot } else { slot - 1 }
+        let slot = self.find_from(1, key);
+        if self.is_at(slot, key) { slot } else { slot - 1 }
     }
 
     pub fn fits(&self, words: usize) -> bool {
@@ -381,7 +386,9 @@ impl Block {
             } else {
                 self.is_value(&item, last)
             };
-            if !good || (slot > 0 && self.compare(slot - 1, &self.item_key(&item)) >= 0) {
+            // See `find_child` about the first one.
+            let first = (level > 0) as usize;
+            if !good || (slot > first && self.compare(slot - 1, &self.item_key(&item)) >= 0) {
                 return false;
             }
         }
