@@ -2,9 +2,9 @@
 //! list; nothing is coloured until the GPU works through them.
 
 use crate::font::{self, Face, Font, next_char, set_number};
-use crate::geom::{Rect, Scale, max, min};
+use crate::geom::{Rect, Scale, limit, max, min};
 use crate::icon::{Icon, WEIGHT};
-use crate::list::{Form, List, SHAPES, Shape, TEXT};
+use crate::list::{Form, Lens, List, SHAPES, Shape, TEXT};
 use crate::state::WINDOWS;
 use crate::theme::{Look, Role};
 
@@ -17,6 +17,8 @@ pub struct Painter<'a> {
     clip_radius: i32,
     /// Where the mouse is, if it is on what is being drawn now. Otherwise far away.
     pub mouse: [i32; 2],
+    /// False while drawing a window that does not have the keyboard.
+    pub in_use: bool,
     /// Areas that something solid will be drawn over later. What lies completely
     /// behind one of them is left out.
     covers: [Rect; WINDOWS],
@@ -116,10 +118,44 @@ impl<'a> Painter<'a> {
             clip,
             clip_radius: 0,
             mouse: AWAY,
+            in_use: true,
             covers,
             cover_count: 0,
             bounds: clip,
             small: Small { by: 1.0, from: [0.0; 2], to: [0.0; 2], clip },
+        }
+    }
+
+    // ---- The lens of the magnifier ----
+
+    /// Says where the typing mark is, also while it is dark, or what else the keyboard is on.
+    pub fn mark_at(&mut self, area: Rect) {
+        if self.in_use && self.small.by == 1.0 {
+            self.list.mark = [area.x + area.w / 2, area.y + area.h / 2];
+        }
+    }
+
+    pub fn mark(&self) -> Option<[i32; 2]> {
+        if self.list.mark[0] == i32::MIN { None } else { Some(self.list.mark) }
+    }
+
+    /// `area` enlarges what is behind the shapes from `first` to the last one so far.
+    pub fn lens(&mut self, area: Rect, zoom: i32, first: u32) {
+        if self.small.by == 1.0 && area.w >= zoom && area.h >= zoom {
+            let area = area.meet(&Rect::new(0, 0, self.list.width, self.list.height));
+            self.list.lens = Lens { area, zoom, first, end: self.list.count, ..Lens::NONE };
+        }
+    }
+
+    /// Puts this place in the middle of the lens, or near it at the edge of the screen.
+    pub fn aim_lens(&mut self, [x, y]: [i32; 2]) {
+        let (w, h) = (self.list.width, self.list.height);
+        let lens = &mut self.list.lens;
+        if lens.zoom > 0 {
+            // The last pixel may be only partly in view.
+            let wide = (lens.area.w + lens.zoom - 1) / lens.zoom;
+            let high = (lens.area.h + lens.zoom - 1) / lens.zoom;
+            lens.from = [limit(x - wide / 2, 0, w - wide), limit(y - high / 2, 0, h - high)];
         }
     }
 

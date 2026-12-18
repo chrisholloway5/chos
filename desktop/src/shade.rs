@@ -403,15 +403,32 @@ fn dither(x: i32, y: i32) -> f32 {
 /// The colour of the pixel at `x`, `y`, as `0x00RRGGBB`. `bins` holds one entry
 /// for each square, row by row, and `store` the pictures.
 pub fn shade(list: &List, store: &Store, bins: &[Bin], font: &Font, x: i32, y: i32) -> u32 {
-    let bin = &bins[(y / TILE * tiles(list.width) + x / TILE) as usize];
-    let crowded = bin.count == CROWDED;
-    let count = if crowded { list.count } else { bin.count };
+    let lens = &list.lens;
+    // In the lens, first another pixel is worked out, as if the lens was not there. Then comes
+    // what is in front of it.
+    let mut inside = lens.shows(x, y);
+    let (mut at_x, mut at_y, mut from) = (x, y, 0);
+    if inside {
+        at_x = lens.from[0] + (x - lens.area.x) / lens.zoom;
+        at_y = lens.from[1] + (y - lens.area.y) / lens.zoom;
+    }
     let mut c = [0.0; 3];
-    let mut i = 0;
-    while i < count {
-        let number = if crowded { i as usize } else { bin.shapes[i as usize] as usize };
-        paint(&mut c, list, store, font, &list.shapes[number], x, y);
-        i += 1;
+    loop {
+        let bin = &bins[(at_y / TILE * tiles(list.width) + at_x / TILE) as usize];
+        let crowded = bin.count == CROWDED;
+        let count = if crowded { list.count } else { bin.count };
+        let mut i = 0;
+        while i < count {
+            let number = if crowded { i } else { bin.shapes[i as usize] as u32 };
+            if number >= from && !(inside && lens.owns(number)) {
+                paint(&mut c, list, store, font, &list.shapes[number as usize], at_x, at_y);
+            }
+            i += 1;
+        }
+        if !inside {
+            break;
+        }
+        (inside, at_x, at_y, from) = (false, x, y, lens.end);
     }
     let step = dither(x, y) + 0.5;
     let part = |value: f32| (value + step).clamp(0.0, 255.0) as u32;

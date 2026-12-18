@@ -98,6 +98,11 @@ fn keyboard_works() {
 }
 
 #[test]
+fn magnifier_works() {
+    play("magnifier");
+}
+
+#[test]
 fn paint_works() {
     play("paint");
 }

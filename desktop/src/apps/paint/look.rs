@@ -846,6 +846,7 @@ fn draw_caret(state: &Desktop, slot: u32, plan: &Plan, p: &mut Painter) {
     let high = state.metrics.line(set);
     let line = Rect::new(me.from[0] + before, me.from[1], 1, high);
     let place = place_area(&plan.canvas, me.zoom, &line);
+    p.mark_at(place);
     if state.active == slot && state.caret_on() {
         let w = p.px(2);
         p.fill(Rect { w, ..place }, 0, 0xff000000);

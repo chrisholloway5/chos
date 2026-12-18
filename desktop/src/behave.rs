@@ -196,8 +196,12 @@ fn card_name(state: &mut State, e: &Event) {
 }
 
 fn move_to(state: &mut State, x: i32, y: i32) {
+    let old = [state.pointer_x, state.pointer_y];
     state.pointer_x = limit(x, 0, state.screen_w - 1);
     state.pointer_y = limit(y, 0, state.screen_h - 1);
+    if old != [state.pointer_x, state.pointer_y] {
+        apps::magnifier::follow(state, false);
+    }
     if matches!(state.popup, Popup::Menu | Popup::Start | Popup::List | Popup::Notes) {
         let on = state.hit(state.pointer_x, state.pointer_y);
         if matches!(on.spot, Spot::MenuItem | Spot::StartItem | Spot::ListItem | Spot::Note) {
@@ -556,6 +560,7 @@ fn key_down(state: &mut State, code: u32) {
         return;
     }
     state.by_keyboard = 1;
+    apps::magnifier::follow(state, true);
     if held & ALT != 0 && code == key::F4 {
         state.popup = Popup::None;
         if state.active != NONE {
@@ -610,7 +615,9 @@ fn key_down(state: &mut State, code: u32) {
 }
 
 fn escape(state: &mut State) {
-    if state.held & CTRL != 0 && state.held & SHIFT != 0 {
+    if state.held & SUPER != 0 {
+        apps::magnifier::put_away(state);
+    } else if state.held & CTRL != 0 && state.held & SHIFT != 0 {
         state.open(App::Tasks);
     } else if state.held & CTRL != 0 {
         toggle_start(state);
@@ -661,6 +668,9 @@ fn switch(state: &mut State, back: bool) {
 
 fn with_super(state: &mut State, code: u32) {
     const S: u32 = b'S' as u32;
+    const PLUS: u32 = b'+' as u32;
+    const EQUALS: u32 = b'=' as u32;
+    const MINUS: u32 = b'-' as u32;
     const D: u32 = b'D' as u32;
     const E: u32 = b'E' as u32;
     const I: u32 = b'I' as u32;
@@ -671,6 +681,9 @@ fn with_super(state: &mut State, code: u32) {
     if code == key::PRINT {
         state.save_screen();
         return;
+    }
+    if code == PLUS || code == EQUALS || code == MINUS {
+        return apps::magnifier::nudge(state, if code == MINUS { -1 } else { 1 });
     }
     if code == S && state.held & SHIFT != 0 {
         apps::screenshot::take(state, apps::screenshot::AREA);
@@ -948,6 +961,7 @@ fn typed(state: &mut State, code: u32) {
         return;
     }
     let Some(c) = char::from_u32(code) else { return };
+    apps::magnifier::follow(state, true);
     if matches!(state.popup, Popup::Start) {
         let mut bytes = [0u8; 4];
         let len = c.encode_utf8(&mut bytes).len();

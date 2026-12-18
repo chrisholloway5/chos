@@ -115,6 +115,7 @@ pub fn layout_part(state: &State, font: &Font, list: &mut List, progress: &mut P
         switch_item(state, part - state.count - 2, &progress.drawn, p);
     }
     if part == last {
+        apps::magnifier::aim(state, p);
         pointer(state, p);
     }
     progress.part = if part == last { 0 } else { part + 1 };
@@ -160,7 +161,8 @@ fn cover(state: &State, from: u32, p: &mut Painter) {
     let mut i = from;
     while i < state.count {
         let slot = state.order[i as usize];
-        if state.shows(slot) {
+        // The magnifier looks through itself.
+        if state.shows(slot) && !matches!(state.window(slot).app, App::Magnifier) {
             let window = state.window(slot);
             let area = window.area;
             // The round corners show a little of what is behind.
@@ -192,6 +194,7 @@ fn highlight(state: &State, on: &Target, what: Target, area: Rect, p: &mut Paint
 
 /// Shows where the keyboard is.
 fn focus_ring(area: Rect, p: &mut Painter) {
+    p.mark_at(area);
     p.outline(area, p.px(6), p.px(2) as f32, p.colour(Role::Text));
 }
 
@@ -250,6 +253,7 @@ fn preview(state: &State, p: &mut Painter) {
 // ---- Windows ----
 
 fn window(state: &State, slot: u32, on: &Target, p: &mut Painter) {
+    let first = p.count();
     let window = state.window(slot);
     let area = window.area;
     let active = state.active == slot;
@@ -303,7 +307,9 @@ fn window(state: &State, slot: u32, on: &Target, p: &mut Painter) {
     if held || on.is(Spot::Body, slot) {
         p.mouse = [state.pointer_x, state.pointer_y];
     }
+    p.in_use = active;
     apps::draw(state, slot, body, p);
+    p.in_use = true;
     p.mouse = AWAY;
     if active && state.by_keyboard != 0 && matches!(state.popup, Popup::None) {
         let part = apps::focused(state, slot);
@@ -332,6 +338,9 @@ fn window(state: &State, slot: u32, on: &Target, p: &mut Painter) {
         p.outline(area, round, 1.0, p.colour(Role::Edge));
     }
     p.look = look;
+    if matches!(window.app, App::Magnifier) {
+        apps::magnifier::put_lens(state, slot, first, p);
+    }
 }
 
 fn title_button(
@@ -511,9 +520,11 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
     } else {
         p.text(Face::Body, typing, Align::Left, wanted, text);
     }
+    let x = min(typing.x + p.width(Face::Body, wanted), typing.right());
+    let mark = Rect::new(x, search.y + p.px(9), max(p.px(1), 1), p.px(18));
+    p.mark_at(mark);
     if state.caret_on() {
-        let x = min(typing.x + p.width(Face::Body, wanted), typing.right());
-        p.fill(Rect::new(x, search.y + p.px(9), max(p.px(1), 1), p.px(18)), 0, text);
+        p.fill(mark, 0, text);
     }
 
     let name = if !wanted.is_empty() {
@@ -544,6 +555,9 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
         if cell.w > 0 {
             if state.choice == i {
                 // The pointer moves this highlight as well as the keyboard.
+                if wanted.is_empty() {
+                    p.mark_at(cell);
+                }
                 let pressed = state.pressed.is(Spot::StartItem, i);
                 p.fill(cell, p.px(6), p.colour(if pressed { Role::Press } else { Role::Hover }));
                 if !wanted.is_empty() {
@@ -707,6 +721,7 @@ fn notes(state: &State, on: &Target, p: &mut Painter) {
             p.fill(row, p.px(8), p.colour(Role::Card));
             if state.choice == i {
                 p.fill(row, p.px(8), p.colour(Role::Hover));
+                p.mark_at(row);
             }
             p.outline(row, p.px(8), 1.0, p.colour(Role::Outline));
             let mut time = Label::new();
@@ -753,6 +768,7 @@ fn choices(state: &State, p: &mut Painter) {
         if row.w > 0 {
             if state.choice == i {
                 p.fill(row.inset(1), p.px(5), p.colour(Role::Hover));
+                p.mark_at(row);
             }
             let mut left = row.x + p.px(12);
             if let Some(app) = state.list_app(i) {
@@ -787,6 +803,7 @@ fn menu(state: &State, p: &mut Painter) {
             let on = Target::new(Spot::MenuItem, i);
             let role = if state.pressed.same(&on) { Role::Press } else { Role::Hover };
             p.fill(row.inset(1), p.px(5), p.colour(role));
+            p.mark_at(row);
         }
         let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
         let size = p.px(16);
@@ -810,6 +827,7 @@ fn switch_item(state: &State, number: u32, drawn: &[[u32; 2]; WINDOWS], p: &mut 
     if state.choice == number {
         p.fill(cell, p.px(8), p.colour(Role::Hover));
         p.outline(cell, p.px(8), p.px(3) as f32, p.look.accent());
+        p.mark_at(cell);
     }
     let size = p.px(16);
     let picture = Rect::new(cell.x + p.px(14), cell.y + p.px(12), size, size);

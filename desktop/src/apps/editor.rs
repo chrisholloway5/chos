@@ -1230,7 +1230,7 @@ fn draw_text(state: &Desktop, slot: u32, me: &State, body: Rect, p: &mut Painter
     let (from, to) = me.selection();
     let mut start = me.top.at as usize;
     let mut number = me.top.line;
-    let mark_here = active && state.caret_on() && !me.ask.is_open();
+    let mark_here = active && !me.ask.is_open();
     loop {
         let y = plan.page.y + top + number as i32 * h - scroll;
         if y >= plan.page.bottom() {
@@ -1241,7 +1241,11 @@ fn draw_text(state: &Desktop, slot: u32, me: &State, body: Rect, p: &mut Painter
         if mark_here && number == me.here.line {
             let x = row.x + (me.mark - me.left) * w;
             if x >= plan.page.x {
-                p.fill(Rect::new(x, y + p.px(1), p.px(2), h - p.px(2)), 0, ink);
+                let mark = Rect::new(x, y + p.px(1), p.px(2), h - p.px(2));
+                p.mark_at(mark);
+                if state.caret_on() {
+                    p.fill(mark, 0, ink);
+                }
             }
         }
         if number == me.buffer.last_line() || y + h >= plan.page.bottom() {

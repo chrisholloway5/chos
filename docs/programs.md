@@ -17,14 +17,14 @@ What comes with chos, so it is useful from the first start. A program is ticked 
 None of these needs hardware we can't reach yet.
 
 - [ ] **Security**: the firewall, and what each program is allowed to do
-- [ ] **Paint**
-- [ ] **Photos**
+- [x] **Paint**
+- [x] **Photos**
 - [ ] **Clock**: world clock, alarms, timer and stopwatch
 - [ ] **Calendar**
 - [ ] **Sticky notes**
-- [ ] **Screenshot tool**
-- [ ] **Character map**
-- [ ] **Magnifier** and **on-screen keyboard**
+- [x] **Screenshot tool**
+- [x] **Character map**
+- [x] **Magnifier** and **on-screen keyboard**
 - [ ] **Two games**: a card game and a mine-finding game
 
 ## Adding one
@@ -35,7 +35,7 @@ Each program of the second set has a number, a name, an icon and a file of its o
 |---|---|
 | Buttons, tabs, switches, check boxes, sliders, number boxes, drop-downs and tables | `control.rs`, and `settings.rs` to copy from |
 | Words for every control, for a screen reader. `describe` in the Terminal shows them | The same list that finds clicks and moves the Tab key |
-| Pictures up to 3840 × 2160, eight at a time, and `.bmp` files | `pictures.rs` |
+| Pictures up to 3840 × 2160, eight at a time, and `.png` and `.bmp` files | `pictures.rs`, `png.rs` |
 | Notifications, windows that stay on top, and being woken after a while | `notify`, `keep_on_top` and `wake_in` |
 
 More programs cost little. This was measured on 18 December 2026, with copies of the seven real programs in all the empty places:
