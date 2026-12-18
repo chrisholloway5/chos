@@ -60,6 +60,7 @@ Each group can be run on your own PC too: `tools/check-github.sh kernel`, for ex
 
 - **[Issues](https://github.com/chrisholloway5/chos/issues):** something is wrong, or an idea. There is a form for each, and labels for each part of chos.
 - **[Milestones](https://github.com/chrisholloway5/chos/milestones):** one for each phase of the [roadmap](../roadmap.md) that is still ahead.
+- **Sponsor button:** set in [`FUNDING.yml`](../.github/FUNDING.yml). It shows up once the owner has signed up for [GitHub Sponsors](https://github.com/sponsors).
 - **[Discussions](https://github.com/chrisholloway5/chos/discussions):** questions.
 - **[Security](https://github.com/chrisholloway5/chos/security):** everything above, with its results.
 
