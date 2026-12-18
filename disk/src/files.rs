@@ -857,19 +857,20 @@ impl<const F: usize> Disk<F> {
         Ok(used)
     }
 
-    /// Asks for a part of a file that will be read soon.
-    pub fn read_ahead(&mut self, id: Id, offset: u64, count: usize) {
-        let Ok(root) = self.ask(id) else { return };
+    /// Asks for a part of a file that will be read soon. `Later` if it is not even known yet
+    /// where that is, so that it helps to ask again.
+    pub fn read_ahead(&mut self, id: Id, offset: u64, count: usize) -> Result<(), Error> {
+        let root = self.ask(id)?;
         let first = offset / BLOCK_BYTES as u64;
         let end = offset.saturating_add(count as u64).div_ceil(BLOCK_BYTES as u64);
         let mut near = self.nowhere();
         for number in first..end.min(first + crate::cache::OUTBOX as u64) {
             match self.find_contents(&root, id, number, &mut near) {
-                Ok(_) => {}
                 Err(Error::Later) if number < near.end => {}
-                Err(_) => return,
+                other => other.map(|_| ())?,
             }
         }
+        Ok(())
     }
 
     /// Finds a file that `who` may write to and that is not in the bin.
