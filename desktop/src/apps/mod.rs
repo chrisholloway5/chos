@@ -775,6 +775,9 @@ pub fn is_working(state: &State, slot: u32) -> bool {
 
 /// True if any program has work to do, so more ticks are wanted soon.
 pub fn is_busy(state: &State) -> bool {
+    if state.is_reading() {
+        return true;
+    }
     let mut slot = 0;
     while slot < WINDOWS as u32 {
         if state.window(slot).open != 0 && is_working(state, slot) {

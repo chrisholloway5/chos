@@ -89,11 +89,11 @@ right 300 600
 shot 11-menu
 click Save a picture of the screen
 captured
-see Screen 1.bmp saved in Pictures
+see Screen 1.png saved in Pictures
 wait 6000
 open files
 double Pictures
-right Screen 1.bmp
+right Screen 1.png
 click Use as wallpaper
 key Alt+F4
 shot 12-own-wallpaper

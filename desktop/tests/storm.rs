@@ -75,7 +75,7 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
             ("overflow", state.bar_is_full()),
             (
                 "saved",
-                state.apps.files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.bmp").is_ok(),
+                state.apps.files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.png").is_ok(),
             ),
             ("hung", state.wallpaper() != NONE),
             ("told", !state.apps.system.told.is_empty()),

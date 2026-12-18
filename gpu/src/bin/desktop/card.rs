@@ -282,6 +282,19 @@ impl Card {
         Ok(bytes)
     }
 
+    /// Changes some bytes of the state, for tests with damaged files.
+    pub fn change(&self, at: usize, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+        let at = std::mem::offset_of!(Desk, state) + at;
+        assert!(at + bytes.len() <= size_of::<Desk>());
+        // SAFETY: both sides have this many bytes, and this waits for the copy to end.
+        unsafe {
+            let (to, stream) = (self.desk.cu_deviceptr() + at as u64, self.stream.cu_stream());
+            cuda_core::memory::memcpy_htod_async(to, bytes.as_ptr(), bytes.len(), stream)?;
+        }
+        self.stream.synchronize()?;
+        Ok(())
+    }
+
     /// The shapes and words of the last picture, for scripts.
     pub fn list(&self) -> Result<Box<List>, Box<dyn Error>> {
         // SAFETY: that is where the list is.

@@ -148,6 +148,7 @@ fn tick(state: &mut State, e: &Event) {
         state.changed = 1;
     }
     apps::tasks::tick(state, old, e.code);
+    state.read_on();
     apps::tick(state);
 }
 

@@ -239,17 +239,17 @@ fn the_screen_can_be_saved_and_hung_on_the_wall() {
     d.capture();
     assert!(d.sees("saved in Pictures"));
     assert!(d.sees("In memory only"), "say that it does not last");
-    let bytes = d.file("/Users/me/Pictures/Screen 1.bmp").unwrap();
-    assert_eq!(bytes.len(), 54 + 640 * 480 * 3);
+    let bytes = d.file("/Users/me/Pictures/Screen 1.png").unwrap();
+    assert!(bytes.starts_with(b"\x89PNG") && bytes.len() < 640 * 480 * 3 / 2, "{}", bytes.len());
     assert!((0..PICTURES as u32).all(|i| d.picture(i).w == 0), "it is not needed any more");
     // Asked for nothing: nothing happens.
     d.capture();
-    assert!(d.file("/Users/me/Pictures/Screen 2.bmp").is_none());
+    assert!(d.file("/Users/me/Pictures/Screen 2.png").is_none());
 
     // Files can use it as the wallpaper.
     d.open_app(App::Files);
     d.on(Hand::Double, "Pictures");
-    d.on(Hand::Right, "Screen 1.bmp");
+    d.on(Hand::Right, "Screen 1.png");
     d.press("Use as wallpaper");
     let wall = d.wallpaper();
     assert_ne!(wall, NONE);
@@ -271,21 +271,36 @@ fn the_screen_can_be_saved_and_hung_on_the_wall() {
     assert!(!d.sees("Your picture"));
 }
 
-/// Several pictures of a whole large screen fit, and then there is a clear message.
+/// Several plain pictures of a whole large screen fit, and then there is a clear message.
 #[test]
 fn a_full_disk_says_so() {
     let mut d = Desk::new(WIDE, HIGH);
+    let slot = d.open_app(App::About);
     let each = (54 + WIDE as usize * HIGH as usize * 3).div_ceil(BLOCK);
     let fit = BLOCKS / each;
     assert!(fit >= 4);
-    for _ in 0..fit {
+    let one = d.new_picture(slot, WIDE, HIGH, RED);
+    done(&mut d);
+    for i in 0..fit {
+        let file = add_file(&mut d, &format!("{i}.bmp"), b"");
+        d.save_picture(one, file).unwrap();
+        done(&mut d);
+    }
+    let file = add_file(&mut d, "more.bmp", b"");
+    assert!(d.save_picture(one, file).unwrap_err().starts_with(b"The disk is full."));
+    d.save_screen();
+    d.capture();
+    assert!(d.sees("The disk is full"));
+    assert!(d.file("/Users/me/Pictures/Screen 1.png").is_none(), "no empty file stays behind");
+    // Packed ones are much smaller, so there is room for many once two of those are gone.
+    for name in [b"0.bmp", b"1.bmp"] {
+        let home = d.apps.home;
+        let old = d.apps.files.find(ME, home, name).unwrap();
+        d.apps.files.remove(ME, old).unwrap();
+    }
+    for _ in 0..fit + 1 {
         d.save_screen();
         d.capture();
         assert!(d.sees("saved in Pictures"));
     }
-    d.save_screen();
-    d.capture();
-    assert!(d.sees("The disk is full"));
-    let left = d.file(&format!("/Users/me/Pictures/Screen {}.bmp", fit + 1));
-    assert!(left.is_none(), "no empty file stays behind");
 }
