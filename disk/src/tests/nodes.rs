@@ -134,3 +134,21 @@ fn nodes_made_to_do_harm() {
     }
     assert!(accepted > 20_000, "{accepted}");
 }
+
+/// Each kind of item with too little in it, as the last thing in a block.
+#[test]
+fn items_that_end_too_early() {
+    let mut spare = Block::empty();
+    for kind in [kind::RECORD, kind::BODY, kind::SHARE, kind::SNAP, kind::DEAD] {
+        for words in 0..4 {
+            for fill in [0, 1, 0x101, u32::MAX] {
+                let mut node = Block::empty();
+                node.start_node(0);
+                let value = node.add_item(0, &Key::new(0, kind, 1), words, &mut spare);
+                assert_eq!(value + words, 1024);
+                node.words[value..].fill(fill);
+                assert!(!node.is_node(0, LAST), "kind {kind}, {words} words of {fill}");
+            }
+        }
+    }
+}

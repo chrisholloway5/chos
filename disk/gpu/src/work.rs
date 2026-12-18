@@ -5,11 +5,12 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use chos_disk::State;
+use chos_disk::{Act, Block, OUTBOX, State};
 
 use crate::card::{Card, now};
 use crate::helper::Drive;
-use crate::player::{CHUNK, Player, kind};
+use crate::kernels::Mail;
+use crate::player::{CHUNK, Files, Player, kind};
 use crate::same::zeroed;
 
 const READY: u32 = State::Ready as u32;
@@ -132,6 +133,51 @@ pub fn check(path: &Path, least: u64) -> Result<(), Box<dyn Error>> {
         return Err(format!("{least} versions were promised, but only {at_least} are there").into());
     }
     println!("{at_least}");
+    Ok(())
+}
+
+/// The same small files with the same code on one thread of the processor, to compare.
+pub fn processor(path: &Path) -> Result<(), Box<dyn Error>> {
+    for size in [500, 4000] {
+        let _ = std::fs::remove_file(path);
+        let mut drive = Drive::open(path, 1 << 21, false, false)?;
+        let (mut disk, mut mail) = (zeroed::<Files>(), zeroed::<Mail>());
+        let mut data: Vec<Block> = (0..OUTBOX).map(|_| Block::empty()).collect();
+        disk.format(drive.blocks, random()?, now()).map_err(|error| format!("{error:?}"))?;
+        let mut player = zeroed::<Player>();
+        (player.kind, player.seed, player.goal) = (kind::SMALL, size, 20_000);
+        let start = Instant::now();
+        while mail.safe < player.goal {
+            let requests = &mail.requests[..mail.request_count as usize];
+            for (block, request) in data.iter().zip(requests) {
+                if request.act == Act::Read {
+                    disk.block_mut(request.frame).words = block.words;
+                }
+            }
+            (mail.now, mail.most, mail.answer_count) = (now(), 400, mail.request_count);
+            let answers = std::array::from_fn(|i| [mail.requests[i].tag, 1]);
+            mail.wish = if mail.done == player.goal { 2 } else { 0 };
+            mail.turn(&mut disk, &mut player, &answers);
+            for job in 0..mail.hash_count as usize {
+                disk.do_job(job);
+            }
+            let requests = &mail.requests[..mail.request_count as usize];
+            for (block, request) in data.iter_mut().zip(requests) {
+                if request.act == Act::Write {
+                    block.words = disk.block(request.frame).words;
+                }
+            }
+            drive.work(requests, &mut data)?;
+            if mail.trouble != 0 || mail.player_error != 0 {
+                return Err(format!("error {} {}", mail.trouble, mail.player_error).into());
+            }
+        }
+        println!(
+            "one thread of the processor: {:.0} files of {size} bytes a second",
+            player.goal as f64 / start.elapsed().as_secs_f64()
+        );
+    }
+    std::fs::remove_file(path)?;
     Ok(())
 }
 

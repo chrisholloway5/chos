@@ -6,6 +6,7 @@
 //! chos-disk-gpu write FILE GOAL   writes versions of files until it is killed
 //! chos-disk-gpu check FILE LEAST  checks what is left, and that LEAST versions are there
 //! chos-disk-gpu speed FILE        small files a second, and large reads and writes
+//! chos-disk-gpu processor FILE    the small files without the GPU, to compare
 
 mod card;
 mod helper;
@@ -24,6 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ["write", file, goal] => work::write(file.as_ref(), goal.parse()?),
         ["check", file, least] => work::check(file.as_ref(), least.parse()?),
         ["speed", file] => work::speed(file.as_ref()),
-        _ => Err("use: chos-disk-gpu same, bad, write, check or speed".into()),
+        ["processor", file] => work::processor(file.as_ref()),
+        _ => Err("use: chos-disk-gpu same, bad, write, check, speed or processor".into()),
     }
 }

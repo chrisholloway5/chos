@@ -83,6 +83,8 @@ pub struct Spoiler<'a> {
     /// Addresses that were seen, to put in other places.
     seen: Vec<u64>,
     depth: u32,
+    /// Corrects the numbers of free blocks too.
+    counts: bool,
 }
 
 impl Spoiler<'_> {
@@ -90,12 +92,17 @@ impl Spoiler<'_> {
     pub fn spoil(drive: &mut Drive, random: &mut Random, often: u32) {
         let mut head = newest_head(drive).expect("it was good");
         let shape = Shape::new(head.blocks);
-        let mut this = Spoiler { drive, random, shape, often, seen: vec![1, 20], depth: 0 };
+        let counts = random.below(4) > 0;
+        let seen = vec![1, 20];
+        let mut this = Spoiler { drive, random, shape, often, seen, depth: 0, counts };
         for tree in 0..TREES {
             this.tree(&mut head.roots[tree]);
         }
         let top = this.shape.top;
         this.map(top, 0, &mut head.map);
+        if head.map.free < u32::MAX {
+            head.free = head.map.free as u64;
+        }
         let mut block = Block::empty();
         head.pass(&mut Fields::writing(&mut block, 4));
         (block.words[0], block.words[1]) = (crate::head::MAGIC[0], crate::head::MAGIC[1]);
@@ -208,6 +215,15 @@ impl Spoiler<'_> {
         for _ in 0..10 * self.times() {
             let at = self.random.below(WORDS as u64) as usize;
             self.change(&mut block, at);
+        }
+        // Mostly the numbers of free blocks agree again, or it would be refused at once.
+        if self.counts {
+            entry.free = if level > 0 {
+                (0..FAN as usize)
+                    .fold(0, |sum: u32, i| sum.saturating_add(MapEntry::load(&block, i).free))
+            } else {
+                block.words.iter().map(|word| word.count_zeros()).sum()
+            };
         }
         entry.check = hash::sum(&block);
         for addr in addr {
