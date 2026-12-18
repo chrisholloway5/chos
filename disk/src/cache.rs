@@ -69,34 +69,39 @@ pub(crate) mod list {
     pub const COUNT: usize = 16 + 8 * 3;
 }
 
+/// What is known about one block of memory. Things that are used together lie together,
+/// because the GPU reads 32 bytes at a time.
 #[derive(Clone, Copy)]
-#[repr(C)]
+#[repr(C, align(128))]
 pub(crate) struct Frame {
     pub a: u64,
     pub b: u64,
-    pub addr: [u64; 2],
-    pub birth: u64,
     pub kind: Kind,
+    /// The next frame in the same bucket.
+    pub chain: u32,
     pub phase: Phase,
-    /// What the checksum must be, or what it is.
-    pub check: Sum,
-    pub level: u32,
-    /// Which tree a changed node belongs to.
-    pub tree: u32,
+    /// The last step that used it, and what that was when it went into its list.
+    pub used_at: u32,
+
+    pub seen_at: u32,
     pub list: u32,
     pub next: u32,
     pub prev: u32,
-    /// The next frame in the same bucket.
-    pub chain: u32,
-    /// The last step that used it, and what that was when it went into its list.
-    pub used_at: u32,
-    pub seen_at: u32,
     /// Copies that must be written, one bit each, and those that the drive is busy with.
     pub todo: u32,
     pub busy: u32,
     /// The copy that is being read, and those that were wrong.
     pub copy: u32,
     pub wrong: u32,
+
+    pub addr: [u64; 2],
+    /// What the checksum must be, or what it is.
+    pub check: Sum,
+
+    pub birth: u64,
+    pub level: u32,
+    /// Which tree a changed node belongs to.
+    pub tree: u32,
     pub tries: u32,
     /// Bits of the space map: how many are free.
     pub free: u32,
@@ -237,11 +242,12 @@ impl<const F: usize> Disk<F> {
         let (far_a, far_b) = (a / NEAR, b / NEAR);
         let mixed = (far_a ^ ((kind as u64) << 56)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mixed = (mixed ^ far_b).wrapping_mul(0xff51_afd7_ed55_8ccd);
-        ((mixed >> 32) as usize + ((a + b) % NEAR) as usize) % F
+        ((mixed >> 32) as usize + ((a + b) % NEAR) as usize) % (4 * F)
     }
 
     pub(crate) fn lookup(&self, kind: Kind, a: u64, b: u64) -> u32 {
-        let mut at = self.buckets[Self::bucket(kind, a, b)];
+        let bucket = Self::bucket(kind, a, b);
+        let mut at = self.buckets[bucket / 4][bucket % 4];
         while at != NONE {
             let frame = &self.frames[at as usize];
             if frame.a == a && frame.b == b && frame.kind == kind {
@@ -257,8 +263,8 @@ impl<const F: usize> Disk<F> {
         let bucket = Self::bucket(kind, a, b);
         let this = &mut self.frames[frame as usize];
         (this.kind, this.a, this.b) = (kind, a, b);
-        this.chain = self.buckets[bucket];
-        self.buckets[bucket] = frame;
+        this.chain = self.buckets[bucket / 4][bucket % 4];
+        self.buckets[bucket / 4][bucket % 4] = frame;
     }
 
     fn drop_key(&mut self, frame: u32) {
@@ -267,9 +273,9 @@ impl<const F: usize> Disk<F> {
             return;
         }
         let bucket = Self::bucket(kind, a, b);
-        let mut at = self.buckets[bucket];
+        let mut at = self.buckets[bucket / 4][bucket % 4];
         if at == frame {
-            self.buckets[bucket] = chain;
+            self.buckets[bucket / 4][bucket % 4] = chain;
         } else {
             while self.frames[at as usize].chain != frame {
                 at = self.frames[at as usize].chain;

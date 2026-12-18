@@ -144,7 +144,8 @@ pub struct Disk<const F: usize> {
     pub(crate) jobs: [u32; JOBS],
     pub(crate) parts: [[Part; PARTS]; JOBS],
     pub(crate) sums: [Sum; JOBS],
-    pub(crate) buckets: [u32; F],
+    /// The first frame of each bucket, for finding what is in memory.
+    pub(crate) buckets: [[u32; 4]; F],
     pub(crate) frames: [Frame; F],
     /// For putting a node in order.
     pub(crate) table: Block,
@@ -203,7 +204,7 @@ impl<const F: usize> Disk<F> {
             self.lists[i] = List { first: NONE, last: NONE, count: 0 };
         }
         for i in 0..F {
-            self.buckets[i] = NONE;
+            self.buckets[i] = [NONE; 4];
             self.frames[i] = Frame::EMPTY;
         }
         for i in 0..F {
