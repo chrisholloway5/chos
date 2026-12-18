@@ -100,6 +100,22 @@ fn a_no_starts_the_search_again() {
     assert_eq!((refusals, world.address()), (3, OURS));
 }
 
+/// Each question gets an answer at once, so only we can slow this down.
+#[test]
+fn a_server_that_always_says_no_is_asked_slowly() {
+    let mut world = World::new();
+    world.run(30, |answer| {
+        if answer[KIND] == 5 {
+            answer[KIND] = 6;
+        }
+        true
+    });
+    assert_eq!(world.address(), None);
+    assert!((20..70).contains(&world.asked.len()), "{}", world.asked.len());
+    world.run(5, |_| true);
+    assert_eq!(world.address(), OURS);
+}
+
 #[test]
 fn a_renewed_lease_may_bring_another_address() {
     let mut world = World::new();

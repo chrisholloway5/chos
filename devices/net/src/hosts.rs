@@ -4,6 +4,9 @@
 //! Anybody on the cable can lie about this. So an answer counts only while we are
 //! asking, and nobody can replace an answer that we already have. What somebody says in
 //! passing only makes us ask.
+//!
+//! Strangers can also make us look for computers that do not exist. They only get places
+//! that nobody needs, so those that we use ourselves stay.
 
 use crate::address::{IpAddress, Own};
 use crate::gate::{same, two};
@@ -32,7 +35,7 @@ struct Host {
     address: IpAddress,
     card: [u8; 6],
     stage: Stage,
-    /// We need it ourselves. The others are only here because they asked about us.
+    /// We need it ourselves. The others are only here because of what a stranger said.
     is_needed: bool,
     asking: bool,
     tries: u32,
@@ -69,14 +72,18 @@ impl Hosts {
         (0..HOSTS).find(|&i| self.list[i].stage != Stage::Empty && self.list[i].address == address)
     }
 
-    /// The card with this address. If it is not known, this starts asking.
-    pub(crate) fn find(&mut self, now: u64, address: IpAddress) -> Option<[u8; 6]> {
+    /// The card with this address. If it is not known, this starts asking. `for_us` is
+    /// false if this is only for the answer to a stranger.
+    pub(crate) fn find(&mut self, now: u64, address: IpAddress, for_us: bool) -> Option<[u8; 6]> {
         let Some(at) = self.place(address) else {
-            let at = self.least_needed(true);
+            let at = self.least_needed(now, for_us);
+            if at == HOSTS {
+                return None;
+            }
             self.list[at] = Host {
                 address,
                 stage: Stage::Wanted,
-                is_needed: true,
+                is_needed: for_us,
                 asking: true,
                 ask_at: now,
                 used: now,
@@ -86,26 +93,32 @@ impl Hosts {
         };
         let host = &mut self.list[at];
         host.used = now;
-        host.is_needed = true;
+        host.is_needed |= for_us;
         if now >= host.until && !host.asking {
             (host.asking, host.tries, host.ask_at) = (true, 0, now);
         }
         if host.stage == Stage::Known { Some(host.card) } else { None }
     }
 
-    /// An empty place, or the one that was not used for the longest time. Strangers
-    /// cannot push out those we need.
-    fn least_needed(&self, for_us: bool) -> usize {
-        let (mut found, mut oldest) = (HOSTS, u64::MAX);
+    /// An empty place, or the one that is worth least and was not used for the longest
+    /// time. Strangers cannot push out those we need, and then this may be `HOSTS`.
+    fn least_needed(&self, now: u64, for_us: bool) -> usize {
+        let (mut found, mut least, mut oldest) = (HOSTS, u32::MAX, u64::MAX);
         for i in 0..HOSTS {
             let host = &self.list[i];
             if host.stage == Stage::Empty {
                 return i;
             }
-            // Those that only asked about us go first.
-            let age = if host.is_needed { host.used } else { 0 };
-            if (for_us || !host.is_needed) && age < oldest {
-                (found, oldest) = (i, age);
+            let is_certain = host.until == u64::MAX;
+            let is_needed = is_certain || (host.is_needed && now.saturating_sub(host.used) < FRESH);
+            // For those who do not answer, we ask in vain. The others are in use.
+            let worth = is_needed as u32 * (1 + (host.stage == Stage::Known) as u32);
+            // A question of a stranger gets its time, or a flood would make us ask for a
+            // new one with every frame.
+            let is_open = host.stage == Stage::Wanted && now < host.ask_at + SECOND;
+            let may_go = for_us || (worth == 0 && !is_open);
+            if may_go && (worth < least || (worth == least && host.used < oldest)) {
+                (found, least, oldest) = (i, worth, host.used);
             }
         }
         found
@@ -121,11 +134,11 @@ impl Hosts {
             Some(at) => at,
             None if !asks => return,
             None => {
-                let at = self.least_needed(false);
+                let at = self.least_needed(now, false);
                 if at == HOSTS {
                     return;
                 }
-                self.list[at] = Host { address, asking: true, ..EMPTY };
+                self.list[at] = Host { address, asking: true, used: now, ..EMPTY };
                 at
             }
         };
@@ -142,7 +155,7 @@ impl Hosts {
 
     /// Enters one that is known for certain.
     pub(crate) fn set(&mut self, address: IpAddress, card: &[u8; 6]) {
-        let at = self.least_needed(true);
+        let at = self.least_needed(0, true);
         self.list[at] =
             Host { address, card: *card, stage: Stage::Known, until: u64::MAX, ..EMPTY };
     }
@@ -324,33 +337,33 @@ mod tests {
     fn only_answers_to_our_questions_count() {
         let (mut hosts, own, mut frame) = (Hosts::new(), own(), [0; 100]);
         hosts.hear(5, HIM, &LIAR, false);
-        assert_eq!(hosts.find(10, HIM), None);
+        assert_eq!(hosts.find(10, HIM, true), None);
         assert_eq!(hosts.ask(10, &own, &mut frame), 42);
         assert_eq!(hosts.ask(10, &own, &mut frame), 0);
         hosts.hear(20, HIM, &CARD, false);
-        assert_eq!(hosts.find(30, HIM), Some(CARD));
+        assert_eq!(hosts.find(30, HIM, true), Some(CARD));
         // A liar only makes us ask, and while we wait, the old answer stays.
         hosts.hear(40, HIM, &LIAR, true);
-        assert_eq!(hosts.find(50, HIM), Some(CARD));
+        assert_eq!(hosts.find(50, HIM, true), Some(CARD));
         assert_eq!(hosts.ask(50, &own, &mut frame), 42);
         hosts.hear(60, HIM, &CARD, false);
         hosts.hear(70, HIM, &LIAR, false);
-        assert_eq!(hosts.find(80, HIM), Some(CARD));
+        assert_eq!(hosts.find(80, HIM, true), Some(CARD));
     }
 
     #[test]
     fn who_does_not_answer_is_forgotten() {
         let (mut hosts, own, mut frame) = (Hosts::new(), own(), [0; 100]);
-        hosts.find(0, HIM);
+        hosts.find(0, HIM, true);
         let asked = (0..10).filter(|i| hosts.ask(i * SECOND, &own, &mut frame) > 0).count();
         assert_eq!(asked, 3);
         assert!(hosts.place(HIM).is_none());
-        hosts.find(0, HIM);
+        hosts.find(0, HIM, true);
         hosts.hear(0, HIM, &CARD, false);
         // After a minute it is asked again, and used until that fails.
-        assert_eq!(hosts.find(FRESH, HIM), Some(CARD));
+        assert_eq!(hosts.find(FRESH, HIM, true), Some(CARD));
         for i in 0..4 {
-            assert_eq!(hosts.find(FRESH + i * SECOND, HIM), Some(CARD));
+            assert_eq!(hosts.find(FRESH + i * SECOND, HIM, true), Some(CARD));
             hosts.ask(FRESH + i * SECOND, &own, &mut frame);
         }
         assert!(hosts.place(HIM).is_none());
@@ -359,16 +372,16 @@ mod tests {
     #[test]
     fn strangers_cannot_push_out_those_we_need() {
         let mut hosts = Hosts::new();
-        hosts.find(0, HIM);
+        hosts.find(0, HIM, true);
         hosts.hear(0, HIM, &CARD, false);
         for i in 0..1000 {
             hosts.hear(1, IpAddress::v4(10, 1, (i / 256) as u8, i as u8), &LIAR, true);
         }
-        assert_eq!(hosts.find(2, HIM), Some(CARD));
+        assert_eq!(hosts.find(2, HIM, true), Some(CARD));
         // But we can push out them.
         for i in 0..20 {
-            hosts.find(3, IpAddress::v4(10, 2, 0, i));
+            hosts.find(3, IpAddress::v4(10, 2, 0, i), true);
         }
-        assert_eq!(hosts.find(4, HIM), Some(CARD));
+        assert_eq!(hosts.find(4, HIM, true), Some(CARD));
     }
 }

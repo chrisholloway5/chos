@@ -550,7 +550,8 @@ impl Sim<'_> {
     /// Looks at the requests of a program that wait for something.
     fn poll(&mut self, group: usize) -> Result<(), String> {
         let Some(program) = self.some_program(group) else { return Ok(()) };
-        self.answer(group, program, WAITS as u32, &[])
+        let polls = 1 + self.chance.below(WAITS as u64) as u32;
+        self.answer(group, program, polls, &[])
     }
 
     fn answer(

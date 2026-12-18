@@ -128,15 +128,31 @@ pub struct Post {
     /// Used only by the sender: letters sent, and asks without an answer.
     pub(crate) sent: AtomicU64,
     pub(crate) open: AtomicU64,
-    _pad: [u64; 6],
+    /// Also only for the sender: which request gets the next free place for a question,
+    /// since when it could have taken one, and which program tried last.
+    line: AtomicU64,
+    free_since: AtomicU64,
+    tried: AtomicU64,
+    _pad: [u64; 3],
     /// Used only by the receiver.
     pub(crate) taken: AtomicU64,
     _pad2: [u64; 7],
     pub(crate) slots: [[AtomicU64; 16]; MAILS],
 }
 
-/// A letter carries a sum, like a message in a fast queue, so it is taken whole or not
-/// at all.
+/// Where in a slot the number of the letter is, plus one, and the sum over its words.
+const NUMBER: usize = 14;
+const SUM: usize = 15;
+
+/// Nobody is kept waiting for longer than this by a request that has the next place for a
+/// question but does not come for it, because its program does not read its replies.
+const PATIENCE_US: u64 = 1000;
+
+/// The number of a letter is written last and read first, with a fence in between. So
+/// whoever sees it also sees the whole letter, and the board as it was when the letter
+/// was written. The sum is there in case that ever goes wrong. It would not be enough by
+/// itself: programs choose some of the words, so they could choose ones that make half a
+/// letter look right.
 fn seal(position: u64, words: &[u64; MAIL_WORDS]) -> u64 {
     let mut sum = position + 1;
     for word in words {
@@ -155,18 +171,24 @@ impl Post {
         for (to, word) in slot.iter().zip(words) {
             to.store(word, Ordering::Relaxed);
         }
-        slot[15].store(seal(sent, &words), Ordering::Relaxed);
+        slot[SUM].store(seal(sent, &words), Ordering::Relaxed);
+        fence(Ordering::Release);
+        slot[NUMBER].store(sent + 1, Ordering::Relaxed);
         self.sent.store(sent + 1, Ordering::Relaxed);
     }
 
     fn take(&self) -> Option<Mail> {
         let taken = self.taken.load(Ordering::Relaxed);
         let slot = &self.slots[taken as usize % MAILS];
+        if slot[NUMBER].load(Ordering::Relaxed) != taken + 1 {
+            return None;
+        }
+        fence(Ordering::Acquire);
         let mut words = [0; MAIL_WORDS];
         for (word, from) in words.iter_mut().zip(slot) {
             *word = from.load(Ordering::Relaxed);
         }
-        if slot[15].load(Ordering::Relaxed) != seal(taken, &words) {
+        if slot[SUM].load(Ordering::Relaxed) != seal(taken, &words) {
             return None;
         }
         self.taken.store(taken + 1, Ordering::Relaxed);
@@ -363,16 +385,62 @@ impl Kernel {
         run.world.boards[to].bells[self.group as usize / 64].fetch_or(bit, Ordering::Relaxed);
     }
 
-    /// Takes one of the few places for questions to this group, if there is one.
-    fn take_place(&self, run: &Run, group: usize) -> bool {
+    /// Takes one of the few places for questions to this group, if there is one. `token`
+    /// says for which request, or is zero for an introduction.
+    ///
+    /// Without a line, a program that always asks first could take every place each time
+    /// that some get free. So the first request that finds none gets the next one.
+    fn take_place(&self, run: &Run, group: usize, token: u64) -> bool {
         let groups = run.world.boards.len();
-        let open = &run.world.outgoing[self.group as usize * groups + group].open;
-        let count = open.load(Ordering::Relaxed);
-        if count >= ASKS {
+        let post = &run.world.outgoing[self.group as usize * groups + group];
+        let count = post.open.load(Ordering::Relaxed);
+        let is_free = count < ASKS;
+        if token != 0 {
+            let program = token >> 56;
+            let tried = post.tried.load(Ordering::Relaxed);
+            post.tried.store(program, Ordering::Relaxed);
+            let first = post.line.load(Ordering::Relaxed);
+            if first != 0 && first != token && self.is_in_line(first) {
+                if !is_free {
+                    return false;
+                }
+                let since = post.free_since.load(Ordering::Relaxed);
+                if since == 0 {
+                    post.free_since.store(self.clock + 1, Ordering::Relaxed);
+                }
+                if since == 0 || self.clock + 1 - since < PATIENCE_US {
+                    return false;
+                }
+            }
+            if is_free {
+                post.line.store(0, Ordering::Relaxed);
+            } else if first != token && tried != program {
+                // Not straight after another request of the same program, or it would
+                // always be next itself.
+                post.line.store(token, Ordering::Relaxed);
+                post.free_since.store(0, Ordering::Relaxed);
+            }
+        }
+        if is_free {
+            post.open.store(count + 1, Ordering::Relaxed);
+        }
+        is_free
+    }
+
+    /// Does this request still wait for a place? If not, it was answered or its time was
+    /// up, or its program has ended.
+    fn is_in_line(&self, token: u64) -> bool {
+        let program = (token >> 56) as usize - 1;
+        if !self.is_running(program) {
             return false;
         }
-        open.store(count + 1, Ordering::Relaxed);
-        true
+        let found = &self.programs[program];
+        for wait in &found.waits[..found.waiting as usize] {
+            if wait.number == token << 8 >> 8 {
+                return wait.state == NEW;
+            }
+        }
+        false
     }
 
     /// Makes sure that a request can be asked elsewhere and can wait for the answer.
@@ -380,7 +448,7 @@ impl Kernel {
     pub(crate) fn may_ask(&self, run: &Run, asking: &Asking, object: u64) -> Result<(), Stop> {
         if asking.before >= self.programs[asking.program].limits.waits as usize {
             Err(Stop::Refused(Status::NoSpace)) // Nowhere to wait.
-        } else if asking.late || !self.take_place(run, home_of(object)) {
+        } else if asking.late || !self.take_place(run, home_of(object), asking.token()) {
             Err(Stop::Later)
         } else {
             Ok(())
@@ -441,7 +509,7 @@ impl Kernel {
 
     /// Like `introduce`, to whichever program of another group has this number among all
     /// when the letter arrives. It gets the handle if it has room. Returns false if the
-    /// letter could not be sent: try again later.
+    /// letter could not be sent: try again, best straight after `look_after`.
     pub fn introduce_away(&mut self, run: &Run, about: usize, to: usize, label: u64) -> bool {
         let group = to / PROGRAMS;
         let owner = &self.programs[about];
@@ -449,7 +517,7 @@ impl Kernel {
         if group >= run.world.boards.len()
             || group == self.group as usize
             || !self.row_is_live(itself, generation)
-            || !self.take_place(run, group)
+            || !self.take_place(run, group, 0)
         {
             return false;
         }
@@ -474,7 +542,7 @@ impl Kernel {
             }
         }
         let Some(from) = self.next_rung(groups) else { return 0 };
-        // What was written before the bell rang can be seen from here on.
+        // The letters that the bell rang for can be seen from here on.
         fence(Ordering::Acquire);
         self.rung[from / 64] &= !(1 << (from % 64));
         let mut count = 0;
@@ -704,10 +772,11 @@ impl Kernel {
             fence(Ordering::AcqRel);
             boards[self.group as usize].passed.store(now, Ordering::Relaxed);
         }
-        if !self.pages.is_held() {
+        if self.pages.held_first == 0 {
             return;
         }
         if self.grace == 0 {
+            self.pages.held_until = self.pages.held_last;
             self.grace = epoch.fetch_add(1, Ordering::AcqRel) + 1;
             self.grace_from = 0;
         }
@@ -743,6 +812,11 @@ impl Kernel {
     /// Like `next_piece`, for a kernel in a group.
     pub fn next_piece_in(&mut self, run: &Run) -> Option<Piece> {
         loop {
+            if let Some(index) = self.next_to_wake() {
+                // What it waits for may have been cancelled or closed in another group.
+                let task = &self.tasks[index];
+                self.refresh(run, task.program as usize, task.wait_handle);
+            }
             let piece = self.next_piece()?;
             let task = &self.tasks[piece.task as usize];
             let (code, generation) = (task.code_row, task.code_generation);

@@ -11,13 +11,7 @@ Some things [can't be done at all](#what-cant-be-done), and many everyday featur
 
 ## Built so far
 
-This is where things stood at the end of Phase 0. The [roadmap](../roadmap.md) has the latest. Nothing here is a feature you can use yet. Everything else on this page is planned, not built.
-
-| Part | Status |
-|---|---|
-| Message formats | Fixed as version 1. Its tests pass |
-| Boot loader | Starts in a virtual PC and prints one line. It doesn't load an OS yet |
-| OS on the GPU | Answers one system call, `Nop`, which does nothing. A million requests came back correct |
+The [roadmap](../roadmap.md#chos-roadmap) lists what is built and what is missing. In short: the desktop and its first programs run on the GPU in a window, and the other parts work in virtual PCs. They are not joined into one system yet. Everything else on this page is planned.
 
 ## How to read the tables
 

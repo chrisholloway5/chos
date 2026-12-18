@@ -24,10 +24,11 @@ pub type List = (Vec<Line>, Vec<Message>);
 /// Different lists. Threads beyond this many use them again.
 const LISTS: usize = 64;
 
-/// Clean-up as on the GPU: the zeroing counts as done by others.
-fn clean(kernel: &mut Kernel, units: u32) {
-    kernel.clean(&[], units);
-    while let Some((_, words)) = kernel.dirty(usize::MAX) {
+/// Exactly the clean-up in `replay`, or the answers would differ when memory is full. The
+/// zeroing counts as done by others.
+fn clean(kernel: &mut Kernel) {
+    kernel.clean(&[], 2);
+    if let Some((_, words)) = kernel.dirty(usize::MAX) {
         kernel.zeroed(words);
     }
 }
@@ -59,7 +60,10 @@ pub fn make_list(limits: &Limits, seed: u64, pages: usize, tidy: bool) -> List {
         } else {
             reply = Message::new(request.id, u32::MAX, [0; 3]);
         }
-        clean(&mut kernel, if tidy { 10_000 } else { 2 });
+        clean(&mut kernel);
+        while tidy && !kernel.is_clean() {
+            clean(&mut kernel);
+        }
         lines.push(line);
         replies.push(reply);
     }
@@ -100,7 +104,7 @@ pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
     for line in &made[0].0 {
         kernel.set_clock(line.now_us);
         kernel.submit(&mut run, line.program as usize, &line.request, &mut reply);
-        clean(&mut kernel, 2);
+        clean(&mut kernel);
     }
     let rate = LINES as f64 / start.elapsed().as_secs_f64();
     println!("one processor core: {rate:.0} requests a second");

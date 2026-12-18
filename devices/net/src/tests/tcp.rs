@@ -614,3 +614,130 @@ fn what_ends_it_is_said_only_to_those_who_know_us() {
     assert!(!tcp.has_last_word());
     assert_eq!(tcp.next(1, 1 << 16).flags, 0);
 }
+
+/// Nobody knew the way for a moment when we wanted to acknowledge something. After that
+/// has worked, the other side may be silent for as long as it likes.
+#[test]
+fn silence_is_fine_when_nothing_is_open() {
+    let mut world = connected();
+    // Until nobody has anything left to say.
+    let end = world.now + SECOND;
+    world.until(2, |world| world.now > end);
+    let now = world.now;
+    let side = &mut world.sides[0];
+    let (_, theirs) = side.tcp.numbers();
+    side.tcp.has_no_way(now);
+    // Something that does not fit has to be answered.
+    let odd = Segment { flags: RST, sequence: theirs.wrapping_add(9), ..Segment::NOTHING };
+    side.tcp.receive(now, &odd, &[], &mut side.ring_in);
+    assert_eq!(side.tcp.next(now, 1 << 16).flags, ACK);
+    world.until(70, |world| world.now > now + 60 * SECOND);
+    assert_eq!(world.sides[0].tcp.state(), State::Established);
+}
+
+/// The last word of a connection cannot be sent. Then it must not wait for ever.
+#[test]
+fn a_last_word_without_a_way_is_given_up() {
+    let mut world = connected();
+    let now = world.now;
+    let tcp = &mut world.sides[0].tcp;
+    tcp.abort();
+    tcp.has_no_way(now);
+    tcp.has_no_way(now + SECOND);
+    assert!(tcp.has_last_word());
+    tcp.has_no_way(now + 4 * SECOND);
+    assert!(!tcp.has_last_word());
+}
+
+/// Both have everything, but all acknowledgements got lost, so both repeat their data.
+/// What they answer must not look like an old packet to the other one.
+#[test]
+fn both_can_repeat_their_data_at_the_same_time() {
+    let mut world = connected();
+    for side in &mut world.sides {
+        side.wants.extend([7; 5 * LIMIT as usize]);
+    }
+    world.step(500);
+    world.cable.lost = 1000;
+    let end = world.now + 900_000;
+    world.until(1, |world| world.now > end);
+    assert!(world.is_complete());
+    assert!(world.sides.iter().all(|side| side.tcp.flying() > 0));
+    world.cable.lost = 0;
+    let time = world.until(40, |world| world.sides.iter().all(|side| side.tcp.flying() == 0));
+    assert!(time < 2 * SECOND, "{time}");
+    assert!(world.sides.iter().all(|side| side.tcp.state() == State::Established));
+}
+
+/// A late packet offers room from a time when less had been acknowledged. RFC 9293
+/// section 3.10.7.4 says not to believe it.
+#[test]
+fn a_late_packet_offers_no_room() {
+    let mut world = connected();
+    let now = world.now;
+    let side = &mut world.sides[0];
+    let (ours, theirs) = side.tcp.numbers();
+    let data = [0; 3 * LIMIT as usize];
+    side.tcp.write(&mut side.ring_out, &data);
+    while side.tcp.next(now, 1 << 16).flags != 0 {}
+    let mut hear = |sequence: u32, acknowledged, window| {
+        let seg = Segment { flags: ACK, sequence, acknowledged, window, ..Segment::NOTHING };
+        side.tcp.receive(now, &seg, b"data", &mut side.ring_in);
+    };
+    // It took two packets and has no more room. This repeats some data, so its own number
+    // is lower than that of the one which was sent before it and comes after it.
+    hear(theirs, ours.wrapping_add(2 * LIMIT), 0);
+    hear(theirs.wrapping_add(4), ours, 3 * LIMIT);
+    side.tcp.write(&mut side.ring_out, &data);
+    let mut sent = 0;
+    loop {
+        let seg = side.tcp.next(now, 1 << 16);
+        if seg.flags == 0 {
+            break;
+        }
+        sent += seg.length;
+    }
+    assert_eq!(sent, 0);
+}
+
+/// Readers that stop and go on, writers with any amount of data, both calling at once,
+/// networks that get narrower, and every kind of cable. `CHOS_NET_CABLES` is how many.
+#[test]
+fn every_kind_of_cable_and_reader_works() {
+    let count = std::env::var("CHOS_NET_CABLES").map_or(2000, |count| count.parse().unwrap());
+    for seed in 0..count {
+        let mut random = Random(seed * 7919);
+        let cable = Cable {
+            lost: random.below(60),
+            repeated: random.below(60),
+            late: random.below(200),
+            delay: 100 + random.below(40_000),
+        };
+        let rooms = [0; 2].map(|_| 1 << (12 + random.below(6)));
+        let lengths = [0; 2].map(|_| 1 + random.below(120_000) as usize);
+        let mut world = World::new(cable, rooms, lengths, seed);
+        for side in &mut world.sides {
+            side.knows_reports = random.below(4) > 0;
+            side.knows_scale = random.below(4) > 0;
+        }
+        if random.below(5) == 0 {
+            world.sides[1].tcp.connect(SECOND, random.next() as u32, LIMIT);
+        }
+        let start = world.now;
+        while !world.is_complete() {
+            for side in &mut world.sides {
+                if random.below(100) == 0 {
+                    side.reads = random.below(3) > 0;
+                }
+                if random.below(3000) == 0 {
+                    side.tcp.use_smaller(400 + random.below(1000) as u32);
+                }
+            }
+            world.step(300 + random.below(700));
+            assert!(world.now - start < 60 * SECOND, "seed {seed}: {:?}", world.sides[0].tcp);
+        }
+        world.check();
+        world.sides.iter_mut().for_each(|side| side.reads = true);
+        world.until(200, World::is_closed);
+    }
+}

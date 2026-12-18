@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use chos_abi::call::{Call, Status};
 use chos_abi::capability::{Issuer, Rights};
 use chos_abi::message::Message;
-use chos_abi::ring::sealed::{Receiver, Sender};
+use chos_abi::ring::sealed::{Receiver, Sealed, Sender};
 
 use crate::random::block;
 use crate::sim::{Chance, bytes, check_tables, empty_kernel, empty_pool, fresh, run};
@@ -549,6 +549,33 @@ fn cancelling_without_end_does_not_keep_others_waiting() {
 }
 
 #[test]
+fn a_look_at_some_waiting_requests_goes_on_with_the_others_next_time() {
+    let mut os = Os::new(16);
+    let limits = Limits { waits: 8, ..LIMITS };
+    let program = os.begin(&limits);
+    // Seven that wait for something that never comes, and the last for a moment only.
+    for id in 1000..1008 {
+        let mut request = Message::new(id, Call::Wait as u32, [0; 3]);
+        request.time_limit_us = if id == 1007 { 10 } else { 0 };
+        assert_eq!(os.send(program, &request), None);
+    }
+    os.kernel.set_clock(10);
+    let mut replies = [Sealed::EMPTY; 2];
+    for round in 1..=4 {
+        let done = os.kernel.answer(&mut os.run, program, 2, &[], &mut replies);
+        assert_eq!((done.polled, done.replies), (2, (round == 4) as u32));
+    }
+    assert_eq!(replies[0].message.id, 1007);
+    // Once something comes, every one of them hears of it.
+    os.kernel.introduce(0, program, 5).unwrap();
+    let mut heard = 0;
+    for _ in 0..4 {
+        heard += os.kernel.answer(&mut os.run, program, 2, &[], &mut replies).replies;
+    }
+    assert_eq!((heard, os.kernel.waiting(program)), (7, 0));
+}
+
+#[test]
 fn tasks_without_code_do_not_cost_others_their_turn() {
     let mut os = Os::new(16);
     let ports: [Port; 2] = Default::default();
@@ -761,6 +788,22 @@ fn a_restored_kernel_does_not_repeat_its_random_numbers() {
     // Even if someone goes back to the copy and forgets to begin a new run.
     copy(&saved, &mut os.kernel);
     draw(&mut os);
+}
+
+#[test]
+fn random_numbers_do_not_run_out() {
+    let mut os = Os::new(16);
+    let mut seen = std::collections::HashSet::new();
+    // At a million a second, one program gets this far in little more than an hour.
+    for made in [0, u32::MAX as u64 - 5] {
+        os.run.made = made;
+        for _ in 0..20 {
+            for number in os.call(0, Call::Random, 0, [0; 3]).unwrap().1 {
+                assert!(seen.insert(number), "the same number twice");
+            }
+        }
+        assert!(os.kernel.seed(&mut os.run, 0, &fresh(&mut Chance::new(4)).seeds[0]));
+    }
 }
 
 #[test]

@@ -34,6 +34,8 @@ const LEAST_WAIT: u32 = 200_000;
 const LONGEST_WAIT: u64 = 60 * SECOND;
 /// The other side must answer within this time.
 const SILENCE: u64 = 30 * SECOND;
+/// If the last word cannot be sent by then, it never is.
+const LAST_WORD: u64 = 3 * SECOND;
 /// And within this time it must really have taken something that it had room for.
 const STALLED: u64 = 120 * SECOND;
 /// An acknowledgement may wait this long for data to travel with.
@@ -651,10 +653,12 @@ impl Tcp {
         } else if same || news {
             self.repeats = self.repeats.saturating_add(1);
         }
-        // A packet that acknowledges more was sent later, even if it only repeats data.
+        // A packet that acknowledges more was sent later, even if it only repeats data. One
+        // that acknowledges less is old, and so is the room it offers.
         let is_newer = is_news
-            || after(seg.sequence, self.window_seq)
-            || (seg.sequence == self.window_seq && !after(self.window_ack, number));
+            || (number == self.unanswered
+                && (after(seg.sequence, self.window_seq)
+                    || (seg.sequence == self.window_seq && !after(self.window_ack, number))));
         if is_newer {
             if self.timer == Timer::Room && window > 0 && window != self.window {
                 self.timer = Timer::Off;
@@ -1036,6 +1040,9 @@ impl Tcp {
     pub fn has_no_way(&mut self, now: u64) {
         if self.asked == 0 {
             self.asked = now.max(1);
+        } else if self.say_reset && now.saturating_sub(self.asked) > LAST_WORD {
+            // Otherwise it would keep its place for as long as the other side is gone.
+            self.vanish();
         }
     }
 
@@ -1094,7 +1101,11 @@ impl Tcp {
         }
         let due = self.ack_at != 0 && now >= self.ack_at;
         if found.flags == 0 && (self.ack_now || due || self.has_more_room(room)) {
-            found = self.packet(now, room, self.next, 0, false);
+            // Not `next`, which goes back when data is repeated. The other side would take
+            // this for an old packet, and if it repeats data too, neither of the two would
+            // ever hear the other. But a byte that only asked for room does not count.
+            let number = earlier(self.highest, self.unanswered.wrapping_add(self.window));
+            found = self.packet(now, room, number, 0, false);
             self.ack_now = false;
         }
         found
@@ -1147,6 +1158,9 @@ impl Tcp {
             if self.asked == 0 {
                 self.asked = now.max(1);
             }
+        } else if self.highest == self.unanswered {
+            // Nothing that has to be answered is open, whatever it took to send this.
+            self.asked = 0;
         }
         found.acknowledged = self.next_in;
         found.window = self.offer(room);
@@ -1200,6 +1214,17 @@ impl Tcp {
     /// True if this only waits for late packets and has nothing more to say.
     pub fn only_waits(&self, now: u64) -> bool {
         self.state == State::TimeWait && !self.may_send(now, 0)
+    }
+
+    /// True if the other side has everything, and our program wants nothing more. Only
+    /// its goodbye is missing, and some never say it.
+    pub fn only_lacks_goodbye(&self) -> bool {
+        self.state == State::FinWait2 && self.is_deaf
+    }
+
+    /// True until both sides have got everything and said goodbye, or one has given up.
+    pub fn is_unfinished(&self) -> bool {
+        self.say_reset || !matches!(self.state, State::Closed | State::TimeWait)
     }
 
     /// Fills the next hole.

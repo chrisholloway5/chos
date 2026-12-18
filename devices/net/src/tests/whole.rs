@@ -461,7 +461,7 @@ fn changed_frames_do_no_harm() {
     }
 }
 
-fn change(random: &mut Random, frame: &[u8]) -> Vec<u8> {
+pub fn change(random: &mut Random, frame: &[u8]) -> Vec<u8> {
     let mut frame = frame.to_vec();
     if frame.len() < 20 {
         return frame;

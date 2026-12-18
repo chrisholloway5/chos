@@ -11,14 +11,14 @@ use crate::network::{CONNECTIONS, Error, IpAddress};
 use crate::packet::{Envelope, outer, read_tcp};
 use crate::tcp::{ACK, RST, SYN, Segment};
 
-const SERVER: IpAddress = IpAddress::v4(10, 77, 0, 11);
+pub const SERVER: IpAddress = IpAddress::v4(10, 77, 0, 11);
 
-fn good(_: &mut Random, frame: Vec<u8>, arriving: &mut Vec<Vec<u8>>) {
+pub fn good(_: &mut Random, frame: Vec<u8>, arriving: &mut Vec<Vec<u8>>) {
     arriving.push(frame);
 }
 
 /// A connection that has carried a few bytes both ways.
-fn connected(pair: &mut Pair) -> [crate::Handle; 2] {
+pub fn connected(pair: &mut Pair) -> [crate::Handle; 2] {
     let server = pair.pcs[1].net.listen(TESTER, OPEN).unwrap();
     let client = pair.pcs[0].net.connect(TESTER, SERVER, OPEN).unwrap();
     let mut done = [false; 2];
@@ -123,7 +123,7 @@ fn a_closed_port_rests_before_somebody_else_gets_it() {
 }
 
 /// A packet to our PC from a made-up computer behind the router.
-fn knock(pc: &Pc, from: IpAddress, from_port: u16, seg: &Segment) -> Vec<u8> {
+pub fn knock(pc: &Pc, from: IpAddress, from_port: u16, seg: &Segment) -> Vec<u8> {
     let to = pc.net.addresses().iter().find(|own| own.address.is_v4()).unwrap().address;
     let envelope = Envelope { from_card: router::CARD, to_card: pc.bus.address, from, to };
     let mut frame = vec![0; 1514];
@@ -132,7 +132,8 @@ fn knock(pc: &Pc, from: IpAddress, from_port: u16, seg: &Segment) -> Vec<u8> {
     frame
 }
 
-const HELLO: Segment = Segment { flags: SYN, sequence: 1000, window: 60_000, ..Segment::NOTHING };
+pub const HELLO: Segment =
+    Segment { flags: SYN, sequence: 1000, window: 60_000, ..Segment::NOTHING };
 
 /// Thousands knock and never say another word, while one real visitor wants to come in.
 #[test]

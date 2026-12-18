@@ -36,12 +36,13 @@ pub struct Run<'a> {
     pub(crate) world: World<'a>,
     number: u64,
     /// Blocks made in this run.
-    made: u32,
+    pub(crate) made: u64,
     /// One bit for each source it has heard from.
     sources: u32,
 }
 
-/// What a block is for, as its counter. So no two uses can get the same block.
+/// What a block is for, in the low byte of its counter. So no two uses can get the same
+/// block.
 const DRAW: u32 = 0;
 const BEGIN: u32 = 1;
 /// Plus the number of the source.
@@ -127,7 +128,7 @@ impl Kernel {
     /// Mixes in new randomness. It adds to what is there, so a bad source does no harm
     /// as long as another one is good. Returns false if it cannot be any good.
     pub fn seed(&mut self, run: &mut Run, source: usize, seed: &[u32; 8]) -> bool {
-        if source >= SOURCES || looks_broken(seed) || run.made == u32::MAX {
+        if source >= SOURCES || looks_broken(seed) {
             return false;
         }
         self.mix(run, seed, SEED + source as u32);
@@ -151,17 +152,18 @@ impl Kernel {
 
     /// Makes a block and replaces the key. Returns the rest of the block.
     fn next_block(&mut self, run: &mut Run, purpose: u32) -> [u32; 6] {
-        let nonce = [run.number as u32, (run.number >> 32) as u32, run.made];
+        let nonce = [run.number as u32, (run.number >> 32) as u32, run.made as u32];
+        // The rest of the count goes above the purpose, so that it never starts again.
+        let counter = purpose | ((run.made >> 32) as u32) << 8;
         run.made += 1;
-        let made = block(&self.key, purpose, &nonce);
+        let made = block(&self.key, counter, &nonce);
         self.key = [made[0], made[1], made[2], made[3], made[4], made[5], made[6], made[7]];
         [made[8], made[9], made[10], made[11], made[12], made[13]]
     }
 
     /// 24 bytes nobody can guess. `None` if this run has not heard from enough sources.
     pub(crate) fn draw(&mut self, run: &mut Run) -> Option<[u64; 3]> {
-        // After four billion blocks the count would start again. The next run goes on.
-        if run.sources.count_ones() < ENOUGH || run.made == u32::MAX {
+        if run.sources.count_ones() < ENOUGH {
             return None;
         }
         let [a, b, c, d, e, f] = self.next_block(run, DRAW);

@@ -19,7 +19,7 @@ pub const LEVELS: usize = 4;
 /// How long a piece should take at most.
 pub const PIECE_US: u64 = 20;
 /// The least a piece is charged. A turn that runs an empty piece takes the GPU about
-/// 3 us, so without this, tiny pieces would take the machine for nothing.
+/// 2 us, so without this, tiny pieces would take the machine for nothing.
 pub const LEAST_US: u64 = 5;
 /// The exit code of a task that was stopped from outside, for example because the
 /// memory with its code was taken away.
@@ -314,15 +314,17 @@ impl Kernel {
         self.queue_task(index);
     }
 
+    /// The waiting task that `wake_one` looks at next.
+    pub(crate) fn next_to_wake(&self) -> Option<usize> {
+        let later = self.waiting_tasks & (u64::MAX << self.wake_from);
+        let from = if later != 0 { later } else { self.waiting_tasks };
+        if from == 0 { None } else { Some(from.trailing_zeros() as usize) }
+    }
+
     /// Looks at one waiting task, a different one each time. It wakes up if there is
     /// something to read, if that can never happen, or if its time is up.
     fn wake_one(&mut self) {
-        if self.waiting_tasks == 0 {
-            return;
-        }
-        let later = self.waiting_tasks & (u64::MAX << self.wake_from);
-        let from = if later != 0 { later } else { self.waiting_tasks };
-        let index = from.trailing_zeros() as usize;
+        let Some(index) = self.next_to_wake() else { return };
         self.wake_from = (index as u32 + 1) % TASKS as u32;
         let Task { program, wait_handle, deadline, .. } = self.tasks[index];
         if !self.is_running(program as usize) {

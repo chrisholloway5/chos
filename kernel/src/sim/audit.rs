@@ -4,7 +4,7 @@ use chos_abi::capability::Handle;
 
 use super::model::{Dying, Held, Model, State, Thing};
 use crate::kernel::Kernel;
-use crate::pages::{DIRTY, HELD, OWNED, UNUSED};
+use crate::pages::{DIRTY, OWNED, UNUSED};
 use crate::program::{ENDING, NONE};
 use crate::table::{DEAD, FREE, Kind, LIVE, RETIRED, index_of, object};
 use crate::{GIFTS, GUESTS, PROGRAMS, ROWS, TASKS, at, link, task};
@@ -77,22 +77,30 @@ pub fn count(kernel: &Kernel) -> Result<Held, String> {
         match block.state as u32 {
             UNUSED => free += 1,
             state => {
-                let is_dirty = state == DIRTY || state == HELD;
-                check!(state == OWNED || is_dirty, "page {page} belongs to no block");
-                dirty += is_dirty as usize;
+                check!(state == OWNED || state == DIRTY, "page {page} belongs to no block");
+                dirty += (state == DIRTY) as usize;
                 held.pages[block.owner as usize] += size as u32;
                 held.page_taken[page..page + size].fill(true);
             }
         }
         page += size;
     }
-    let (mut next, mut listed) = (kernel.pages.dirty_first, 0);
-    while next != 0 {
-        let state = kernel.pages.pages[at(next)].state as u32;
-        check!(state == DIRTY || state == HELD, "page {next} is not dirty");
-        listed += 1;
-        check!(listed <= dirty, "a dirty block is listed twice");
-        next = kernel.pages.pages[at(next)].next;
+    let mut listed = 0;
+    let lines = [
+        (kernel.pages.dirty_first, kernel.pages.dirty_last),
+        (kernel.pages.held_first, kernel.pages.held_last),
+    ];
+    for (first, end) in lines {
+        let (mut next, mut last) = (first, 0);
+        while next != 0 {
+            let state = kernel.pages.pages[at(next)].state as u32;
+            check!(state == DIRTY, "page {next} is not dirty");
+            listed += 1;
+            check!(listed <= dirty, "a dirty block is listed twice");
+            last = next;
+            next = kernel.pages.pages[at(next)].next;
+        }
+        check!(last == end, "a line of dirty blocks ends in the wrong place");
     }
     check!(listed == dirty, "{dirty} dirty blocks, but {listed} are listed");
     let mut listed = 0;

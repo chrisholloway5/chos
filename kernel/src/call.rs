@@ -79,6 +79,9 @@ impl Kernel {
     ///
     /// If not, the request is waiting, and its one answer comes later. A program that
     /// has ended gets no answer, and nothing is done for it.
+    ///
+    /// If [`reaches_others`] says so, there must be a fence before the program can see the
+    /// reply. [`Kernel::answer`] has one.
     pub fn submit(
         &mut self,
         run: &mut Run,

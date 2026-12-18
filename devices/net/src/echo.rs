@@ -122,7 +122,7 @@ impl Echo {
 /// Sends a ping back as it came.
 fn answer<C: Cable>(link: &mut Link<C>, ip: &Outer, kind: u8, rest: &[u8]) {
     if link.own.has(ip.to)
-        && let Some(envelope) = link.envelope(ip.to, ip.from)
+        && let Some(envelope) = link.answer(ip.to, ip.from)
     {
         link.send_echo(&envelope, kind, rest);
     }

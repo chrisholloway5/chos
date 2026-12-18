@@ -12,4 +12,6 @@ pub mod ring;
 
 /// Raised whenever a shared format changes. Once the loader, helper and OS are
 /// separate files (Phase 1), each must check it before touching shared memory.
-pub const ABI_VERSION: u32 = 1;
+///
+/// 2: the kernel's queues are sealed, and there are `HandleClose` and `Random`.
+pub const ABI_VERSION: u32 = 2;

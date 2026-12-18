@@ -28,6 +28,8 @@ const ALIAS: u32 = 5;
 const AAAA: u32 = 28;
 /// One name may stand for another, but not more often than this.
 const ALIASES: u32 = 8;
+/// A name may go on somewhere else, and there go on somewhere else again.
+const JUMPS: u32 = 4;
 
 const TRIES: u32 = 5;
 const WAIT_US: u64 = 1_500_000;
@@ -314,10 +316,11 @@ fn skip_name(message: &[u8], mut at: usize) -> Option<usize> {
 
 /// A name may go on somewhere before itself. Finds where its next real part is.
 fn follow(message: &[u8], mut at: usize) -> Option<usize> {
-    // Only ever backwards, so this ends.
+    let mut jumps = 0;
     while at + 1 < message.len() && message[at] >= 192 {
         let to = (two(message, at) & 0x3fff) as usize;
-        if to >= at {
+        jumps += 1;
+        if to >= at || jumps > JUMPS {
             return None;
         }
         at = to;
@@ -327,10 +330,16 @@ fn follow(message: &[u8], mut at: usize) -> Option<usize> {
 
 /// Compares two names in a message. Large and small letters are the same.
 fn is_same_name(message: &[u8], mut a: usize, mut b: usize) -> bool {
-    // No name has more parts than this, even if it is made to go in circles.
-    for _ in 0..=NAME / 2 {
+    // No name is longer than this, even if it is made to go in circles. Without this limit,
+    // one answer could keep a thread of a GPU busy for far too long.
+    let mut left = NAME;
+    while left > 0 {
         let (Some(x), Some(y)) = (follow(message, a), follow(message, b)) else { return false };
         let length = message[x] as usize;
+        if length + 1 > left {
+            return false;
+        }
+        left -= length + 1;
         if message[y] as usize != length || x.max(y) + 1 + length > message.len() {
             return false;
         }
@@ -456,6 +465,40 @@ mod tests {
                 bytes(&mut random),
             ];
             ask(random.below(2) == 0, &records);
+        }
+    }
+
+    /// Names made so that comparing two of them takes as long as it can. A thread of a GPU
+    /// is much slower than this and must not be busy for long.
+    #[test]
+    fn an_answer_made_to_be_slow_is_not() {
+        // The first record comes after 12 bytes and the question, and its text 12 later.
+        let text = 12 + 5 + 4 + 12;
+        // 63 letters, and then the same again and again.
+        let mut endless = vec![63];
+        endless.extend([b'a'; 63]);
+        endless.extend([0xc0, text]);
+        let mut circles = vec![record(b"\xc0\x0c", 5, &endless)];
+        circles.extend((0..100).map(|_| record(&[0xc0, text], 5, &[0xc0, text])));
+        // The question's name, but only after hundreds of jumps.
+        let (mut jumps, mut at, mut last) = (Vec::new(), text as usize, 12);
+        for _ in 0..4 {
+            let mut chain = Vec::new();
+            for _ in 0..120 {
+                chain.extend([0xc0 | (last >> 8) as u8, last as u8]);
+                (last, at) = (at, at + 2);
+            }
+            jumps.push(record(b"\xc0\x0c", 16, &chain));
+            at += 12;
+        }
+        let name = [0xc0 | (last >> 8) as u8, last as u8];
+        jumps.extend((0..40).map(|_| record(&name, 5, &name)));
+        for records in [circles, jumps] {
+            let start = std::time::Instant::now();
+            for _ in 0..5000 {
+                assert!(ask(false, &records).is_empty());
+            }
+            assert!(start.elapsed().as_millis() < 1000, "{:?}", start.elapsed());
         }
     }
 }

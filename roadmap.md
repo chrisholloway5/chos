@@ -6,7 +6,16 @@ Built from the owner's plan. Facts were checked on 18 December 2026.
 
 **Who does what:** Claude writes the OS. The owner makes the decisions and does anything that needs hands on the PC.
 
-**Status:** Phase 0 is built and passing. Next is Phase 1.
+**Status, 18 December 2026:** Phases 0 to 2 pass in virtual PCs and in short runs on the card. Parts of Phases 4, 6 and 9 were built early, because they can be tested without touching the real PC. The parts are not joined into one system yet, and **nothing has started on the real PC**. Phase 3 is next, and it needs [things from the owner](#what-we-need-from-the-owner).
+
+| Built and tested | What is missing |
+|---|---|
+| [Boot loader](docs/boot.md), which checks signatures | It stops after the copy, and works in a virtual PC only |
+| [Kernel core](docs/kernel.md) on the GPU | Its tasks run test work, not real programs |
+| Desktop with seven [programs](docs/programs.md) on the GPU | It is a window in Windows. Files are lost when it closes |
+| Drivers for NVMe, SATA, USB, sound and wired network | Virtual hardware only. This PC's own network cards have none |
+| Our own network code on the GPU | No real network yet |
+| [Firewall](docs/firewall.md), [services](docs/services.md) and [driver manager](docs/drivers.md) | They decide, but nothing carries it out yet |
 
 ## How it fits together
 
@@ -56,7 +65,7 @@ Each phase ends with a test. We don't move on until it passes. The target number
 - [x] Write a one-page trust statement: what we trust and what we don't ([trust.md](docs/trust.md))
 - [x] Fix the formats everything depends on: messages, capability handles and a first list of system calls ([formats.md](docs/formats.md))
 - [x] Prove that Rust on the GPU can answer system calls
-- [ ] Agree what "built like Linux" means. Our working answer: open source, small replaceable parts, a command line, and a name for every resource
+- [x] Agree what "built like Linux" means: the best of both, as one system ([design-rules.md](docs/design-rules.md))
 
 **Done when:** one command builds everything and runs an empty test. From Windows: `wsl -d Ubuntu-24.04 -- ./check.sh`
 
@@ -66,25 +75,42 @@ Each phase ends with a test. We don't move on until it passes. The target number
 
 No risk to the real machine.
 
-- [ ] Start from UEFI, using [Limine](https://github.com/limine-bootloader/limine) first and our own loader later
-- [ ] Read the OS image from an NVMe partition on a virtual disk
-- [ ] Copy it through RAM into a stand-in for VRAM and check it arrived intact
-- [ ] Refuse any drive that is not on an approved list
+- [x] Start from UEFI with our own loader. We skipped Limine, because ours worked from the start
+- [x] Read the OS image from an NVMe partition on a virtual disk
+- [x] Copy it through RAM into a stand-in for VRAM and check it arrived intact
+- [x] Refuse any drive that is not on an approved list
+- [x] Refuse any image without two valid signatures, or older than the lowest version allowed
 
 **Done when:** it loads a correct image 100 times in a row and refuses the wrong drive.
+
+**Result, 18 December 2026:** passed. 100 of 100 images loaded correctly, and all 43 good and bad starts ended as they should.
 
 ### Phase 2: First OS core on the GPU
 
 Short runs only, because Windows [resets a GPU that looks frozen for two seconds](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/timeout-detection-and-recovery).
 
-- [ ] Message queues in and out of the GPU
-- [ ] A memory allocator for VRAM
-- [ ] A simple scheduler that works in small, batched steps
-- [ ] Capabilities: unforgeable handles that say exactly what a program may touch
-- [ ] A first rough speed measurement, with the PC idle and busy
-- [ ] A simulator that tests the message and capability rules under crashes and lost messages
+- [x] Message queues in and out of the GPU
+- [x] A memory allocator for VRAM
+- [x] A simple scheduler that works in small, batched steps
+- [x] Capabilities: unforgeable handles that say exactly what a program may touch
+- [x] Random numbers that nobody can guess
+- [x] A first rough speed measurement, with the PC idle and busy
+- [x] A simulator that tests the message and capability rules under crashes and lost messages
 
 **Done when:** one million requests complete with none lost, and made-up or expired handles are all refused.
+
+**Result, 18 December 2026:** passed. 1.2 million requests gave the same replies on the GPU as on the processor, and made-up, cancelled and expired handles were refused.
+
+Speed for an empty request, under WSL and with memory error correction off:
+
+| Who asks | Median |
+|---|---|
+| A program on the GPU, PC otherwise idle | 2.1 microseconds |
+| A program on the processor, PC otherwise idle | 3.2 microseconds |
+| A program on the processor, beside 7 that mostly wait | about 8.5 microseconds |
+| A program on the processor, beside 7 busy ones | about 17.5 microseconds |
+
+**The last figure is above Phase 3's limit of 10.** One kernel needs almost a microsecond for each request. Many small kernels working as one are far faster in total: 1,024 of them handle about 36 million requests a second. But ordinary programs can't reach them yet. That comes before Phase 3 is judged.
 
 ### Phase 3: Prove it on the real card
 
@@ -96,6 +122,8 @@ Short runs only, because Windows [resets a GPU that looks frozen for two seconds
 - [ ] Run two programs side by side and check that neither can read the other's memory, with and without NVIDIA's driver. We found nobody who has shown this without the driver
 - [ ] Turn on the card's memory error correction before measuring
 - [ ] Practise clean shutdowns and restarts
+- [ ] Let programs use many kernel groups, so a busy PC stays fast
+- [ ] Measure the electricity used when nothing is happening. The kernel never stops, so it may have to learn to rest
 
 **Done when:**
 - an empty request takes 3 microseconds or less (a [server card manages 2.2](https://github.com/NVIDIA/gdrcopy))
@@ -112,6 +140,8 @@ Short runs only, because Windows [resets a GPU that looks frozen for two seconds
 - [ ] System calls, with Linux-style files, processes and permissions
 - [ ] Microkernel layout: drivers and services sit outside the kernel and can be restarted
 - [ ] Saved copies of kernel state in RAM
+- [ ] Join the [services](docs/services.md) and [driver manager](docs/drivers.md) to the kernel
+- [ ] Decide what gives way when memory runs out
 
 **Done when:** several GPU programs run together, each stays within its limits, and a crashed service restarts without stopping the rest.
 
@@ -121,6 +151,8 @@ Short runs only, because Windows [resets a GPU that looks frozen for two seconds
 
 - [ ] Our own loader starts the card, first in a virtual machine, then on the bare PC
 - [ ] The helper fences the GPU with the IOMMU, the hardware that limits which memory a device can reach
+- [ ] Choose what runs virtual PCs, because Phase 8 and some drivers need it ([forgotten.md](docs/forgotten.md))
+- [ ] Look after the processor: temperatures, fans, power button
 - [ ] Each program gets its own GPU address space, using what Phase 3 proved
 - [ ] Move to newer NVIDIA firmware before running anyone else's code. The open start-up code we would learn from uses an older version
 
@@ -133,6 +165,10 @@ Short runs only, because Windows [resets a GPU that looks frozen for two seconds
 - [ ] Keyboard, mouse, wired network and sound, with the driver logic on the GPU where possible
 - [ ] Screen: the GPU draws the picture and the simplest working output shows it
 - [ ] A command line
+- [ ] Drivers for this PC's own parts ([hardware.md](docs/hardware.md))
+- [ ] The [firewall](docs/firewall.md) judges every packet from the first one
+- [ ] Passwords, and encryption of the drive
+- [ ] File sharing with Windows and Linux PCs
 
 **Done when:** you can boot, log in, edit and save a file, restart, and find it still there.
 
@@ -143,6 +179,8 @@ A frozen GPU can't restart itself, so the helper watches for a heartbeat.
 - [ ] Recover in order: restart the service, restart the OS from saved state, reload the firmware cleanly, reboot, cut the power
 - [ ] Avoid the normal PCI reset, because a [known firmware bug](https://lkml.iu.edu/2605.3/09508.html) can leave this generation of card dead until a reboot
 - [ ] Keep two full copies of the OS, so a failed update boots the old one
+- [ ] Signed updates, with the master key kept off this PC
+- [ ] Secure Boot, installing, removing and backing up
 
 **Done when:** at least 95 of 100 forced crashes recover without a reboot, no saved data is lost, a broken update never stops the PC booting, and the OS runs for 7 days without a hang.
 
@@ -151,6 +189,8 @@ A frozen GPU can't restart itself, so the helper watches for a heartbeat.
 - [ ] The program runner: a small Linux virtual machine on the processor, started, limited and stopped by the OS. Microsoft [took the same route with WSL 2](https://learn.microsoft.com/en-us/windows/wsl/compare-versions)
 - [ ] Windows programs through Wine and Proton inside it
 - [ ] Their files, windows and clipboard connected to our desktop
+- [ ] One place to install and remove programs
+- [ ] Work networks: Active Directory and Entra ID ([work-network.md](docs/work-network.md))
 
 **Done when:** your 10 chosen Linux programs work, and at least 7 of your 10 Windows programs do.
 
@@ -158,9 +198,12 @@ A frozen GPU can't restart itself, so the helper watches for a heartbeat.
 
 ### Phase 9: The Windows feel
 
-- [ ] Taskbar, start menu, window snapping, Alt+Tab, tray and settings, drawn by the GPU
-- [ ] File manager, terminal, text editor and image viewer
-- [ ] Our own name, icons and artwork. We copy how Windows behaves, not its logos, icons or fonts
+- [x] Taskbar, start menu, window snapping, Alt+Tab and settings, drawn by the GPU
+- [x] File manager, terminal, text editor, calculator and task manager
+- [ ] The other programs and system tools in [programs.md](docs/programs.md)
+- [ ] A text description for everything on screen, then a screen reader
+- [ ] Icons for what runs in the background, beside the clock
+- [x] Our own icons and artwork. We copy how Windows behaves, not its logos, icons or fonts
 
 **Done when:** a regular Windows user completes 12 everyday tasks without help, and you can use it for a full day.
 

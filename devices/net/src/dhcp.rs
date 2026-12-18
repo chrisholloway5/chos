@@ -246,6 +246,8 @@ impl Dhcp {
             }
         } else if said.kind == NAK && may_speak {
             self.start(now);
+            // It may say no every time, and nobody should ask without a break.
+            self.next_at = now + SECOND;
         } else if said.kind == ACK && may_speak && can_be_used(lease, said.mask) && said.life > 0 {
             self.changed |= self.stage != Stage::Bound || *lease != self.lease;
             self.lease = *lease;
