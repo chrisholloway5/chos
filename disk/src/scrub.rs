@@ -158,6 +158,11 @@ struct After {
     lost: u64,
 }
 
+/// Only contents have one copy. Block 0 is a head, so the first address may be 0.
+fn copies(addr: &[u64; 2]) -> usize {
+    if addr[1] == 0 { 1 } else { 2 }
+}
+
 impl<const F: usize> Disk<F> {
     /// Begins to check everything on the drive. With `repair` not 0, bad copies are written
     /// again from the good ones. See [`Disk::check_report`].
@@ -195,8 +200,8 @@ impl<const F: usize> Disk<F> {
         let mut waiting = 0;
         for i in 0..self.scrub.count as usize {
             let Probe { addr, check, level, mapped, .. } = self.scrub.list[i];
-            for addr in addr {
-                if addr != 0 && self.probe(addr, &check, level)? == NONE {
+            for copy in 0..copies(&addr) {
+                if self.probe(addr[copy], &check, level)? == NONE {
                     waiting += 1;
                 }
             }
@@ -253,17 +258,15 @@ impl<const F: usize> Disk<F> {
         let Probe { addr, file, level, mapped, .. } = *probe;
         let mut frames = [NONE; 2];
         let mut good = [false; 2];
-        for copy in 0..2 {
-            if addr[copy] != 0 {
-                frames[copy] = self.lookup(Kind::Probe, addr[copy], self.epoch);
-                if frames[copy] == NONE {
-                    return; // Two pointers to the same place. It was judged already.
-                }
-                good[copy] = self.is_good_probe(frames[copy]);
-                self.scrub.report.checked += 1;
-                if mapped != 0 && !self.is_marked(addr[copy]) {
-                    self.scrub.report.wrong += 1;
-                }
+        for copy in 0..copies(&addr) {
+            frames[copy] = self.lookup(Kind::Probe, addr[copy], self.epoch);
+            if frames[copy] == NONE {
+                return; // Two pointers to the same place. It was judged already.
+            }
+            good[copy] = self.is_good_probe(frames[copy]);
+            self.scrub.report.checked += 1;
+            if mapped != 0 && !self.is_marked(addr[copy]) {
+                self.scrub.report.wrong += 1;
             }
         }
         let mut mending = NONE;
