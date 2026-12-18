@@ -6,6 +6,7 @@ use chos_disk::{
     Act, BLOCK_BYTES, Block, OUTBOX, PARTS, Request, State, WORDS, hash_join, hash_part,
 };
 use chos_disk::{Part, Sum};
+use cuda_device::debug::globaltimer;
 use cuda_device::{cuda_module, kernel, thread};
 
 use crate::player::{Files, Player, pattern};
@@ -44,6 +45,9 @@ pub struct Mail {
     pub mark: u32,
     /// 1 to close and 2 to save when the player is done. 3 to save now.
     pub wish: u32,
+    /// How long the last `decide` ran on the GPU, and the longest one, in nanoseconds.
+    pub took: u64,
+    pub longest: u64,
 }
 
 impl Mail {
@@ -141,8 +145,13 @@ pub mod gpu {
     ) {
         // SAFETY: the caller promises it.
         let (disk, player, mail) = unsafe { (&mut *disk, &mut *player, &mut *mail) };
+        let start = globaltimer();
         // SAFETY: as above.
         mail.turn(disk, player, unsafe { &*answers });
+        mail.took = globaltimer().wrapping_sub(start);
+        if mail.took > mail.longest {
+            mail.longest = mail.took;
+        }
     }
 
     /// Hashes the blocks that `decide` has listed. Four threads share one block, and the

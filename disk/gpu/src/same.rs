@@ -3,8 +3,9 @@
 
 use std::collections::HashMap;
 use std::error::Error;
+use std::path::Path;
 
-use chos_disk::{Act, Block, OUTBOX, Request};
+use chos_disk::{Act, BLOCK_BYTES, Block, OUTBOX, Request};
 
 use crate::card::{Card, now};
 use crate::kernels::Mail;
@@ -37,23 +38,92 @@ impl Memory {
 
 pub fn run(turns: u64, seed: u64) -> Result<(), Box<dyn Error>> {
     let mut card = Card::new()?;
+    let mut drive = Memory(HashMap::new());
+    let mut tally = Tally::default();
+    both(&mut card, &mut drive, BLOCKS, turns, seed, true, &mut tally)?;
+    tally.print(&mut card);
+    Ok(())
+}
+
+/// The same with drives that were made to do harm, by `disk-sim bad-drives`. A file holds
+/// the size of the drive, and then each block with its number.
+pub fn bad(turns: u64, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let mut card = Card::new()?;
+    let mut tally = Tally::default();
+    let mut count = 0;
+    for entry in std::fs::read_dir(folder)? {
+        let file = std::fs::read(entry?.path())?;
+        let (size, rest) = file.split_first_chunk::<8>().ok_or("a drive without a size")?;
+        let mut drive = Memory(HashMap::new());
+        for one in rest.as_chunks::<{ 8 + BLOCK_BYTES }>().0 {
+            let (number, bytes) = one.split_first_chunk::<8>().ok_or("a block is cut off")?;
+            let mut block = Box::new([0; 1024]);
+            for (word, four) in block.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                *word = u32::from_le_bytes(*four);
+            }
+            drive.0.insert(u64::from_le_bytes(*number), block);
+        }
+        count += 1;
+        both(&mut card, &mut drive, u64::from_le_bytes(*size), turns, count, false, &mut tally)?;
+    }
+    print!("{count} bad drives: ");
+    tally.print(&mut card);
+    Ok(())
+}
+
+#[derive(Default)]
+struct Tally {
+    operations: u64,
+    turns: u64,
+    writes: u64,
+    reads: u64,
+}
+
+impl Tally {
+    fn print(&self, card: &mut Card) {
+        let Tally { operations, turns, writes, reads } = self;
+        println!(
+            "{operations} operations in {turns} turns, {writes} blocks written and {reads} read: \
+             the GPU does the same as the processor, byte for byte. One thread decided for {:.1} \
+             ms at most, and the longest turn took {:.1} ms",
+            card.mail().longest as f64 / 1e6,
+            card.longest.as_secs_f64() * 1e3
+        );
+    }
+}
+
+/// `make`: begins with a new file system. Otherwise the drive may be damaged.
+fn both(
+    card: &mut Card,
+    drive: &mut Memory,
+    blocks: u64,
+    turns: u64,
+    seed: u64,
+    make: bool,
+    tally: &mut Tally,
+) -> Result<(), Box<dyn Error>> {
     let mut disk = zeroed::<Files>();
     let mut player = zeroed::<Player>();
     (player.kind, player.seed, player.goal) = (kind::MIXED, seed, u64::MAX);
+    player.rough = !make as u32;
     let mut mail = zeroed::<Mail>();
     let mut data: Vec<Block> = (0..OUTBOX).map(|_| Block::empty()).collect();
-    let mut drive = Memory(HashMap::new());
 
     let random = [seed as u32, 2, 3, 4];
-    card.start(BLOCKS, random, true)?;
+    card.start(blocks, random, make)?;
     card.play(&player)?;
-    disk.format(BLOCKS, random, now()).map_err(|error| format!("{error:?}"))?;
-    let (mut writes, mut reads) = (0u64, 0u64);
+    card.mail().request_count = 0;
+    let begun = if make {
+        disk.format(blocks, random, now())
+    } else {
+        disk.open(blocks, random[0], now(), 0)
+    };
+    begun.map_err(|error| format!("{error:?}"))?;
     for turn in 0..turns {
-        if turn % 1000 == 999 {
+        if make && turn % 1000 == 999 {
             // As after a power cut: nothing is in memory, and what was not saved is gone.
-            card.start(BLOCKS, [turn as u32, 0, 0, 0], false)?;
-            disk.open(BLOCKS, turn as u32, now(), 0).map_err(|error| format!("{error:?}"))?;
+            card.start(blocks, [turn as u32, 0, 0, 0], false)?;
+            disk.open(blocks, turn as u32, now(), 0).map_err(|error| format!("{error:?}"))?;
             (mail.request_count, card.mail().request_count) = (0, 0);
         }
         for mail in [&mut *mail, card.mail()] {
@@ -97,8 +167,8 @@ pub fn run(turns: u64, seed: u64) -> Result<(), Box<dyn Error>> {
             if a.act == Act::Write && its_data[i].words != data[i].words {
                 return Err(wrong("the bytes to write"));
             }
-            writes += (a.act == Act::Write) as u64;
-            reads += (a.act == Act::Read) as u64;
+            tally.writes += (a.act == Act::Write) as u64;
+            tally.reads += (a.act == Act::Read) as u64;
         }
         let answers = |mail: &Mail| {
             let Mail { state, trouble, player_error, done, sum, changes, safe_changes, .. } = *mail;
@@ -107,7 +177,11 @@ pub fn run(turns: u64, seed: u64) -> Result<(), Box<dyn Error>> {
         if answers(its) != answers(&mail) {
             return Err(wrong("the answers"));
         }
+        tally.turns += 1;
         if mail.player_error != 0 || mail.trouble != 0 {
+            if !make {
+                break; // It noticed, and has stopped.
+            }
             return Err(format!("turn {turn}: error {} {}", mail.player_error, mail.trouble).into());
         }
         // One drive is enough, because both write the same.
@@ -118,11 +192,6 @@ pub fn run(turns: u64, seed: u64) -> Result<(), Box<dyn Error>> {
             }
         }
     }
-    println!(
-        "{} operations in {turns} turns, {writes} blocks written and {reads} read: the GPU does \
-         the same as the processor, byte for byte. The longest turn took {:.1} ms",
-        mail.done,
-        card.longest.as_secs_f64() * 1e3
-    );
+    tally.operations += mail.done;
     Ok(())
 }
