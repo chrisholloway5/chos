@@ -207,6 +207,26 @@ impl<const F: usize> Disk<F> {
         Ok(())
     }
 
+    /// Asks for the leaves after the one with this key, so that reading on does not have to
+    /// wait for each of them.
+    pub(crate) fn leaves_ahead(&mut self, root: &Pointer, key: &Key) -> Result<(), Error> {
+        const LEAVES: usize = 12;
+        let path = self.descend(root, key)?;
+        if path.depth < 2 {
+            return Ok(());
+        }
+        let (above, slot) = (path.frame[path.depth - 2], path.slot[path.depth - 2]);
+        for next in slot + 1..self.blocks[above as usize].count().min(slot + 1 + LEAVES) {
+            let block = &self.blocks[above as usize];
+            let pointer = Pointer::load(block, block.item(next).value);
+            match self.node(&pointer) {
+                Ok(_) | Err(Error::Later) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
     // ---- Changing ----
 
     /// A number that was never used before, also not by a save that was cut off.

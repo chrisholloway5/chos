@@ -863,6 +863,7 @@ impl<const F: usize> Disk<F> {
         let root = self.ask(id)?;
         let first = offset / BLOCK_BYTES as u64;
         let end = offset.saturating_add(count as u64).div_ceil(BLOCK_BYTES as u64);
+        self.leaves_ahead(&root, &body_key(id.number, first))?;
         let mut near = self.nowhere();
         for number in first..end.min(first + crate::cache::OUTBOX as u64) {
             match self.find_contents(&root, id, number, &mut near) {
