@@ -69,7 +69,8 @@ pub fn run(turns: u64, seed: u64) -> Result<(), Box<dyn Error>> {
                 disk.block_mut(mail.requests[i].frame).words = data[i].words;
             }
         }
-        mail.turn(&mut disk, &mut player);
+        let answers = mail.answers;
+        mail.turn(&mut disk, &mut player, &answers);
         for job in 0..mail.hash_count as usize {
             disk.do_job(job);
         }

@@ -370,7 +370,7 @@ impl<const F: usize> Disk<F> {
 
     // ---- Contents of files ----
 
-    fn active_runs(&self) -> u32 {
+    pub(crate) fn active_runs(&self) -> u32 {
         let mut count = 0;
         for run in &self.runs {
             count += (run.file != 0) as u32;

@@ -32,6 +32,8 @@ const SCRATCH: usize = 8192;
 pub const CHUNK: usize = 60 * 4096;
 /// Calls for a large file in one turn.
 const CHUNKS: usize = 16;
+/// How many are asked for before they are needed.
+const AHEAD: u64 = 64;
 
 /// A part of a frame for many threads to fill or to check. `at` is its place in the file.
 #[derive(Clone, Copy)]
@@ -58,6 +60,8 @@ pub struct Player {
     pub most: u64,
     /// After this many of [`Disk::changes`], `done` operations were complete.
     pub changes: u64,
+    /// The part of a large file that was asked for last.
+    pub ahead: u64,
     pub folder: Id,
     pub file: Id,
     pub ids: [Id; 32],
@@ -377,7 +381,14 @@ impl Player {
             return Err(Error::Later);
         }
         let at = self.done * CHUNK as u64;
-        disk.read_ahead(self.file, at + CHUNK as u64, 16 * CHUNK);
+        // Asks for the next part early, so that the drive always has something to do.
+        if self.ahead <= self.done {
+            self.ahead = self.done + 1;
+        }
+        if self.ahead < self.done + AHEAD {
+            disk.read_ahead(self.file, self.ahead * CHUNK as u64, CHUNK);
+            self.ahead += 1;
+        }
         let used = disk.plan_read(ADMIN, self.file, at, CHUNK, &mut self.pieces)?;
         self.list_jobs(at, used);
         Ok(())
