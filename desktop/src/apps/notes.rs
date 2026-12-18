@@ -48,7 +48,7 @@ const LAST_COLOUR: u32 = COLOUR + COLOURS - 1;
 /// How long after a change a note is written to its file.
 const SAVE_MS: u32 = 600;
 
-const START: &[u8] = b"Colour: ";
+const START: [u8; 8] = *b"Colour: ";
 /// The longest first line, with its end.
 const HEAD: usize = 24;
 
@@ -248,7 +248,7 @@ const fn paper_colour(colour: u32, dark: bool) -> u32 {
 /// The colour that the first line names, and how many bytes that line takes. Without such a
 /// line the note is yellow.
 fn read_head(text: &[u8]) -> (u32, usize) {
-    if !starts_with(text, START) {
+    if !starts_with(text, &START) {
         return (0, 0);
     }
     let mut end = START.len();
@@ -374,7 +374,7 @@ fn save(state: &mut Desktop, slot: u32) -> bool {
 
 fn write(files: &mut Files, home: Id, me: &mut State) -> Result<(), Error> {
     let mut head = Text::<HEAD>::new();
-    head.add(START);
+    head.add(&START);
     head.add(colour_name(me.colour).bytes());
     head.push(b'\n');
     let size = head.len() + me.page.bytes().len();
@@ -643,9 +643,9 @@ mod tests {
         for text in ["", "Milk", "Colour: ", "Colour: Blue", "Colour: \n", "Colour: Beige\nMilk"] {
             assert_eq!(read_head(text.as_bytes()), (0, 0), "{text}");
         }
-        assert_eq!(read_head(&[START, &[b'x'; 100]].concat()), (0, 0));
+        assert_eq!(read_head(&[&START[..], &[b'x'; 100]].concat()), (0, 0));
         for colour in 0..COLOURS {
-            let head = [START, colour_name(colour).bytes(), b"\n"].concat();
+            let head = [&START[..], colour_name(colour).bytes(), b"\n"].concat();
             assert!(head.len() <= HEAD);
             assert_eq!(read_head(&head), (colour, head.len()));
         }
