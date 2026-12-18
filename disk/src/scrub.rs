@@ -182,7 +182,15 @@ impl<const F: usize> Disk<F> {
         }
         self.step = self.step.wrapping_add(1);
         self.scrub.count = 0;
-        let after = self.gather()?;
+        let after = match self.gather() {
+            Ok(after) => after,
+            Err(Error::Later) => return Err(Error::Later),
+            // The way to all the rest of this round is gone.
+            Err(_) => {
+                self.scrub.count = 0;
+                self.after_damage()
+            }
+        };
         // Ask for all of them before waiting for any.
         let mut waiting = 0;
         for i in 0..self.scrub.count as usize {
@@ -355,6 +363,18 @@ impl<const F: usize> Disk<F> {
         Ok(after)
     }
 
+    fn after_damage(&self) -> After {
+        let round = match self.scrub.round {
+            Round::Heads => Round::Map,
+            Round::Map => Round::Snapshots,
+            Round::Snapshots => Round::Files,
+            Round::Files => Round::Books,
+            Round::Books | Round::Idle => Round::Idle,
+        };
+        let (cursor, level) = (Cursor::START, self.shape.top);
+        After { round, cursor, level, number: 0, when: 0, before: 0, wrong: 0, lost: 1 }
+    }
+
     fn gather_map(&mut self, after: &mut After) -> Result<(), Error> {
         let top = self.shape.top;
         for _ in 0..PARTS_AT_ONCE {
@@ -400,8 +420,8 @@ impl<const F: usize> Disk<F> {
     fn gather_snapshot(&mut self, after: &mut After) -> Result<(), Error> {
         if after.when == 0 {
             // The next one that is not being deleted.
-            match self.next_snapshot(after.before)? {
-                Some(next) => after.when = next.number,
+            match self.next_snapshot(after.number)? {
+                Some(next) => (after.when, after.number) = (next.number, next.number),
                 None => after.round = Round::Files,
             }
             after.cursor = Cursor::START;

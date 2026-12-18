@@ -346,7 +346,8 @@ impl<const F: usize> Disk<F> {
             && head.blocks <= self.shape.blocks
             && head.commit % HEADS == place
             && head.commit < 1 << 60
-            && head.free < head.blocks
+            && head.free <= head.blocks
+            && head.map.free as u64 == head.free.min(u32::MAX as u64)
             && head.next_id >= Id::FIRST
             && head.next_id < Id::BINS
             && head.next_serial < 1 << 62
@@ -471,8 +472,11 @@ impl<const F: usize> Disk<F> {
 
     pub(crate) fn makes_sense(&self, frame: u32) -> bool {
         let this = &self.frames[frame as usize];
-        this.kind != Kind::Node
-            || self.blocks[frame as usize].is_node(this.level, self.shape.blocks)
+        match this.kind {
+            Kind::Node => self.blocks[frame as usize].is_node(this.level, self.shape.blocks),
+            Kind::Map => self.is_map(frame),
+            _ => true,
+        }
     }
 
     // ---- Trouble ----

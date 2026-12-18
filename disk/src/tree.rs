@@ -61,6 +61,10 @@ impl<const F: usize> Disk<F> {
         if frame == NONE {
             let key = (pointer.addr[0], 0);
             let Pointer { addr, check, level, birth, .. } = *pointer;
+            if birth >= self.epoch {
+                // Those are still in memory, so this one lies. It could never be forgotten.
+                return Err(Error::Damaged);
+            }
             frame = self.read_in(Kind::Node, key, addr, check, level)?;
             self.frames[frame as usize].birth = birth;
         }

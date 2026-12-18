@@ -92,12 +92,12 @@ impl MapEntry {
         io.long(&mut self.birth);
         io.word(&mut self.free);
         io.word(&mut self.place);
+        self.place &= 1;
     }
 
     pub fn load(block: &Block, number: usize) -> Self {
         let mut entry = MapEntry { check: [0; 4], birth: 0, free: 0, place: 0 };
         entry.pass(&mut Fields::reading(block, number * Self::WORDS));
-        entry.place &= 1;
         entry
     }
 
@@ -258,6 +258,19 @@ impl Shape {
 
     pub fn is_fixed(&self, block: u64) -> bool {
         block < self.fixed || block >= self.blocks - self.fixed
+    }
+
+    /// The bits of one word of the map that are for blocks at the two ends, or after them.
+    pub fn fixed_bits(&self, region: u64, word: usize) -> u32 {
+        let from = region * REGION + 32 * word as u64;
+        if from >= self.fixed && from + 32 <= self.blocks - self.fixed {
+            return 0; // Nearly always.
+        }
+        let mut bits = 0;
+        for bit in 0..32 {
+            bits |= (self.is_fixed(from + bit) as u32) << bit;
+        }
+        bits
     }
 
     /// How many blocks below one block of the map are free when the drive is new.

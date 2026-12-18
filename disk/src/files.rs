@@ -610,10 +610,24 @@ impl<const F: usize> Disk<F> {
     pub(crate) fn entry_after(&mut self, root: &Pointer, key: &Key) -> Result<u64, Error> {
         match self.seek(root, key)? {
             Some(found) if found.item.id == key.id && found.item.kind == kind::ENTRY => {
-                Ok(self.entry_id(&found))
+                self.listed_id(root, &found)
             }
             _ => Ok(0),
         }
+    }
+
+    /// The id in an entry. The file must know the same folder and name, or a bad drive could
+    /// lead in circles.
+    fn listed_id(&mut self, root: &Pointer, entry: &Found) -> Result<u64, Error> {
+        let id = self.entry_id(entry);
+        let Some(found) = self.get_in(root, &record_key(id))? else { return Err(Error::Damaged) };
+        let record = self.record_at(&found);
+        let from = 4 * (found.item.value + RECORD_WORDS);
+        let name = &self.blocks[found.frame as usize].bytes()[from..];
+        let name = &name[..record.name_len as usize];
+        let same = same_name(name, self.blocks[entry.frame as usize].item_name(&entry.item));
+        let fits = record.parent == entry.item.id && record.place == entry.item.at && same;
+        if fits { Ok(id) } else { Err(Error::Damaged) }
     }
 
     /// Visits everything in `top`: call it with `at` set to `top`, then with each result
@@ -630,9 +644,8 @@ impl<const F: usize> Disk<F> {
                 }
                 let first = self.entry_after(&root, &entry_key(here, b"", 0))?;
                 if first != 0 {
-                    // It must know this folder too, or a bad drive could lead in circles.
-                    if self.record(&root, first)?.parent != here {
-                        return Err(Error::Damaged);
+                    if first == top.number {
+                        return Err(Error::Damaged); // It would never end.
                     }
                     return Ok(Id { number: first, when: top.when });
                 }
@@ -1094,7 +1107,12 @@ impl<const F: usize> Disk<F> {
             if self.not_cleared == Error::Damaged as u32 && !self.is_copied(id.number) {
                 return Err(Error::Damaged);
             }
-            // Old contents after the end have to go first.
+            // Old contents after the end have to go first. If nothing is going to clear them
+            // away, the drive is not as this program left it.
+            let trim = entry_key(Id::DOOMED, b"", id.number);
+            if record.trail != 0 && self.get(FILES, &trim)?.is_none() {
+                return Err(Error::Damaged);
+            }
             (self.cleaning, self.doomed_from) = (1, 0);
             return Err(Error::Later);
         }
@@ -1126,7 +1144,8 @@ impl<const F: usize> Disk<F> {
         }
         // Saving gives back what was freed, and shows what is really needed.
         let hope = self.held > 0 || self.release_count > 0 || waiting > 0;
-        if hope || self.cleaning != 0 {
+        // Others can wait for what is being cleared away, but not clearing away itself.
+        if hope || (self.cleaning != 0 && share < 4) {
             self.want_save |= hope as u32;
             return Err(Error::Later);
         }
@@ -1637,7 +1656,7 @@ impl<const F: usize> Disk<F> {
                     && (found.item.id == key.id
                         || (who.user == ADMIN && found.item.id >= Id::BINS)) =>
             {
-                Ok(Id::now(self.entry_id(&found)))
+                Ok(Id::now(self.listed_id(root, &found)?))
             }
             _ => Ok(Id::NONE),
         }

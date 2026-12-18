@@ -2,6 +2,7 @@
 //! the file system.
 
 pub mod drive;
+pub mod hostile;
 pub mod inspect;
 pub mod model;
 pub mod run;

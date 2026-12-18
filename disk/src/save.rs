@@ -110,7 +110,7 @@ impl<const F: usize> Disk<F> {
     fn rest(&mut self) -> Result<(), Error> {
         if self.read_only != 0 {
             (self.want_save, self.opened) = (0, 0);
-            return Ok(());
+            return self.check_step();
         }
         if self.want_save != 0 {
             (self.want_save, self.stage) = (0, Stage::Contents);
@@ -122,13 +122,27 @@ impl<const F: usize> Disk<F> {
             return Ok(());
         }
         self.step = self.step.wrapping_add(1);
+        match self.write_early() {
+            Ok(()) => {}
+            // There is no way to keep what a program has written. Saving would find that out
+            // too, but somebody may be waiting for it now.
+            Err(Error::Damaged) => return Err(Error::Stopped),
+            error => return error,
+        }
+        match self.clean() {
+            Ok(()) | Err(Error::Later) => self.check_step(),
+            error => error,
+        }
+    }
+
+    /// Writes contents before anybody asks to save, if there are many or if they are needed
+    /// on the drive.
+    fn write_early(&mut self) -> Result<(), Error> {
         if self.drain > 0 || self.listed(list::PAGES) > F as u32 / 8 {
             self.drain = self.drain.saturating_sub(1);
             self.write_contents()?;
         }
-        self.finish_runs()?;
-        self.clean()?;
-        self.check_step()
+        self.finish_runs()
     }
 
     fn go_on(&mut self) -> Result<(), Error> {

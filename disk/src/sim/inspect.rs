@@ -52,7 +52,8 @@ macro_rules! ensure {
     };
 }
 
-fn newest_head(drive: &Drive) -> Check<Head> {
+/// The last save that was finished, as far as the drive shows.
+pub fn newest_head(drive: &Drive) -> Check<Head> {
     let mut best = Head::empty();
     for place in 0..HEADS {
         for block in [place, drive.blocks - 1 - place] {

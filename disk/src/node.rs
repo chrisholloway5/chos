@@ -405,9 +405,12 @@ impl Block {
         use crate::files::{RECORD_WORDS, Record};
         let (at, words) = (item.value, item.value_words);
         let inside = |addr: u64, count: u64| addr > 0 && addr < last && count <= last - addr;
+        if item.kind != kind::ENTRY && item.name_len != 0 {
+            return false;
+        }
         match item.kind {
             kind::RECORD => {
-                if item.name_len != 0 || words < RECORD_WORDS || item.at != 0 {
+                if words < RECORD_WORDS || item.at != 0 {
                     return false;
                 }
                 let len = self.words[at + RECORD_WORDS - 1] as usize;
@@ -422,7 +425,7 @@ impl Block {
                 words == 3 && (name.is_empty() || check_name(name).is_ok())
             }
             kind::BODY => {
-                if words == 0 || item.name_len != 0 {
+                if words == 0 {
                     return false;
                 }
                 let count = (self.words[at] >> 8) as usize;
@@ -437,13 +440,14 @@ impl Block {
             }
             kind::SHARE => {
                 words == 4
+                    && item.id == 0
                     && self.long(at) > 0
                     && inside(item.at, self.long(at))
                     && self.long(at + 2) < 1 << 48
             }
             kind::SNAP => {
                 use crate::snapshots::SNAP_WORDS;
-                let root = words == SNAP_WORDS + NAME_MAX.div_ceil(4);
+                let root = item.id == 0 && words == SNAP_WORDS + NAME_MAX.div_ceil(4);
                 root && {
                     let pointer = Pointer::load(self, at);
                     pointer.level < LEVELS as u32
@@ -453,10 +457,12 @@ impl Block {
                 }
             }
             kind::DEAD => {
+                if words != 8 {
+                    return false;
+                }
                 let count = self.words[at + 6] as u64;
                 let second = self.long(at + 2);
-                words == 8
-                    && count > 0
+                (1..=RUN as u64).contains(&count)
                     && inside(self.long(at), count)
                     && (second == 0 || inside(second, count))
             }
