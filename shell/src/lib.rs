@@ -16,6 +16,7 @@ mod commands;
 pub mod console;
 pub mod files;
 pub mod help;
+pub mod pack;
 pub mod parse;
 pub mod pattern;
 pub mod shell;

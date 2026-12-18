@@ -75,6 +75,9 @@ pub enum Action {
     NewGame = 60,
     SameGame = 61,
     Finish = 62,
+    // For ZIP files.
+    Pack = 63,
+    Unpack = 64,
 }
 
 /// The longest menu.
@@ -133,6 +136,8 @@ impl Action {
             Action::NewGame => words!("New game"),
             Action::SameGame => words!("Start again"),
             Action::Finish => words!("Finish"),
+            Action::Pack => words!("Pack into a ZIP file"),
+            Action::Unpack => words!("Unpack"),
         }
     }
 
@@ -176,6 +181,7 @@ impl Action {
             Action::NewGame => Icon::Plus,
             Action::SameGame => Icon::Back,
             Action::Finish => Icon::Tick,
+            Action::Pack | Action::Unpack => Icon::ZipLine,
         }
     }
 

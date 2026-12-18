@@ -48,6 +48,7 @@ const NO: u32 = 0xb003;
 const FIELD: u32 = 0xb004;
 const PATH: u32 = 0xb005;
 const LIST: u32 = 0xb006;
+const MESSAGE: u32 = 0xb007;
 /// The rows of the list come after this.
 const FILES: u32 = 0x1_0000;
 
@@ -282,6 +283,10 @@ impl Picker {
             ui.widen(old, true);
             ui.close();
         }
+        if !self.message.is_empty() {
+            let strip = Picker::strip(scale, plan.list);
+            ui.add(Part::new(Widget::Note, MESSAGE, strip).with(OWN), self.message.bytes());
+        }
         let field = Part::new(Widget::Field, FIELD, plan.field).with(OWN);
         ui.add_with(field, b"Name", self.field.bytes());
         ui.add(Part::new(Widget::Button, YES, plan.yes).with(MAIN), self.yes());
@@ -291,6 +296,11 @@ impl Picker {
     fn go_up(&mut self, files: &Files) {
         let up = files.parent(self.list.folder).unwrap_or(Id::TOP);
         self.look(files, up);
+    }
+
+    /// The place of the message: at the bottom of the list, over whatever is there.
+    fn strip(scale: Scale, list: Rect) -> Rect {
+        Rect { y: list.bottom() - scale.px(30), h: scale.px(30), ..list }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -343,8 +353,7 @@ impl Picker {
             p.text(Face::Body, place, Align::Middle, words!("This folder is empty"), quiet);
         }
         if !self.message.is_empty() {
-            // At the bottom of the list, over whatever is there.
-            let strip = Rect { y: plan.list.bottom() - p.px(30), h: p.px(30), ..plan.list };
+            let strip = Picker::strip(p.scale, plan.list);
             p.fill(strip, 0, p.colour(Role::Menu));
             let inside = Rect { x: strip.x + p.px(16), w: strip.w - p.px(32), ..strip };
             p.text(Face::Body, inside, Align::Left, self.message.bytes(), text);

@@ -32,7 +32,7 @@ fn covered(d: &Desk, at: u32) -> bool {
 fn a_minefield_is_played_with_the_mouse() {
     let mut d = desk(1);
     d.open_app(App::Mines);
-    assert!(d.sees("Right-click sets a flag."));
+    assert!(d.sees("Right-click or F sets a flag."));
     assert!((0..81).all(|at| covered(&d, at)));
     // A flag, and away again. No menu may open.
     let last = square(&d, 80);

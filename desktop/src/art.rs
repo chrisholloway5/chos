@@ -148,7 +148,7 @@ pub fn parts(icon: u32) -> &'static [Part] {
 }
 
 /// One more than the highest number of an icon.
-const NUMBERS: usize = 116;
+const NUMBERS: usize = 117;
 const INK: u32 = 0xff8296b2;
 const TOOTH: u32 = 0xff61738c;
 const KEY: u32 = 0xfff4fcf8;
@@ -823,6 +823,23 @@ icons! {
         dot(12.0, 12.0, 5.0),
         line(12.0, 12.0, 12.0, 20.4).weight(2.2),
         line(9.4, 20.4, 14.6, 20.4).weight(1.8),
+    ]
+
+    /// [`Icon::Zip`] as an outline, for menus.
+    ZipLine = 116 [
+        line(3.0, 17.5, 3.0, 6.0),
+        line(3.0, 6.0, 4.5, 4.5),
+        line(4.5, 4.5, 8.0, 4.5),
+        line(8.0, 4.5, 10.0, 7.0),
+        line(10.0, 7.0, 19.5, 7.0),
+        line(19.5, 7.0, 21.0, 8.5),
+        line(21.0, 8.5, 21.0, 17.5),
+        line(21.0, 17.5, 19.5, 19.0),
+        line(19.5, 19.0, 4.5, 19.0),
+        line(4.5, 19.0, 3.0, 17.5),
+        line(14.5, 7.0, 14.5, 10.0),
+        line(14.5, 12.0, 14.5, 12.5),
+        line(13.0, 15.0, 16.0, 15.0),
     ]
 }
 

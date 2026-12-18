@@ -4,7 +4,7 @@ wait 20
 open Mine Finder
 wait 20
 see Small, 10 mines
-see Right-click sets a flag.
+see Right-click or F sets a flag.
 shot 01-new
 # The middle square opens a part of the field.
 key Enter
