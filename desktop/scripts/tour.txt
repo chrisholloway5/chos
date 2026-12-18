@@ -6,9 +6,9 @@ wait 1000
 move 700 420
 shot 01-desktop
 
-# Open two apps from their icons.
-double Settings
-double About this PC
+# Open two apps from the start menu.
+open settings
+open about
 see Kept in memory only. Shutting down erases them
 move 1200 780
 shot 02-two-windows
@@ -45,6 +45,8 @@ shot 08-alt-tab
 release Alt
 
 # Choose with the keyboard: dark, another accent colour and another wallpaper.
+key Tab
+key Tab
 key Right
 key Tab
 key Right

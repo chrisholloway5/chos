@@ -86,7 +86,18 @@ const COMMANDS: &[&str] = &[
     "true",
     "false",
     "nonsense",
+    "describe",
+    "notify",
     "A=b",
+    "zip -r a.zip",
+    "zip big",
+    "unzip -l",
+    "unzip -o a.zip -d",
+    "tar cf b.tar",
+    "tar -czf c.tgz",
+    "tar xvf",
+    "tar -xkf b.tar -C",
+    "tar tf",
 ];
 
 const WORDS: &[&str] = &[
@@ -101,6 +112,10 @@ const WORDS: &[&str] = &[
     "a\\b",
     "c.txt",
     "notes.txt",
+    "a.zip",
+    "big.zip",
+    "b.tar",
+    "c.tgz",
     "Documents",
     "Music/a",
     ".",
@@ -445,5 +460,6 @@ fn how_long_the_slowest_step_takes() {
 fn sizes_are_what_the_notes_say() {
     let mib = |bytes: usize| bytes.div_ceil(1 << 20);
     println!("{} {}", size_of::<Files>(), size_of::<Terminal>());
-    assert_eq!((mib(size_of::<Files>()), mib(size_of::<Terminal>())), (1, 4));
+    // The contents of files have a size of their own, see `BLOCKS`.
+    assert_eq!((mib(crate::files::CONTENTS), mib(size_of::<Terminal>())), (1, 4));
 }

@@ -22,6 +22,15 @@ pub struct Date {
 /// Times after the year 9999 show as the end of that year.
 const LAST: u64 = 253_402_300_799;
 
+/// The number of days from 1 January 1970 to a date from that day on. The other way round
+/// from [`date`].
+pub fn days(year: u32, month: u32, day: u32) -> u32 {
+    // A year that starts on 1 March, as below.
+    let (year, index) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let leaps = year / 4 - year / 100 + year / 400;
+    365 * year + leaps + (153 * index + 2) / 5 + day - 1 - 719_468
+}
+
 /// `zone` is how many minutes the local time is ahead of UTC.
 pub fn date(seconds: u64, zone: i32) -> Date {
     let capped = if seconds > LAST { LAST } else { seconds };

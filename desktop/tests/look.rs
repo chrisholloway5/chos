@@ -8,25 +8,27 @@ use chos_desktop::event::key;
 use chos_desktop::font::{self, Font};
 use chos_desktop::geom::Rect;
 use chos_desktop::list::{Bin, CROWDED, Form, List, Shape};
+use chos_desktop::pictures::Store;
 use chos_desktop::shade::shade;
 use chos_desktop::state::{NONE, Popup, Spot, WINDOWS};
 use chos_desktop::theme::{ACCENTS, TINTS};
-use common::{Desk, centre, zeroed};
+use common::{Desk, built, centre, zeroed};
 
 /// Colours single pixels of a picture, by going through every shape.
 struct Eye {
     font: Font<'static>,
     all: Vec<Bin>,
+    store: Box<Store>,
 }
 
 impl Eye {
     fn new() -> Eye {
         let all = vec![Bin { count: CROWDED, ..Bin::EMPTY }; 60 * 34];
-        Eye { font: Font::new(font::file()), all }
+        Eye { font: Font::new(font::file()), all, store: zeroed() }
     }
 
     fn see(&self, list: &List, x: i32, y: i32) -> u32 {
-        shade(list, &self.all, &self.font, x, y) & 0xff_ffff
+        shade(list, &self.store, &self.all, &self.font, x, y) & 0xff_ffff
     }
 }
 
@@ -218,7 +220,7 @@ fn small_copies_of_all_windows_fit_in_the_switcher() {
     for (width, height) in [(1920, 1080), (2560, 1440), (1280, 800)] {
         let mut d = Desk::new(width, height);
         for i in 0..WINDOWS {
-            d.open_app(App::ALL[i % App::ALL.len()]);
+            d.open_app(built()[i % built().len()]);
         }
         let count = d.count;
         assert!(count >= 10);
@@ -280,12 +282,20 @@ fn names_appear_over_the_taskbar() {
         let place = common::script::find(d.look_at(), words);
         place.is_ok_and(|(_, y)| y > bar.y - 60 && y < bar.y)
     };
-    for app in App::ALL {
+    for app in built() {
+        // A program that is not pinned has a button while it is open.
+        let pinned = d.is_pinned(app);
+        if !pinned {
+            d.open_app(app);
+        }
         let name = String::from_utf8(app.name().bytes().to_vec()).unwrap();
         d.go((800, 300));
         assert!(!hint(&mut d, &name), "{name} is there without the pointer");
-        d.go(centre(d.bar_button(app as u32 + 1)));
+        d.go(centre(d.task_button(app)));
         assert!(hint(&mut d, &name), "{name} is missing");
+        if !pinned {
+            d.close_app(app);
+        }
     }
     // Not on top of an open menu.
     let last = centre(d.bar_button(1));
@@ -341,4 +351,30 @@ fn the_bin_shows_whether_it_is_empty() {
     d.key(key::DOWN);
     d.key(key::DELETE);
     assert!(shows(&mut d, Icon::FullBin) && !shows(&mut d, Icon::EmptyBin));
+}
+
+/// Where this text begins, from back to front. Only plain letters.
+fn begins(list: &List, words: &str) -> Vec<i32> {
+    let codes: Vec<u8> = words.bytes().map(|b| b - b' ').collect();
+    list.shapes[..list.count as usize]
+        .iter()
+        .filter(|s| s.form == Form::Text && s.count as usize == codes.len())
+        .filter(|s| list.codes[s.first as usize..][..codes.len()] == codes)
+        .map(|s| s.area[0] as i32)
+        .collect()
+}
+
+#[test]
+fn the_head_of_a_column_is_right_above_its_words() {
+    for (app, head, word) in
+        [(App::Services, "Name", "notifications"), (App::Schedule, "Name", "recycle-bin")]
+    {
+        let mut d = Desk::new(1600, 900);
+        d.start_services();
+        d.open_app(app);
+        let list = d.look_at();
+        let (heads, words) = (begins(list, head), begins(list, word));
+        assert!(!heads.is_empty() && !words.is_empty(), "{app:?}: {heads:?} {words:?}");
+        assert_eq!(heads[0], words[0], "{app:?}");
+    }
 }

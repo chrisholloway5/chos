@@ -1,0 +1,109 @@
+# ZIP files: packed and unpacked from Files, in their own window and in the Terminal.
+wait 20
+open terminal
+wait 20
+enter help | cat > help.txt
+enter echo Dear all, here are the pictures. > Documents/letter.txt
+enter cat help.txt help.txt help.txt help.txt help.txt help.txt help.txt help.txt > long.txt
+enter cat long.txt long.txt long.txt long.txt long.txt long.txt long.txt > Documents/longer.txt
+finish
+# The Terminal, with both kinds of files.
+time pack in the Terminal
+enter zip one.zip Documents long.txt
+finish
+see Documents/longer.txt
+enter unzip -l one
+finish
+see long.txt
+time unpack in the Terminal
+enter unzip one -d out && cat out/Documents/letter.txt
+finish
+see here are the pictures.
+time a tar.gz file
+enter tar czf two.tar.gz Documents && tar tf two.tar.gz
+finish
+see Documents/letter.txt
+shot 01-terminal
+enter rm -r out
+key Alt+F4
+# From Files, with the keyboard alone.
+key Super+E
+wait 20
+key Down
+key Down
+key Shift+F10
+wait 20
+see Pack into a ZIP file
+not Unpack
+shot 02-menu
+click Pack into a ZIP file
+time pack from Files
+wait 20
+finish
+wait 20
+see Documents.zip
+see Packed 2 files into
+see longer.txt
+shot 03-list
+key Down
+key Down
+see Unpack this one
+key Enter
+time unpack one
+finish
+wait 20
+see Unpacked 1 file to the folder Documents (2).
+shot 04-one
+click Show folder
+wait 20
+see Documents (2)
+key Alt+F4
+click Unpack all
+wait 20
+finish
+wait 20
+see Unpacked 2 files to the folder Documents (3).
+click Open
+wait 20
+see Cancel
+shot 05-choose
+key Escape
+wait 20
+see Unpacked 2 files
+key Alt+F4
+# A file that is no archive, and the dark theme.
+open terminal
+enter echo nothing > bad.zip; start bad.zip
+finish
+wait 20
+see This is not a ZIP or tar file
+key Alt+F4
+key Alt+F4
+# While it works, the owner can do something else. The bell tells when it is done.
+type t
+key Shift+F10
+wait 20
+click Unpack
+open calculator
+finish
+wait 20
+see Unpacked two.tar.gz
+shot 06-told
+key Alt+F4
+open zip
+wait 20
+see longer.txt
+key Alt+F4
+# Dark and large, in the smallest window.
+click 1480 876
+open Settings
+wait 20
+click 150%
+key Alt+F4
+open terminal
+enter start one.zip
+finish
+wait 20
+see Documents/longer.txt
+shot 07-large
+key Alt+F4

@@ -124,8 +124,17 @@ name = "chos-desktop"
 version = "0.1.0"
 dependencies = [
  "chos-abi",
+ "chos-firewall",
+ "chos-services",
  "chos-shell",
  "libm",
+]
+
+[[package]]
+name = "chos-firewall"
+version = "0.1.0"
+dependencies = [
+ "chos-abi",
 ]
 
 [[package]]
@@ -134,11 +143,20 @@ version = "0.1.0"
 dependencies = [
  "chos-abi",
  "chos-desktop",
+ "chos-shell",
  "cuda-core",
  "cuda-device",
  "cuda-host",
  "minifb",
  "png",
+ "x11-dl",
+]
+
+[[package]]
+name = "chos-services"
+version = "0.1.0"
+dependencies = [
+ "chos-abi",
 ]
 
 [[package]]

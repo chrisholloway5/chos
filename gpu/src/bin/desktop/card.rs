@@ -2,6 +2,7 @@
 //! fetches the finished picture. It knows nothing about windows or buttons.
 
 use std::error::Error;
+use std::ffi::CStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,10 +10,12 @@ use chos_abi::ring::{Ring, SendError, Sender};
 use chos_desktop::event::{Event, Kind};
 use chos_desktop::font;
 use chos_desktop::list::{Bin, List, tiles};
+use chos_desktop::machine;
 use chos_desktop::state::{NAME, SCREEN_MAX, State};
 use cuda_core::{CudaContext, CudaStream, DeviceBuffer, LaunchConfig, PinnedHostBuffer, sys};
 
 use crate::kernels::{BLOCK, Desk, Note, kernels};
+use crate::translate;
 
 pub struct Card {
     module: kernels::LoadedModule,
@@ -37,6 +40,10 @@ pub struct Card {
     pub last: Duration,
     pub name: String,
     pub memory_mib: u32,
+    /// Where the card is in the PC, such as `0000:01:00.0`. Empty if that is not known.
+    pub place: String,
+    /// How many groups of cores it has.
+    units: Option<u64>,
 }
 
 /// How long the parts of one frame took.
@@ -54,13 +61,25 @@ impl Card {
     pub fn start(width: i32, height: i32) -> Result<Self, Box<dyn Error>> {
         let context = CudaContext::new(0)?;
         let stream = context.default_stream();
-        let module = kernels::load(&context)?;
+        let module = translate::load(&context)?;
         let [w, h] = SCREEN_MAX;
         let pixels = (w * h) as usize;
         let bins = (tiles(w) * tiles(h)) as usize * size_of::<Bin>();
         let mut bytes = 0;
         // SAFETY: `bytes` is a valid place for the answer.
         let failed = unsafe { sys::cuDeviceTotalMem_v2(&mut bytes, context.cu_device()) };
+        let mut place = [0u8; 32];
+        // SAFETY: it is told how much room there is for the answer.
+        let no_place = unsafe {
+            let at = place.as_mut_ptr().cast();
+            sys::cuDeviceGetPCIBusId(at, place.len() as i32, context.cu_device())
+        };
+        let place = CStr::from_bytes_until_nul(&place).ok().filter(|_| no_place == 0);
+        let mut units = 0;
+        /// `CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT` in NVIDIA's `cuda.h`.
+        const UNITS: u32 = 16;
+        // SAFETY: `units` is a valid place for the answer.
+        let no_units = unsafe { sys::cuDeviceGetAttribute(&mut units, UNITS, context.cu_device()) };
         let mut card = Card {
             module,
             input: PinnedHostBuffer::zeroed(&context, size_of::<Ring>())?,
@@ -78,6 +97,8 @@ impl Card {
             last: Duration::ZERO,
             name: context.device_name()?,
             memory_mib: if failed == 0 { (bytes >> 20) as u32 } else { 0 },
+            place: place.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+            units: if no_units == 0 { Some(units as u64) } else { None },
         };
         assert!(card.input.as_ptr().cast::<Ring>().is_aligned());
         assert!(card.note.as_ptr().cast::<Note>().is_aligned());
@@ -102,6 +123,7 @@ impl Card {
         let mut events = vec![
             Event::new(Kind::CardMemory, self.memory_mib, 0, 0),
             Event::new(Kind::OurMemory, ours.div_ceil(1024) as u32, 0, 0),
+            machine::number_event(machine::UNITS, self.units.unwrap_or(machine::UNKNOWN)),
         ];
         let name = &self.name.as_bytes()[..self.name.len().min(NAME)];
         for (i, part) in name.chunks(8).enumerate() {
@@ -141,6 +163,9 @@ impl Card {
     pub fn step(&mut self) -> Result<Note, Box<dyn Error>> {
         loop {
             let note = self.step_once()?;
+            for number in 0..note.jobs {
+                self.work(number, note.threads)?;
+            }
             if note.more == 0 {
                 return Ok(note);
             }
@@ -171,6 +196,21 @@ impl Card {
         let note = unsafe { *self.note.as_ptr().cast::<Note>() };
         self.stale |= note.draw != 0;
         Ok(note)
+    }
+
+    /// Does something to a whole picture, with one thread for each pixel.
+    fn work(&mut self, number: u32, threads: u32) -> Result<(), Box<dyn Error>> {
+        let start = Instant::now();
+        let desk = self.desk.cu_deviceptr() as *mut Desk;
+        let screen = self.pixels.cu_deviceptr() as *const u32;
+        // SAFETY: all memory lives as long as `self`, and this waits until the GPU is done.
+        unsafe {
+            let threads = LaunchConfig::for_num_elems(threads);
+            self.module.work(&self.stream, threads, desk, number, screen, &self.font)?;
+        }
+        self.stream.synchronize()?;
+        self.slowest = self.slowest.max(start.elapsed());
+        Ok(())
     }
 
     /// Handles waiting input, then colours and fetches the picture if it changed.
@@ -223,32 +263,63 @@ impl Card {
         &self.picture.as_slice()[..(note.width * note.height) as usize]
     }
 
-    /// Copies a part of `Desk` out of video memory.
+    /// Copies the first `len` bytes of a part of `Desk` out of video memory. The rest is zero.
     ///
     /// # Safety
-    /// `at` must be where a `T` starts in `Desk`, and all zero bytes a valid `T`.
-    unsafe fn fetch<T>(&self, at: usize) -> Result<Box<T>, Box<dyn Error>> {
+    /// `at` must be where a `T` starts in `Desk`, all zero bytes a valid `T`, and `len` not
+    /// more than its size.
+    unsafe fn fetch<T>(&self, at: usize, len: usize) -> Result<Box<T>, Box<dyn Error>> {
         // SAFETY: the caller promises that this is a `T`, and it has no pointers.
         unsafe {
             let mut copy = Box::<T>::new_zeroed().assume_init();
-            let from = self.desk.cu_deviceptr() + at as u64;
-            let stream = self.stream.cu_stream();
-            cuda_core::memory::memcpy_dtoh_async(&mut *copy, from, size_of::<T>(), stream)?;
-            self.stream.synchronize()?;
+            self.copy(at, std::slice::from_raw_parts_mut((&raw mut *copy).cast(), len))?;
             Ok(copy)
         }
     }
 
-    /// What the desktop on the GPU remembers now, for the tests.
+    fn copy(&self, at: usize, to: &mut [u8]) -> Result<(), Box<dyn Error>> {
+        assert!(at + to.len() <= size_of::<Desk>());
+        // SAFETY: both sides have this many bytes, and this waits for the copy to end.
+        unsafe {
+            let from = self.desk.cu_deviceptr() + at as u64;
+            let (start, stream) = (to.as_mut_ptr(), self.stream.cu_stream());
+            cuda_core::memory::memcpy_dtoh_async(start, from, to.len(), stream)?;
+        }
+        self.stream.synchronize()?;
+        Ok(())
+    }
+
+    /// What the desktop on the GPU remembers now, for the tests. The contents of files and
+    /// pictures are left out, see [`Card::part`].
     pub fn state(&self) -> Result<Box<State>, Box<dyn Error>> {
-        // SAFETY: that is where the state is.
-        unsafe { self.fetch(std::mem::offset_of!(Desk, state)) }
+        // SAFETY: that is where the state is, and it is longer than that.
+        unsafe { self.fetch(std::mem::offset_of!(Desk, state), State::CONTENTS) }
+    }
+
+    /// Some bytes of the state, for those.
+    pub fn part(&self, at: usize, len: usize) -> Result<Vec<u8>, Box<dyn Error>> {
+        let mut bytes = vec![0; len];
+        self.copy(std::mem::offset_of!(Desk, state) + at, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    /// Changes some bytes of the state, for tests with damaged files.
+    pub fn change(&self, at: usize, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
+        let at = std::mem::offset_of!(Desk, state) + at;
+        assert!(at + bytes.len() <= size_of::<Desk>());
+        // SAFETY: both sides have this many bytes, and this waits for the copy to end.
+        unsafe {
+            let (to, stream) = (self.desk.cu_deviceptr() + at as u64, self.stream.cu_stream());
+            cuda_core::memory::memcpy_htod_async(to, bytes.as_ptr(), bytes.len(), stream)?;
+        }
+        self.stream.synchronize()?;
+        Ok(())
     }
 
     /// The shapes and words of the last picture, for scripts.
     pub fn list(&self) -> Result<Box<List>, Box<dyn Error>> {
         // SAFETY: that is where the list is.
-        unsafe { self.fetch(std::mem::offset_of!(Desk, list)) }
+        unsafe { self.fetch(std::mem::offset_of!(Desk, list), size_of::<List>()) }
     }
 }
 

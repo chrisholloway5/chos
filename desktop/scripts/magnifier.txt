@@ -1,0 +1,57 @@
+# Magnifier: following the pointer and the typing mark, in several steps, in front of everything.
+screen 1600 900
+wait 1000
+open editor
+type Small words are hard to read.
+key Enter
+type These are larger.
+key Super+=
+see 200%
+shot 01-opened
+# The typing mark, with more zoom.
+key Super+= 2
+see 400%
+key Up
+key Home
+shot 02-typing
+# The pointer, in the corners and on the Magnifier itself.
+move 1 1
+shot 03-corner
+move 1599 899
+shot 04-other-corner
+move 1300 200
+shot 05-itself
+move 500 430
+# Up to eight times, and not more.
+key Super+= 9
+see 800%
+shot 06-most
+key Super+- 5
+see 300%
+# It stays in front of the start menu, and shows what is chosen there.
+key Super
+key Down 2
+shot 07-start
+key Escape
+
+# Large letters in the dark, and the mouse on its buttons.
+open settings
+click Personalise
+key Tab
+key Right
+key Tab
+key Tab
+key Right
+key Right
+key Tab
+shot 08-large-dark
+key Alt+F4
+key Super+Escape
+wait 300
+not 300%
+key Super+=
+see 300%
+screen 640 480
+shot 09-small
+open tasks
+key Alt+F4

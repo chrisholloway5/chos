@@ -15,7 +15,9 @@
 //! click 100 200       all three; also: right, double
 //! click New folder    the same, where these words are on the screen. `move` too
 //! wheel -2            turn the wheel by notches; below zero is away from you
-//! key Enter           press and release a key. `key Ctrl+Shift+Z` works too
+//! wheel 1 30          the same, 30 times
+//! key Enter           press and release a key. `key Ctrl+Shift+Z` works too, and
+//!                     `key Right 5` does it five times
 //! hold Alt            press a key; `release Alt` lets go of it
 //! type hello          type text
 //! enter hello         type text, then press Enter
@@ -23,6 +25,10 @@
 //! see milk            the picture must have this text somewhere
 //! not milk            it must not
 //! shot name           save a picture
+//! seed 7              choose which cards and mines come next
+//! machine card-busy 350      a number about the PC outside, see `machine.rs`
+//! processor Some Name 9      the name of its processor
+//! captured            the picture of the screen that was asked for is ready
 //! end                 the desktop must have shut down by now
 //! ```
 
@@ -31,6 +37,16 @@ use std::error::Error;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{ASCII, EXTRA};
 use chos_desktop::list::{Form, List};
+use chos_desktop::machine;
+
+/// The clock in scripts: 09:41:00 on 18 December 2026, one hour ahead of UTC.
+const SCRIPT_SECONDS: i32 = (20_805 * 24 * 60 + 8 * 60 + 41) * 60;
+const SCRIPT_ZONE: i32 = 60;
+
+/// Time passing in a script, `ms` after its start.
+pub fn tick(ms: u32) -> Event {
+    Event::new(Kind::Tick, ms, SCRIPT_SECONDS + (ms / 1000) as i32, SCRIPT_ZONE)
+}
 
 /// What to do with the mouse once the place is known.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,10 +87,14 @@ fn texts(list: &List) -> impl Iterator<Item = (String, (i32, i32))> {
         })
 }
 
+/// The middle of every text that says exactly this, from back to front.
+pub fn all(list: &List, words: &str) -> Vec<(i32, i32)> {
+    texts(list).filter(|(text, _)| text.trim() == words).map(|(_, place)| place).collect()
+}
+
 /// The middle of the frontmost text that says exactly this.
 pub fn find(list: &List, words: &str) -> Result<(i32, i32), Box<dyn Error>> {
-    let found = texts(list).filter(|(text, _)| text.trim() == words).last();
-    Ok(found.ok_or_else(|| format!("{words:?} is not on the screen"))?.1)
+    Ok(*all(list, words).last().ok_or_else(|| format!("{words:?} is not on the screen"))?)
 }
 
 /// Everything the picture says, to find out what went wrong.
@@ -120,6 +140,11 @@ fn key_code(name: &str) -> Result<u32, Box<dyn Error>> {
         "PageDown" => key::PAGE_DOWN,
         "F2" => key::F2,
         "F4" => key::F4,
+        "F6" => key::F6,
+        "F10" => key::F10,
+        "Menu" => key::MENU,
+        "Space" => b' ' as u32,
+        "Print" => key::PRINT,
         "Ctrl" => key::CTRL,
         "Shift" => key::SHIFT,
         "Alt" => key::ALT,
@@ -180,14 +205,21 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
             "down" => event(Kind::Down, 0, x, y),
             "up" => event(Kind::Up, 0, x, y),
             "wheel" => {
-                let [turns] = numbers(rest).ok_or_else(wrong)?;
-                event(Kind::Wheel, 0, 0, turns * 120);
+                let once = numbers(rest).map(|[turns]| [turns, 1]);
+                let [turns, times] = once.or_else(|| numbers(rest)).ok_or_else(wrong)?;
+                (0..times).for_each(|_| event(Kind::Wheel, 0, 0, turns * 120));
             }
             "key" => {
-                let keys: Result<Vec<u32>, _> = rest.split('+').map(key_code).collect();
+                let (keys, times) = match rest.split_once(' ') {
+                    Some((keys, times)) => (keys, times.parse().map_err(|_| wrong())?),
+                    None => (rest, 1),
+                };
+                let keys: Result<Vec<u32>, _> = keys.split('+').map(key_code).collect();
                 let keys = keys?;
-                keys.iter().for_each(|&k| event(Kind::KeyDown, k, 0, 0));
-                keys.iter().rev().for_each(|&k| event(Kind::KeyUp, k, 0, 0));
+                for _ in 0..times {
+                    keys.iter().for_each(|&k| event(Kind::KeyDown, k, 0, 0));
+                    keys.iter().rev().for_each(|&k| event(Kind::KeyUp, k, 0, 0));
+                }
             }
             "hold" => event(Kind::KeyDown, key_code(rest)?, 0, 0),
             "release" => event(Kind::KeyUp, key_code(rest)?, 0, 0),
@@ -206,6 +238,21 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
                 let [all, step, colour] = numbers(rest).ok_or_else(wrong)?;
                 event(Kind::Frame, all as u32, step, colour);
             }
+            "seed" => {
+                let [seed] = numbers(rest).ok_or_else(wrong)?;
+                event(Kind::Seed, seed as u32, 0, 0);
+            }
+            "machine" => {
+                let (what, value) = rest.split_once(' ').ok_or_else(wrong)?;
+                let what = machine::NAMES.iter().position(|n| *n == what).ok_or_else(wrong)?;
+                let value = value.parse().unwrap_or(machine::UNKNOWN);
+                commands.push(Command::Event(machine::number_event(what as u32, value)));
+            }
+            "processor" => {
+                let piece = |i| machine::text_event(machine::PROCESSOR_NAME, rest.as_bytes(), i);
+                commands.extend((0..).map_while(piece).map(Command::Event));
+            }
+            "captured" => event(Kind::Captured, 0, 0, 0),
             "see" => commands.push(Command::See(rest.into())),
             "not" => commands.push(Command::Not(rest.into())),
             "finish" => commands.push(Command::Finish),

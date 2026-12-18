@@ -2,7 +2,10 @@
 # a full bin, and small live copies of many windows at two sizes.
 screen 1920 1080
 wait 1000
+# In Settings the Tab key comes to the tabs first.
 open settings
+key Tab
+key Tab
 key Right
 key Alt+F4
 move 850 1056
@@ -48,12 +51,17 @@ shot 07-many
 release Alt
 open settings
 key Tab
+key Tab
+key Tab
 shot 08-focus
+key Alt+F4
 
 # The same small copies on a small screen, in the light theme and larger.
 screen 1280 800
 key Super+D
 open settings
+key Tab
+key Tab
 key Left
 key Tab
 key Tab

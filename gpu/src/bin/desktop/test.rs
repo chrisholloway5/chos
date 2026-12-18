@@ -3,18 +3,22 @@
 
 use std::alloc::{Layout, alloc_zeroed};
 use std::error::Error;
+use std::mem::offset_of;
 use std::time::{Duration, Instant};
 
-use chos_desktop::behave;
+use chos_desktop::apps::ME;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
 use chos_desktop::layout::layout;
-use chos_desktop::list::{Bin, List, TILE, tiles};
-use chos_desktop::shade::shade;
+use chos_desktop::list::List;
+use chos_desktop::pictures::{PICTURES, Store};
 use chos_desktop::state::{NONE, State, WINDOWS};
 use chos_desktop::storm::Storm;
+use chos_shell::files::{BLOCK, BLOCKS, Id, READ};
 
 use crate::card::{Card, Times};
+use crate::clicks;
+use crate::screen;
 use crate::script::{self, Command};
 use crate::tick;
 
@@ -43,14 +47,23 @@ impl Pair {
         let mut pair = Pair { state: zeroed(), list: zeroed(), ms: 0, card };
         pair.state.start(width, height, &Font::new(font::file()));
         for event in pair.card.facts() {
-            behave::event(&mut pair.state, &event);
+            screen::event(&mut pair.state, &mut pair.list, &event);
         }
         Ok(pair)
     }
 
     fn send(&mut self, event: &Event) -> Result<(), Box<dyn Error>> {
+        let mut screen = Vec::new();
+        if event.kind == Kind::Captured && self.state.pictures.wants_screen != 0 {
+            // The picture of the screen must be there before it can be copied. Once the two
+            // are known to match, both sides go on with the same one. A packed file would be
+            // different in every byte if only one colour were.
+            self.compare_picture()?;
+            let (note, _) = self.card.frame(&mut Times::default())?;
+            screen = self.card.picture(&note).to_vec();
+        }
         self.card.send(event)?;
-        behave::event(&mut self.state, event);
+        screen::event_with(&mut self.state, event, &screen);
         Ok(())
     }
 
@@ -70,7 +83,42 @@ impl Pair {
         if note.refused != 0 || note.lost != 0 {
             return Err(format!("the GPU refused or lost something: {note:?}").into());
         }
+        self.compare_contents()
+    }
+
+    /// The contents of the files and pictures that there are.
+    fn compare_contents(&self) -> Result<(), Box<dyn Error>> {
+        let mut used = vec![true; BLOCKS];
+        let files = &self.state.apps.files;
+        files.free_places(|place| used[place as usize] = false);
+        let mut at = 0;
+        while at < BLOCKS {
+            // As many as there are in one piece, because each copy takes its time.
+            let count = used[at..].iter().take_while(|&&used| used).count();
+            if count > 0 {
+                let ours = (at..at + count).flat_map(|place| files.contents(place as u16));
+                self.compare_part("a file", State::CONTENTS + at * BLOCK, ours.copied().collect())?;
+            }
+            at += count + 1;
+        }
+        for number in 0..PICTURES {
+            let ours = self.state.colours(number as u32);
+            let at = offset_of!(State, pixels) + number * (size_of::<Store>() / PICTURES);
+            let bytes = ours.iter().flat_map(|colour| colour.to_le_bytes()).collect();
+            self.compare_part("a picture", at, bytes)?;
+        }
         Ok(())
+    }
+
+    fn compare_part(&self, what: &str, at: usize, ours: Vec<u8>) -> Result<(), Box<dyn Error>> {
+        let theirs = self.card.part(at, ours.len())?;
+        match theirs.iter().zip(&ours).position(|(a, b)| a != b) {
+            Some(i) => {
+                let (a, b) = (theirs[i], ours[i]);
+                Err(format!("byte {i} of {what} is {a} on the GPU, not {b}").into())
+            }
+            None => Ok(()),
+        }
     }
 
     /// Returns the largest difference in any colour, and how many pixels differ.
@@ -78,7 +126,7 @@ impl Pair {
         self.compare_state()?;
         let (note, _) = self.card.frame(&mut Times::default())?;
         layout(&self.state, &Font::new(font::file()), &mut self.list);
-        let expected = colour(&self.list);
+        let expected = screen::colour(&self.list, &self.state.pixels);
         let picture = self.card.picture(&note);
         if picture.len() != expected.len() {
             return Err(format!("the picture has the wrong size: {note:?}").into());
@@ -98,35 +146,17 @@ impl Pair {
     }
 }
 
-/// Colours a picture on the processor.
-fn colour(list: &List) -> Vec<u32> {
-    let (columns, rows) = (tiles(list.width), tiles(list.height));
-    let mut bins = vec![Bin::EMPTY; (columns * rows) as usize];
-    for (i, bin) in bins.iter_mut().enumerate() {
-        bin.fill(list, i as i32 % columns, i as i32 / columns);
-    }
-    let width = list.width as usize;
-    let mut picture = vec![0; width * list.height as usize];
-    let bins = &bins;
-    std::thread::scope(|s| {
-        for (band, pixels) in picture.chunks_mut(width * TILE as usize).enumerate() {
-            s.spawn(move || {
-                let font = Font::new(font::file());
-                for (i, pixel) in pixels.iter_mut().enumerate() {
-                    let (x, y) = (i % width, band * TILE as usize + i / width);
-                    *pixel = shade(list, bins, &font, x as i32, y as i32);
-                }
-            });
-        }
-    });
-    picture
-}
-
-pub fn run(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
-    println!("\"time\" is the longest GPU run for what a script did in that part.");
+pub fn scripts(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
     for script in scripts {
         play(script).map_err(|e| format!("{script}: {e}"))?;
     }
+    Ok(())
+}
+
+/// Everything that needs no script.
+pub fn stress() -> Result<(), Box<dyn Error>> {
+    clicks::check()?;
+    pictures()?;
     storm()?;
     events()?;
     speed()
@@ -136,7 +166,7 @@ pub fn run(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
 fn end_timing(pair: &mut Pair, name: &str) -> Result<(), Box<dyn Error>> {
     let slowest = std::mem::take(&mut pair.card.slowest).as_secs_f64() * 1e3;
     if !name.is_empty() {
-        println!("  time {slowest:5.2} ms: {name}");
+        println!("  longest GPU run {slowest:5.2} ms: {name}");
     }
     if slowest > LONGEST_MS {
         return Err(format!("one GPU run took {slowest:.0} ms").into());
@@ -214,6 +244,82 @@ fn play(script: &str) -> Result<(), Box<dyn Error>> {
         "{script}: {seen} texts as expected on the GPU, and {count} pictures match the processor's.\n  \
          Largest difference {worst} of 255, in {:.3}% of pixels",
         off as f64 * 100.0 / pixels as f64
+    );
+    Ok(())
+}
+
+impl Pair {
+    /// Does what a script says, as long as it only has events and words in it.
+    fn act(&mut self, script: &str) -> Result<(), Box<dyn Error>> {
+        for command in script::read(script)? {
+            match command {
+                Command::Event(event) => self.send(&event)?,
+                Command::Wait(ms) => {
+                    self.ms += ms;
+                    self.send(&tick(self.ms))?;
+                }
+                Command::Words(hand, words) => {
+                    self.compare_state()?;
+                    for event in script::mouse(hand, script::find(&*self.card.list()?, &words)?) {
+                        self.send(&event)?;
+                    }
+                }
+                _ => return Err("this is for events only".into()),
+            }
+        }
+        Ok(())
+    }
+
+    /// The longest run since the last time somebody asked, in milliseconds.
+    fn slowest(&mut self, what: &str) -> Result<f64, Box<dyn Error>> {
+        let ms = std::mem::take(&mut self.card.slowest).as_secs_f64() * 1e3;
+        if ms > LONGEST_MS { Err(format!("{what} took {ms:.0} ms").into()) } else { Ok(ms) }
+    }
+}
+
+/// Packs and unpacks the largest picture there is, in both ways.
+fn pictures() -> Result<(), Box<dyn Error>> {
+    let mut pair = Pair::start(3840, 2160)?;
+    pair.act("wait 1\nopen files\nopen settings\nright 3000 1700\nwait 100")?;
+    pair.slowest("the start")?;
+    pair.act("click Save a picture of the screen\ncaptured")?;
+    let pack = pair.slowest("packing a picture")?;
+    let hang = "key Super+D\nopen files\ndouble Pictures\nright Screen 1.png\n\
+                click Use as wallpaper";
+    pair.act(hang)?;
+    pair.compare_state()?;
+    let unpack = pair.slowest("unpacking a picture")?;
+
+    // Damage the list of rows in the file. Then it has to be read like one from elsewhere.
+    let files = &mut pair.state.apps.files;
+    let mut places = [0u16; BLOCKS];
+    let found = files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.png");
+    found
+        .and_then(|file| files.places(ME, file, READ, &mut places))
+        .map_err(|e| format!("{e:?}"))?;
+    let (place, at) = (places[0], 37);
+    files.contents_mut(place)[at] ^= 0x20;
+    let byte = files.contents(place)[at];
+    pair.card.change(State::CONTENTS + place as usize * BLOCK + at, &[byte])?;
+    pair.act("key Alt+F4")?;
+    pair.slowest("closing Files")?;
+    let start = Instant::now();
+    pair.act(hang)?;
+    let mut ticks = 0;
+    while pair.card.step()?.busy != 0 {
+        pair.ms += 8;
+        pair.card.send(&tick(pair.ms))?;
+        let state = &mut pair.state;
+        screen::event_with(state, &tick(pair.ms), &[]);
+        ticks += 1;
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    let slow = pair.slowest("reading a picture bit by bit")?;
+    pair.compare_picture()?;
+    println!(
+        "pictures: the same files and colours at 3840x2160. The longest run took {pack:.1} ms for \
+         packing one, {unpack:.1} ms for unpacking it, and {slow:.1} ms for each of {ticks} ticks \
+         to read one from elsewhere, {seconds:.1} s in all"
     );
     Ok(())
 }
@@ -354,5 +460,10 @@ fn speed() -> Result<(), Box<dyn Error>> {
         at(0.5, |f| f.1.colour),
         at(0.5, |f| f.1.copy)
     );
+    // Other programs on the card slow most frames down, but hardly all of them. A build that
+    // was not optimised needs 7 ms.
+    if at(0.0, |f| f.0) > 4.0 {
+        return Err("even the quickest frame took more than 4 ms".into());
+    }
     Ok(())
 }

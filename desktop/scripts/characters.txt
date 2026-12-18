@@ -1,0 +1,41 @@
+# Character Map: finding a character, copying it and pasting it somewhere else.
+screen 1600 900
+wait 1000
+open character
+see Search, such as arrow or U+00E9
+shot 01-all
+type arrow
+see Right arrow
+key Right 2
+see Up arrow
+see U+2191
+shot 02-arrows
+click Copy
+see Copied
+key Escape
+type nothing like it
+see No character has this name.
+shot 03-nothing
+open editor
+key Ctrl+V
+shot 04-pasted
+
+# Large letters in the dark, at the smallest size.
+key Alt+F4
+click Don't save
+open settings
+click Personalise
+key Tab
+key Right
+key Tab
+key Tab
+key Right
+key Right
+key Alt+F4
+open character
+key Escape
+key Down 7
+key Right 3
+shot 05-large-dark
+screen 640 480
+shot 06-small

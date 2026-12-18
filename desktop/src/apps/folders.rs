@@ -2,13 +2,14 @@
 
 use chos_shell::clock;
 use chos_shell::files::{
-    self, BLOCK, BLOCKS, ENTRIES, Error, FILE, FOLDER, Files, Id, NAME_MAX, PATH_TEXT, Style,
+    BLOCK, BLOCKS, ENTRIES, Error, FILE, FOLDER, Files, Id, NAME_MAX, PATH_TEXT, Style,
 };
 use chos_shell::text::{Text, is_middle, is_separator, lower, same, same_word};
 
-use crate::apps::{self, Act, App, Input, ME, Title, editor, terminal};
+use crate::apps::{self, Act, App, Group, Input, ME, Program, Title, archive, terminal};
 use crate::ask::Ask;
 use crate::clipboard::{COPIED_FILES, CUT_FILES};
+use crate::control::{CHOSEN, OFF, OWN, PASS, Part, Ui, Widget};
 use crate::draw::{AWAY, Align, Painter};
 use crate::event::key;
 use crate::field::Field;
@@ -16,11 +17,11 @@ use crate::font::Face;
 use crate::geom::{Rect, Scale, max, min};
 use crate::icon::{self, Icon};
 use crate::listing::Listing;
-use crate::place::{Action, draw_tools, tool_at};
-use crate::state::{ALT, CTRL, NONE, SHIFT, State as Desktop};
+use crate::place::{self, Action};
+use crate::state::{ALT, CTRL, NONE, SHIFT, State as Desktop, WINDOWS};
 use crate::theme::{Role, fade};
 use crate::words;
-use crate::words::Words;
+use crate::words::{Words, amount};
 
 /// How many places Back can return to.
 const STEPS: usize = 16;
@@ -33,11 +34,105 @@ const NAME: u32 = 2;
 const DELETE: u32 = 1;
 const EMPTY: u32 = 2;
 
-/// What the mouse can press. Buttons come first, from 1.
+// The numbers of the parts. Buttons come first, from 1.
 const ARROWS: u32 = 20;
 const PLACES: u32 = 30;
 const PATH_BAR: u32 = 50;
 const FIELD: u32 = 51;
+const LIST: u32 = 52;
+const FOOT: u32 = 53;
+/// The rows of the list come after this.
+const FILES: u32 = 0x1_0000;
+
+pub type Memory = [State; WINDOWS];
+
+pub struct This;
+
+impl Program for This {
+    const APP: App = App::Files;
+    const NAME: Words = words!("Files");
+    const WORDS: Words = words!("explorer folders documents recycle bin");
+    const GROUP: Group = Group::Everyday;
+    const ICON: Icon = Icon::Files;
+    const SIZE: [i32; 2] = [880, 540];
+    const SMALLEST: [i32; 2] = [420, 260];
+    const MEMORY: usize = size_of::<State>();
+    const ON_DESKTOP: bool = true;
+    const ON_BAR: bool = true;
+    const ON_START: bool = true;
+    const BLINKS: bool = true;
+    const FIRST: u32 = LIST;
+
+    fn start(state: &mut Desktop, slot: u32) {
+        start(state, slot);
+    }
+
+    fn title(state: &Desktop, slot: u32, out: &mut Title) {
+        title(state, slot, out);
+    }
+
+    fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
+        parts(state, slot, body, ui);
+    }
+
+    fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
+        draw(state, slot, body, p);
+    }
+
+    fn press(state: &mut Desktop, slot: u32, id: u32) {
+        pressed(state, slot, id);
+    }
+
+    fn event(state: &mut Desktop, slot: u32, input: &Input) {
+        event(state, slot, input);
+    }
+
+    /// Tab takes over a name that is being typed.
+    fn takes_tab(state: &Desktop, slot: u32) -> bool {
+        state.apps.folders[slot as usize].editing != 0
+    }
+
+    fn view(state: &Desktop, _slot: u32, body: Rect) -> Rect {
+        plan(state.scale(), body).list
+    }
+
+    fn height(state: &Desktop, slot: u32) -> i32 {
+        height(state, slot)
+    }
+
+    fn is_text(state: &Desktop, slot: u32, x: i32, y: i32) -> bool {
+        is_text(state, slot, x, y)
+    }
+
+    fn menu(state: &Desktop, slot: u32) -> &'static [Action] {
+        menu(state, slot)
+    }
+
+    fn can(state: &Desktop, slot: u32, action: Action) -> bool {
+        can(state, slot, action)
+    }
+
+    fn perform(state: &mut Desktop, slot: u32, action: Action) {
+        perform(state, slot, action);
+    }
+
+    fn is_asking(state: &Desktop, slot: u32) -> bool {
+        state.apps.folders[slot as usize].ask.is_open()
+    }
+
+    /// Shutting down never waits for what is asked here.
+    fn delays(_state: &Desktop, _slot: u32) -> bool {
+        false
+    }
+
+    fn refresh(state: &mut Desktop, slot: u32) {
+        refresh(state, slot);
+    }
+
+    fn check(state: &Desktop, slot: u32) -> Result<(), &'static str> {
+        check(state, slot)
+    }
+}
 
 #[repr(C)]
 pub struct State {
@@ -170,10 +265,6 @@ fn name_box(scale: Scale, list: Rect, scroll: i32, row: u32) -> Rect {
     let [name, ..] = columns(scale, line);
     let left = name.x + scale.px(22);
     Rect { x: left, w: max(name.right() - left, scale.px(60)), ..line }.inset(scale.px(2))
-}
-
-pub fn view(state: &Desktop, body: Rect) -> Rect {
-    plan(state.scale(), body).list
 }
 
 pub fn height(state: &Desktop, slot: u32) -> i32 {
@@ -323,6 +414,20 @@ impl State {
         (count, last)
     }
 
+    /// The result of the last thing that was done, or what there is to see.
+    fn in_words(&self, out: &mut Text<120>) {
+        let chosen = self.chosen().0;
+        if !self.message.is_empty() {
+            out.add(self.message.bytes());
+        } else if chosen > 0 {
+            out.number(chosen as u64);
+            out.add(b" selected");
+        } else {
+            out.number(self.list.count as u64);
+            out.add(if self.list.count == 1 { b" item" } else { b" items" });
+        }
+    }
+
     /// Selects a row, the way a click or an arrow key does with these keys held.
     fn go_to(&mut self, row: u32, held: u32) {
         let id = self.list.row(row);
@@ -359,6 +464,9 @@ pub fn menu(state: &Desktop, slot: u32) -> &'static [Action] {
             Action::Delete,
             Action::DeleteForGood,
             Action::CopyPath,
+            Action::HangPicture,
+            Action::Pack,
+            Action::Unpack,
         ]
     } else {
         &[
@@ -379,6 +487,15 @@ pub fn can(state: &Desktop, slot: u32, action: Action) -> bool {
         Action::Open | Action::Rename => !bin && me.chosen().0 == 1,
         Action::Cut | Action::Copy | Action::Delete => !bin && me.chosen().0 > 0,
         Action::CopyPath => !bin && me.chosen().0 <= 1,
+        Action::HangPicture => {
+            let (count, one) = me.chosen();
+            !bin && count == 1 && state.is_picture(one)
+        }
+        Action::Pack => !bin && me.chosen().0 > 0,
+        Action::Unpack => {
+            let (count, one) = me.chosen();
+            !bin && count == 1 && is_archive(state, one)
+        }
         Action::Paste => !bin && state.apps.clipboard.file_count() > 0,
         Action::NewFolder | Action::NewFile | Action::TerminalHere => !bin,
         Action::SelectAll => me.list.count > 0,
@@ -433,6 +550,9 @@ pub fn perform(state: &mut Desktop, slot: u32, action: Action) {
         Action::NewFile => create(state, slot, b"New file.txt", FILE),
         Action::Rename => rename(state, slot, one),
         Action::Delete | Action::PutBack => each(state, slot, action),
+        Action::HangPicture => state.hang_picture(one),
+        Action::Pack => pack(state, slot),
+        Action::Unpack => archive::show(state, one, true),
         Action::DeleteForGood => me.ask.open(DELETE),
         Action::EmptyBin => me.ask.open(EMPTY),
         Action::SelectAll => me.select_all(),
@@ -445,6 +565,30 @@ pub fn perform(state: &mut Desktop, slot: u32, action: Action) {
         }
         _ => {}
     }
+}
+
+/// True if ZIP Files can open it.
+fn is_archive(state: &Desktop, id: Id) -> bool {
+    let files = &state.apps.files;
+    !files.is_folder(id) && matches!(apps::opener(files.name(id)), App::Archive)
+}
+
+/// Puts everything that is selected into a new ZIP file here.
+fn pack(state: &mut Desktop, slot: u32) {
+    if !archive::start_packing(state) {
+        return;
+    }
+    let mut i = 0;
+    while i < state.apps.folders[slot as usize].list.count {
+        let me = &state.apps.folders[slot as usize];
+        let id = me.list.row(i);
+        if me.is_selected(id) {
+            archive::add_source(state, id);
+        }
+        i += 1;
+    }
+    let folder = state.apps.folders[slot as usize].list.folder;
+    archive::make(state, folder);
 }
 
 fn go_up(state: &mut Desktop, slot: u32) {
@@ -499,7 +643,7 @@ fn each(state: &mut Desktop, slot: u32, action: Action) {
 const TRIES: u64 = 99;
 
 /// Where the part after the last dot of a name starts, or the end if there is none.
-fn ending(name: &[u8], is_folder: bool) -> usize {
+pub fn ending(name: &[u8], is_folder: bool) -> usize {
     let mut i = name.len();
     while i > 1 && !is_folder {
         i -= 1;
@@ -512,7 +656,7 @@ fn ending(name: &[u8], is_folder: bool) -> usize {
 
 /// Finds a name that is free in a folder: `a.txt` itself, or else `a (2).txt`. A copy
 /// next to the original is called `a - Copy.txt`.
-fn free_name(
+pub fn free_name(
     files: &Files,
     folder: Id,
     name: &[u8],
@@ -635,6 +779,7 @@ fn rename(state: &mut Desktop, slot: u32, id: Id) {
     me.field.set(name);
     // Select the name without the part after the dot, which people rarely change.
     me.field.select(0, ending(name, apps.files.is_folder(id)));
+    state.window_mut(slot).focus = 0;
     show_cursor(state, slot);
 }
 
@@ -671,7 +816,7 @@ fn finish_typing(state: &mut Desktop, slot: u32) {
             Ok(id) if apps.files.is_folder(id) => show(state, slot, id),
             Ok(id) => {
                 me.editing = 0;
-                editor::open_file(state, id);
+                apps::open_thing(state, id);
             }
             Err(error) => me.message.set(error.text()),
         }
@@ -688,6 +833,7 @@ fn type_path(state: &mut Desktop, slot: u32) {
     me.field.set(path.bytes());
     me.field.select(0, path.len());
     me.editing = PATH;
+    state.window_mut(slot).focus = 0;
 }
 
 fn open(state: &mut Desktop, slot: u32, id: Id) {
@@ -697,7 +843,7 @@ fn open(state: &mut Desktop, slot: u32, id: Id) {
     if state.apps.files.is_folder(id) {
         show(state, slot, id);
     } else {
-        editor::open_file(state, id);
+        apps::open_thing(state, id);
     }
 }
 
@@ -716,60 +862,150 @@ fn show_cursor(state: &mut Desktop, slot: u32) {
 pub fn event(state: &mut Desktop, slot: u32, input: &Input) {
     let area = state.body(slot);
     let body = Rect { x: 0, y: 0, ..area };
-    let scale = state.scale();
     let me = &mut state.apps.folders[slot as usize];
     if me.ask.is_open() {
-        let about = me.ask.about;
-        let answer = me.ask.event(scale, body, 2, input);
-        if answer != NONE {
-            me.ask.close();
-        }
-        if answer == 0 {
-            if about == EMPTY {
-                me.select_all();
-            }
-            each(state, slot, Action::DeleteForGood);
+        if matches!(input.act, Act::Key) {
+            let answer = me.ask.key(input.code, 2);
+            answered(state, slot, answer);
         }
         return;
     }
     match input.act {
         Act::Press => press(state, slot, body, input),
         Act::Drag => {
-            if state.apps.pressed == FIELD {
+            if input.part == FIELD {
                 press_field(state, slot, body, input.x, true);
             }
         }
-        Act::Release => release(state, slot, body, input),
-        Act::Menu => right_click(state, slot, body, input),
+        Act::Release => {}
+        Act::Menu => right_click(state, slot, input),
         Act::Char => letter(state, slot, input.code),
         Act::Key => key_down(state, slot, input.code),
     }
 }
 
-/// What is under the mouse, as a number from the list at the top of this file.
-fn under(state: &Desktop, slot: u32, plan: &Plan, x: i32, y: i32) -> u32 {
-    let scale = state.scale();
+/// The question was answered, or not yet if this is [`NONE`].
+fn answered(state: &mut Desktop, slot: u32, answer: u32) {
+    let me = &mut state.apps.folders[slot as usize];
+    let about = me.ask.about;
+    if answer != NONE {
+        me.ask.close();
+    }
+    if answer == 0 {
+        if about == EMPTY {
+            me.select_all();
+        }
+        each(state, slot, Action::DeleteForGood);
+    }
+}
+
+/// The arrows, the path and the row of buttons.
+fn top_parts(state: &Desktop, slot: u32, plan: &Plan, ui: &mut Ui) {
     let mut i = 0;
     while i < BACK_AND_UP.len() as u32 {
-        if arrow(scale, plan, i).contains(x, y) {
-            return ARROWS + i;
-        }
+        let action = BACK_AND_UP[i as usize];
+        let part = Part::new(Widget::Tool, ARROWS + i, arrow(state.scale(), plan, i))
+            .when(!can(state, slot, action), OFF)
+            .icon(action.icon(state));
+        ui.add(part, action.name(state));
         i += 1;
     }
-    if plan.path.contains(x, y) {
-        return PATH_BAR;
-    }
-    if plan.side.contains(x, y) {
-        let mut i = 0;
-        while i < HERE as u32 {
-            if side_row(scale, plan, i).contains(x, y) {
-                return PLACES + i;
-            }
-            i += 1;
+    let me = &state.apps.folders[slot as usize];
+    if me.editing == PATH {
+        let part = Part::new(Widget::Field, FIELD, plan.path).with(OWN);
+        ui.add_with(part, b"Folder", me.field.bytes());
+    } else {
+        let mut path = Text::<PATH_TEXT>::new();
+        if ui.reads() {
+            write_path(state, me, &mut path);
         }
-        return 0;
+        let part = Part::new(Widget::Button, PATH_BAR, plan.path).with(OWN);
+        ui.add_with(part, b"Folder", path.bytes());
     }
-    tool_at(state, plan.tools, tools(&state.apps.folders[slot as usize]), x, y)
+    place::tools(state, slot, plan.tools, tools(me), 1, ui);
+}
+
+fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
+    let me = &state.apps.folders[slot as usize];
+    let scale = state.scale();
+    if me.ask.is_open() {
+        let (title, text) = question(me);
+        return me.ask.parts(scale, body, title.bytes(), text.bytes(), &ANSWERS, ui);
+    }
+    let plan = plan(scale, body);
+    top_parts(state, slot, &plan, ui);
+    let old = ui.narrow(plan.side, false);
+    let mut any = false;
+    let mut i = 0;
+    while i < HERE as u32 && !ui.finds() {
+        any = any || is_place(state, me, i);
+        i += 1;
+    }
+    let mut i = 0;
+    while i < HERE as u32 && plan.side.w > 0 {
+        let part = Part::new(Widget::Option, PLACES + i, side_row(scale, &plan, i)).with(OWN);
+        // The Tab key stops at one of them, and the arrow keys go to the others.
+        let here = any && is_place(state, me, i);
+        let stop = here || !any && i == 0;
+        ui.add(part.when(here, CHOSEN).when(!stop, PASS), SIDES[i as usize].name);
+        i += 1;
+    }
+    ui.widen(old, false);
+    if ui.open(Part::new(Widget::List, LIST, plan.list), words!("Files in this folder")) {
+        let old = ui.narrow(plan.list, true);
+        if me.editing == NAME {
+            let part = Part::new(Widget::Field, FIELD, field_place(state, slot, &plan)).with(OWN);
+            ui.add_with(part, b"New name", me.field.bytes());
+        }
+        let scroll = state.window(slot).scroll;
+        let mut row = (scroll / scale.px(ROW)) as u32;
+        while row < me.list.count && !ui.is_done() {
+            let place = row_place(scale, plan.list, scroll, row);
+            if place.y >= plan.list.bottom() {
+                break;
+            }
+            let id = me.list.row(row);
+            let mut about = Text::<80>::new();
+            if ui.reads()
+                && let Ok(info) = state.apps.files.info(id)
+            {
+                if info.kind == FOLDER {
+                    about.add(b"folder");
+                } else {
+                    file_kind(state.apps.files.name(id), &mut about);
+                    about.add(b", ");
+                    amount(info.size as u64, &mut about);
+                }
+            }
+            let part = Part::new(Widget::Row, FILES + row, place).with(OWN);
+            let part = part.when(me.is_selected(id), CHOSEN);
+            ui.add_with(part, state.apps.files.windows_name(id), about.bytes());
+            row += 1;
+        }
+        ui.widen(old, true);
+        ui.close();
+    }
+    let mut about = Text::<120>::new();
+    if ui.reads() {
+        me.in_words(&mut about);
+    }
+    ui.add_with(Part::new(Widget::Note, FOOT, plan.foot).with(OWN), b"Status", about.bytes());
+}
+
+/// The row of one file, which is as wide as the list.
+fn row_place(scale: Scale, list: Rect, scroll: i32, row: u32) -> Rect {
+    let h = scale.px(ROW);
+    Rect { y: list.y - scroll + row as i32 * h, h, ..list }
+}
+
+/// True if this window shows one of the places on the left.
+fn is_place(state: &Desktop, me: &State, number: u32) -> bool {
+    if number as usize == HERE - 1 {
+        return me.list.bin != 0;
+    }
+    let path = SIDES[number as usize].path.bytes();
+    let there = state.apps.files.find(ME, state.apps.home, path);
+    me.list.bin == 0 && there == Ok(me.list.folder)
 }
 
 fn tools(me: &State) -> &'static [Action] {
@@ -800,20 +1036,9 @@ fn press_field(state: &mut Desktop, slot: u32, body: Rect, x: i32, select: bool)
     me.field.press(&state.metrics, scale, place, x, select);
 }
 
-/// The row at a place, or [`NONE`] beside or below all rows.
-fn row_at(state: &Desktop, slot: u32, plan: &Plan, input: &Input) -> u32 {
-    if !plan.list.contains(input.x, input.top) {
-        return NONE;
-    }
-    let row = (input.y - plan.list.y) / state.px(ROW);
-    if row < state.apps.folders[slot as usize].list.count as i32 { row as u32 } else { NONE }
-}
-
 fn press(state: &mut Desktop, slot: u32, body: Rect, input: &Input) {
-    let plan = plan(state.scale(), body);
     if state.apps.folders[slot as usize].editing != 0 {
-        if field_place(state, slot, &plan).contains(input.x, input.top) {
-            state.apps.pressed = FIELD;
+        if input.part == FIELD {
             press_field(state, slot, body, input.x, state.held & SHIFT != 0);
             return;
         }
@@ -826,18 +1051,19 @@ fn press(state: &mut Desktop, slot: u32, body: Rect, input: &Input) {
         let refused = me.editing == NAME;
         me.editing = 0;
         if refused {
+            // Not even the button that was clicked.
+            state.apps.pressed = 0;
             return;
         }
     }
-    if !plan.list.contains(input.x, input.top) {
-        state.apps.pressed = under(state, slot, &plan, input.x, input.top);
+    if input.part != LIST && input.part < FILES {
         return;
     }
-    let row = row_at(state, slot, &plan, input);
+    let row = input.part.wrapping_sub(FILES);
     let held = state.held;
     let me = &mut state.apps.folders[slot as usize];
     me.message.clear();
-    if row == NONE {
+    if row >= me.list.count {
         if held & (CTRL | SHIFT) == 0 {
             me.select_none();
         }
@@ -855,21 +1081,23 @@ fn press(state: &mut Desktop, slot: u32, body: Rect, input: &Input) {
     }
 }
 
-fn release(state: &mut Desktop, slot: u32, body: Rect, input: &Input) {
-    let plan = plan(state.scale(), body);
-    let pressed = state.apps.pressed;
-    if pressed == 0 || pressed != under(state, slot, &plan, input.x, input.top) {
-        return;
-    }
-    if pressed == PATH_BAR {
+/// A button was pressed and released.
+fn pressed(state: &mut Desktop, slot: u32, id: u32) {
+    let me = &state.apps.folders[slot as usize];
+    if me.ask.is_open() {
+        let answer = me.ask.answer(id, 2);
+        answered(state, slot, answer);
+    } else if id == PATH_BAR {
         type_path(state, slot);
-    } else if pressed >= PLACES {
-        go_to_place(state, slot, pressed - PLACES);
+    } else if id >= PLACES {
+        go_to_place(state, slot, id - PLACES);
     } else {
-        let action = if pressed >= ARROWS {
-            BACK_AND_UP[(pressed - ARROWS) as usize]
+        let action = if id >= ARROWS {
+            BACK_AND_UP[(id - ARROWS) as usize]
+        } else if id > 0 && id <= tools(me).len() as u32 {
+            tools(me)[id as usize - 1]
         } else {
-            tools(&state.apps.folders[slot as usize])[pressed as usize - 1]
+            return;
         };
         if can(state, slot, action) {
             perform(state, slot, action);
@@ -889,15 +1117,13 @@ fn go_to_place(state: &mut Desktop, slot: u32, number: u32) {
     }
 }
 
-fn right_click(state: &mut Desktop, slot: u32, body: Rect, input: &Input) {
-    let plan = plan(state.scale(), body);
+fn right_click(state: &mut Desktop, slot: u32, input: &Input) {
     if state.apps.folders[slot as usize].editing == NAME {
         finish_typing(state, slot);
     }
     state.apps.folders[slot as usize].editing = 0;
-    let row = row_at(state, slot, &plan, input);
     let me = &mut state.apps.folders[slot as usize];
-    let id = me.list.row(row);
+    let id = me.list.row(input.part.wrapping_sub(FILES));
     if !id.exists() {
         me.select_none();
     } else if !me.is_selected(id) {
@@ -1006,7 +1232,7 @@ pub fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     let me = &state.apps.folders[slot as usize];
     let plan = plan(p.scale, body);
     let active = state.active == slot;
-    let pressed = if active { state.apps.pressed } else { 0 };
+    let pressed = state.pressed_in(slot);
     let asking = me.ask.is_open();
     let typing = active && state.caret_on() && !asking;
     let mouse = p.mouse;
@@ -1015,16 +1241,13 @@ pub fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     }
     let (quiet, line) = (p.colour(Role::Quiet), p.colour(Role::Outline));
 
-    let mut under = draw_arrows(state, slot, &plan, pressed, p);
+    top_parts(state, slot, &plan, &mut Ui::paint(p, pressed));
     if me.editing == PATH {
         me.field.draw(p, &state.metrics, plan.path, typing);
     } else {
         draw_path(state, me, plan.path, p);
     }
-    let tool = draw_tools(state, slot, plan.tools, tools(me), pressed, p);
-    if !matches!(tool, Action::None) {
-        under = tool;
-    }
+    let under = tool_under(state, me, &plan, p);
     p.fill(Rect { y: plan.head.y - 1, h: 1, ..body }, 0, line);
     if plan.side.w > 0 {
         draw_side(state, me, &plan, pressed, p);
@@ -1055,36 +1278,51 @@ pub fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     draw_foot(state, me, &plan, under, p);
     if asking {
         p.mouse = mouse;
-        let empty = me.ask.about == EMPTY;
-        let title =
-            if empty { words!("Empty the Recycle Bin?") } else { words!("Delete for good?") };
-        let count = if empty { me.list.count } else { me.chosen().0 };
-        let mut text = Text::<80>::new();
-        text.number(count as u64);
-        text.add(if count == 1 { b" item" } else { b" items" });
-        text.add(b" will be gone. This cannot be undone.");
-        let buttons = [words!("Delete"), words!("Cancel")];
-        me.ask.draw(p, body, title.bytes(), text.bytes(), &buttons);
+        let (title, text) = question(me);
+        me.ask.draw(p, body, title.bytes(), text.bytes(), &ANSWERS, pressed);
     }
 }
 
-fn draw_arrows(state: &Desktop, slot: u32, plan: &Plan, pressed: u32, p: &mut Painter) -> Action {
-    let mut under = Action::None;
+const ANSWERS: [Words; 2] = [words!("Delete"), words!("Cancel")];
+
+/// What is asked before something is gone for good.
+fn question(me: &State) -> (Words, Text<80>) {
+    let empty = me.ask.about == EMPTY;
+    let title = if empty { words!("Empty the Recycle Bin?") } else { words!("Delete for good?") };
+    let count = if empty { me.list.count } else { me.chosen().0 };
+    let mut text = Text::<80>::new();
+    text.number(count as u64);
+    text.add(if count == 1 { b" item" } else { b" items" });
+    text.add(b" will be gone. This cannot be undone.");
+    (title, text)
+}
+
+/// The button that the mouse is on. Its name is shown below, because there may only be room
+/// for its icon.
+fn tool_under(state: &Desktop, me: &State, plan: &Plan, p: &Painter) -> Action {
     let mut i = 0;
     while i < BACK_AND_UP.len() as u32 {
-        let (action, place) = (BACK_AND_UP[i as usize], arrow(p.scale, plan, i));
-        let on = can(state, slot, action);
-        if p.over(&place) {
-            under = action;
-            if on {
-                p.hover(place, p.px(5), pressed == ARROWS + i);
-            }
+        if p.over(&arrow(p.scale, plan, i)) {
+            return BACK_AND_UP[i as usize];
         }
-        let ink = if on { p.colour(Role::Text) } else { fade(p.colour(Role::Quiet), 45) };
-        p.labelled(place, action.icon(state), &[], ink);
         i += 1;
     }
-    under
+    let mut i = 0;
+    while i < tools(me).len() as u32 {
+        if p.over(&place::tool(state, plan.tools, tools(me), i)) {
+            return tools(me)[i as usize];
+        }
+        i += 1;
+    }
+    Action::None
+}
+
+fn write_path(state: &Desktop, me: &State, out: &mut Text<PATH_TEXT>) {
+    if me.list.bin != 0 {
+        out.set(b"Recycle Bin");
+    } else if state.apps.files.path(me.list.folder, Style::Windows, out).is_err() {
+        out.clear();
+    }
 }
 
 fn draw_path(state: &Desktop, me: &State, area: Rect, p: &mut Painter) {
@@ -1092,11 +1330,7 @@ fn draw_path(state: &Desktop, me: &State, area: Rect, p: &mut Painter) {
     p.outline(area, p.px(5), 1.0, p.colour(Role::Outline));
     p.hover(area, p.px(5), false);
     let mut path = Text::<PATH_TEXT>::new();
-    if me.list.bin != 0 {
-        path.set(b"Recycle Bin");
-    } else if state.apps.files.path(me.list.folder, Style::Windows, &mut path).is_err() {
-        path.clear();
-    }
+    write_path(state, me, &mut path);
     let size = p.px(16);
     let mark = Rect::new(area.x + p.px(8), area.y + (area.h - size) / 2, size, size);
     if me.list.bin != 0 {
@@ -1115,13 +1349,7 @@ fn draw_side(state: &Desktop, me: &State, plan: &Plan, pressed: u32, p: &mut Pai
     while i < HERE as u32 {
         let side = &SIDES[i as usize];
         let row = side_row(p.scale, plan, i);
-        let here = if i as usize == HERE - 1 {
-            me.list.bin != 0
-        } else {
-            let there = state.apps.files.find(ME, state.apps.home, side.path.bytes());
-            me.list.bin == 0 && there == Ok(me.list.folder)
-        };
-        if here {
+        if is_place(state, me, i) {
             p.fill(row, p.px(5), p.colour(Role::Chosen));
             let bar = Rect::new(row.x, row.y + p.px(8), p.px(3), row.h - p.px(16));
             p.fill(bar, p.px(1), p.look.accent());
@@ -1141,7 +1369,7 @@ fn draw_rows(state: &Desktop, slot: u32, me: &State, list: Rect, p: &mut Painter
     let active = state.active == slot;
     let mut row = (scroll / h) as u32;
     while row < me.list.count {
-        let place = Rect { y: list.y - scroll + row as i32 * h, h, ..list };
+        let place = row_place(p.scale, list, scroll, row);
         if place.y >= list.bottom() {
             break;
         }
@@ -1159,11 +1387,7 @@ fn draw_rows(state: &Desktop, slot: u32, me: &State, list: Rect, p: &mut Painter
         }
         let [name, date, kind, size] = columns(p.scale, place);
         let picture = Rect::new(name.x, name.y + (h - p.px(16)) / 2, p.px(16), p.px(16));
-        if info.kind == FOLDER {
-            icon::picture(p, Icon::YellowFolder, picture);
-        } else {
-            icon::picture(p, Icon::Paper, picture);
-        }
+        icon::picture(p, apps::thing_icon(files.name(id), info.kind == FOLDER), picture);
         if me.editing == NAME && me.renaming == id {
             continue;
         }
@@ -1236,27 +1460,19 @@ fn draw_foot(state: &Desktop, me: &State, plan: &Plan, under: Action, p: &mut Pa
     let quiet = p.colour(Role::Quiet);
     let used = state.apps.files.usage();
     let mut space = Text::<48>::new();
-    space.number(((files::BLOCKS - used.blocks as usize) * BLOCK / 1024) as u64);
-    space.add(b" of ");
-    space.number((BLOCKS * BLOCK / 1024) as u64);
-    space.add(b" KB free");
+    amount((BLOCKS as u64 - used.blocks as u64) * BLOCK as u64, &mut space);
+    space.add(b" free, kept in memory only");
     p.text(Face::Caption, inside, Align::Right, space.bytes(), quiet);
 
     let mut text = Text::<120>::new();
-    let chosen = me.chosen().0;
     // What went wrong comes before the name of the button that is under the mouse.
-    if !me.message.is_empty() {
-        text.add(me.message.bytes());
-    } else if !matches!(under, Action::None) {
+    if me.message.is_empty() && !matches!(under, Action::None) {
         text.add(under.name(state).bytes());
-    } else if chosen > 0 {
-        text.number(chosen as u64);
-        text.add(b" selected");
     } else {
-        text.number(me.list.count as u64);
-        text.add(if me.list.count == 1 { b" item" } else { b" items" });
+        me.in_words(&mut text);
     }
-    let left = Rect { w: inside.w - p.px(130), ..inside };
+    let w = inside.w - p.width(Face::Caption, space.bytes()) - pad;
+    let left = Rect { w, ..inside };
     p.text(Face::Caption, left, Align::Left, text.bytes(), quiet);
 }
 

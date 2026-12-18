@@ -5,6 +5,7 @@
 
 mod changing;
 mod listing;
+mod packing;
 mod reading;
 
 use crate::clock;
@@ -12,7 +13,7 @@ use crate::files::{ADMIN, BLOCK, BLOCKS, ENTRIES, Error, PASS, Style};
 use crate::help::{self};
 use crate::parse::VARIABLES;
 use crate::shell::{NO_WORD, Shell, World};
-use crate::system::{ASK_CLOSE, ASK_STOP};
+use crate::system::{ASK_CLOSE, ASK_STOP, TELL_ASKED, TELL_NOTHING, TELL_READY};
 use crate::text::{find_byte, parse_number, same, same_word};
 
 const VERSION_LEN: usize = env!("CARGO_PKG_VERSION").len();
@@ -30,7 +31,7 @@ static VERSION: [u8; VERSION_LEN] = {
 };
 
 /// Text is shown in pieces of this many bytes.
-const PIECE: usize = 256;
+pub(crate) const PIECE: usize = 256;
 
 impl Shell {
     /// Runs once, after the options have been read.
@@ -102,11 +103,15 @@ impl Shell {
             help::TRASH => self.trash(s, w),
             help::RESTORE => self.restore(s, w),
             help::OPEN => self.open(s, w),
+            help::DESCRIBE => self.describe(s, w),
+            help::NOTIFY => self.notify(s, w),
+            help::ZIP | help::UNZIP | help::TAR => self.packing(s, w),
             help::EXIT => {
                 self.closing = 1;
                 self.finish(s, w, 0);
             }
             help::FALSE => self.finish(s, w, 1),
+            command if help::asks(command) => self.order(s, w),
             _ => self.finish(s, w, 0),
         }
         true
@@ -127,16 +132,6 @@ impl Shell {
         self.row.add(b"chos");
         self.row.push(b' ');
         self.row.add(&VERSION);
-    }
-
-    fn add_user(&mut self, user: u32) {
-        if user == self.who.user {
-            self.row.add(self.user.bytes());
-        } else if user == ADMIN {
-            self.row.add(b"root");
-        } else {
-            self.row.number(user as u64);
-        }
     }
 
     fn add_time(&mut self, w: &World, seconds: u64) {
@@ -331,6 +326,56 @@ impl Shell {
         }
     }
 
+    /// Asks the desktop for the screen in words, and shows it line by line.
+    fn describe(&mut self, s: usize, w: &mut World) {
+        /// How often to look before giving up.
+        const PATIENCE: u64 = 100;
+        let [tried, from, ..] = self.stages[s].counts;
+        let from = from as usize;
+        // Another terminal may be showing its own answer just now.
+        if self.stages[s].phase == 0 && (w.system.tell == TELL_NOTHING || tried > PATIENCE) {
+            w.system.tell = TELL_ASKED;
+            self.stages[s].counts[0] = 0;
+            return self.phase(s, 1);
+        }
+        if self.stages[s].phase == 0 || w.system.tell != TELL_READY {
+            // The desktop answers after this step, so end the step here.
+            self.waits = 1;
+            self.stages[s].counts[0] += 1;
+            if self.stages[s].phase != 0 && tried > PATIENCE {
+                w.system.tell = TELL_NOTHING;
+                self.complain(s, w, NO_WORD, b"There is no screen to describe.");
+                self.finish(s, w, 1);
+            }
+            return;
+        }
+        let told = w.system.told.bytes();
+        if from >= told.len() {
+            w.system.tell = TELL_NOTHING;
+            return self.finish(s, w, 0);
+        }
+        let mut end = from + find_byte(&told[from..], b'\n') + 1;
+        end = end.min(told.len()).min(from + PIECE);
+        self.row.add(&told[from..end]);
+        self.stages[s].counts[1] = end as u64;
+        self.send(s, w);
+    }
+
+    /// All in one go. The desktop shows what it finds between two steps, so a message that
+    /// came in pieces would be shown in pieces.
+    fn notify(&mut self, s: usize, w: &mut World) {
+        w.system.notify.clear();
+        let mut word = self.next_operand(s);
+        while word != NO_WORD && w.system.notify.room() > 0 {
+            if !w.system.notify.is_empty() {
+                w.system.notify.push(b' ');
+            }
+            w.system.notify.add(self.words.get(word));
+            word = self.next_operand(s);
+        }
+        self.finish_as_is(s, w);
+    }
+
     fn date(&mut self, s: usize, w: &mut World) {
         let zone = if self.has(s, b'u') { 0 } else { w.system.zone };
         let word = self.next_operand(s);
@@ -500,7 +545,7 @@ impl Shell {
         }
         self.row.number_right(task.id as u64, 7, b' ');
         self.row.add(b"  ");
-        self.add_user(task.user);
+        w.files.accounts.write_user(task.user, &mut self.row);
         self.row.pad_to(17);
         self.row.size(task.memory_kib * 1024, 10);
         self.row.add(b"  ");

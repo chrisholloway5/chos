@@ -5,6 +5,7 @@
 //! every pixel only looks at the list of its square.
 
 use crate::geom::{Rect, max, min};
+use crate::pictures::PICTURES;
 use crate::theme::Look;
 
 pub const SHAPES: usize = 8192;
@@ -49,6 +50,8 @@ pub enum Form {
     Tiny = 11,
     /// A small wallpaper. `set` is its position in [`crate::theme::TINTS`].
     Scene = 12,
+    /// The picture with the number `set` in [`crate::pictures`], stretched to `area`.
+    Picture = 13,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -73,13 +76,46 @@ pub struct Shape {
     pub count: u32,
 }
 
+/// A part of the screen that shows another part of it enlarged, see `apps/magnifier.rs`.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct Lens {
+    pub area: Rect,
+    /// The first pixel that it shows.
+    pub from: [i32; 2],
+    /// How many times as large. Zero if there is no lens.
+    pub zoom: i32,
+    /// Its own shapes, from the first to before `end`. It looks through these, and the ones
+    /// after them cover it.
+    pub first: u32,
+    pub end: u32,
+}
+
+impl Lens {
+    pub const NONE: Lens =
+        Lens { area: Rect::new(0, 0, 0, 0), from: [0; 2], zoom: 0, first: 0, end: 0 };
+
+    pub const fn shows(&self, x: i32, y: i32) -> bool {
+        self.zoom > 0 && self.area.contains(x, y)
+    }
+
+    pub const fn owns(&self, shape: u32) -> bool {
+        self.zoom > 0 && shape >= self.first && shape < self.end
+    }
+}
+
 #[repr(C)]
 pub struct List {
     pub width: i32,
     pub height: i32,
     pub look: Look,
+    /// How large each picture is.
+    pub pictures: [[i32; 2]; PICTURES],
     pub count: u32,
     pub text_count: u32,
+    pub lens: Lens,
+    /// Where the typing mark is, or what else the keyboard is on. `i32::MIN` if nowhere.
+    pub mark: [i32; 2],
     /// Shapes or letters that did not fit. Always zero, or something is missing.
     pub lost: u32,
     pub shapes: [Shape; SHAPES],
@@ -104,6 +140,8 @@ impl List {
         self.width = width;
         self.height = height;
         self.look = look;
+        self.lens = Lens::NONE;
+        self.mark = [i32::MIN; 2];
         self.count = 0;
         self.text_count = 0;
         self.lost = 0;
@@ -189,7 +227,8 @@ impl Bin {
             let shape = &list.shapes[i as usize];
             let touched = shape.bounds().meet(&tile);
             if touched.w > 0 && touched.h > 0 {
-                if shape.hides(&tile) {
+                // What is behind the lens can be seen through it.
+                if shape.hides(&tile) && !list.lens.owns(i) {
                     count = 0;
                 }
                 if count < BIN as u32 {

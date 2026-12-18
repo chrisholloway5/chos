@@ -1,23 +1,23 @@
 //! Where everything is. Both drawing and clicking ask these functions, so what
 //! you see is always what you hit.
 
-use chos_shell::files::{Files, Id};
-
 use crate::apps::{self, App, ME};
-use crate::draw::Painter;
+use crate::control::{OFF, Part, Ui, Widget};
 use crate::geom::{Rect, limit, max, min};
 use crate::icon::Icon;
 use crate::state::{BOTTOM, LEFT, NONE, Popup, RIGHT, Snap, Spot, State, TOP, Target, WINDOWS};
-use crate::theme::{Role, fade};
 use crate::words;
 use crate::words::Words;
 
-/// Columns of apps in the start menu.
-pub const COLUMNS: u32 = 5;
-/// The most files that a search shows.
-pub const FOUND: usize = 6;
-/// The icons on the desktop: every app, then the Recycle Bin.
-pub const ICONS: u32 = apps::COUNT + 1;
+/// The icons on the desktop: some of the apps, then the Recycle Bin.
+pub const ICONS: u32 = {
+    let (mut count, mut i) = (1, 0);
+    while i < App::ALL.len() {
+        count += App::ALL[i].on_desktop() as u32;
+        i += 1;
+    }
+    count
+};
 
 /// Things that can be chosen from a menu or a row of buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +63,30 @@ pub enum Action {
     Clear = 36,
     SwitchTo = 37,
     EndTask = 38,
+    PinToBar = 39,
+    UnpinFromBar = 40,
+    PinToStart = 41,
+    UnpinFromStart = 42,
+    KeepOnTop = 43,
+    StopOnTop = 44,
+    SaveScreen = 45,
+    HangPicture = 46,
+    // For games.
+    NewGame = 60,
+    SameGame = 61,
+    Finish = 62,
+    // For ZIP files.
+    Pack = 63,
+    Unpack = 64,
+    // For services and tasks.
+    StartService = 65,
+    StopService = 66,
+    RestartService = 67,
+    ShowLog = 68,
+    RunNow = 69,
+    Edit = 70,
+    TurnOn = 71,
+    TurnOff = 72,
 }
 
 /// The longest menu.
@@ -110,6 +134,27 @@ impl Action {
             Action::Clear => words!("Clear"),
             Action::SwitchTo => words!("Switch to"),
             Action::EndTask => words!("End task"),
+            Action::PinToBar => words!("Pin to the taskbar"),
+            Action::UnpinFromBar => words!("Unpin from the taskbar"),
+            Action::PinToStart => words!("Pin to Start"),
+            Action::UnpinFromStart => words!("Unpin from Start"),
+            Action::KeepOnTop => words!("Keep on top"),
+            Action::StopOnTop => words!("Stop keeping on top"),
+            Action::SaveScreen => words!("Save a picture of the screen"),
+            Action::HangPicture => words!("Use as wallpaper"),
+            Action::NewGame => words!("New game"),
+            Action::SameGame => words!("Start again"),
+            Action::Finish => words!("Finish"),
+            Action::Pack => words!("Pack into a ZIP file"),
+            Action::Unpack => words!("Unpack"),
+            Action::StartService => words!("Start"),
+            Action::StopService => words!("Stop"),
+            Action::RestartService => words!("Restart"),
+            Action::ShowLog => words!("Show its log"),
+            Action::RunNow => words!("Run now"),
+            Action::Edit => words!("Edit"),
+            Action::TurnOn => words!("Turn on"),
+            Action::TurnOff => words!("Turn off"),
         }
     }
 
@@ -142,10 +187,25 @@ impl Action {
             Action::Up => Icon::Up,
             Action::NewFolder => Icon::NewFolder,
             Action::NewFile | Action::New => Icon::NewPage,
-            Action::Rename | Action::SaveAs => Icon::Rename,
+            Action::Rename => Icon::Rename,
+            // The same as in Paint.
+            Action::SaveAs => Icon::Download,
             Action::CopyPath => Icon::Link,
             Action::TerminalHere => Icon::Prompt,
             Action::Save => Icon::Save,
+            Action::PinToBar | Action::PinToStart | Action::KeepOnTop => Icon::Pin,
+            Action::UnpinFromBar | Action::UnpinFromStart | Action::StopOnTop => Icon::Unpin,
+            Action::SaveScreen => Icon::Camera,
+            Action::HangPicture => Icon::Picture,
+            Action::NewGame => Icon::Plus,
+            Action::SameGame => Icon::Back,
+            Action::Finish => Icon::Tick,
+            Action::Pack | Action::Unpack => Icon::ZipLine,
+            Action::StartService | Action::RunNow | Action::TurnOn => Icon::Right,
+            Action::StopService | Action::TurnOff => Icon::Stop,
+            Action::RestartService => Icon::Redo,
+            Action::ShowLog => Icon::Page,
+            Action::Edit => Icon::Rename,
         }
     }
 
@@ -169,6 +229,7 @@ impl Action {
             Action::Rename => words!("F2"),
             Action::NewFolder => words!("Ctrl+Shift+N"),
             Action::Clear => words!("Ctrl+L"),
+            Action::NewGame => words!("F2"),
             _ => words!(""),
         }
     }
@@ -182,6 +243,10 @@ impl Action {
             Action::NextWallpaper | Action::SwitchTheme => 4,
             Action::OpenSettings | Action::OpenAbout => 5,
             Action::Close | Action::CloseWindows | Action::EndTask => 6,
+            Action::PinToBar | Action::UnpinFromBar => 7,
+            Action::PinToStart | Action::UnpinFromStart => 7,
+            Action::KeepOnTop | Action::StopOnTop => 8,
+            Action::SaveScreen | Action::HangPicture => 9,
             _ => 0,
         }
     }
@@ -212,45 +277,19 @@ pub fn tool(state: &State, row: Rect, tools: &[Action], number: u32) -> Rect {
     }
 }
 
-/// Draws such a row. What cannot be done now is grey. Returns the action under the
-/// mouse, whose name is worth showing somewhere if the buttons only have icons.
-pub fn draw_tools(
-    state: &State,
-    slot: u32,
-    row: Rect,
-    tools: &[Action],
-    pressed: u32,
-    p: &mut Painter,
-) -> Action {
-    let mut under = Action::None;
+/// Lists such a row of buttons. Each has the number of its place, counted from `first`.
+/// What cannot be done now is grey.
+pub fn tools(state: &State, slot: u32, row: Rect, tools: &[Action], first: u32, ui: &mut Ui) {
     let mut i = 0;
     while i < tools.len() as u32 {
-        let (action, place) = (tools[i as usize], tool(state, row, tools, i));
-        let on = apps::can(state, slot, action);
-        if p.over(&place) {
-            under = action;
-            if on {
-                p.hover(place, p.px(5), pressed == i + 1);
-            }
-        }
-        let ink = if on { p.colour(Role::Text) } else { fade(p.colour(Role::Quiet), 45) };
-        let name = if place.w > p.px(36) { action.name(state) } else { words!("") };
-        p.labelled(place, action.icon(state), name.bytes(), ink);
+        let action = tools[i as usize];
+        let place = tool(state, row, tools, i);
+        let part = Part::new(Widget::Tool, first + i, place)
+            .when(!apps::can(state, slot, action), OFF)
+            .icon(action.icon(state));
+        ui.add(part, action.name(state));
         i += 1;
     }
-    under
-}
-
-/// The number of the button at a place, plus one, or zero.
-pub fn tool_at(state: &State, row: Rect, tools: &[Action], x: i32, y: i32) -> u32 {
-    let mut i = 0;
-    while i < tools.len() as u32 {
-        if tool(state, row, tools, i).contains(x, y) {
-            return i + 1;
-        }
-        i += 1;
-    }
-    0
 }
 
 /// True if `text` contains `wanted`. Capitals make no difference.
@@ -259,7 +298,7 @@ pub fn finds(text: &[u8], wanted: &[u8]) -> bool {
 }
 
 /// The same, but only at the start of a word.
-fn starts_word(text: &[u8], wanted: &[u8]) -> bool {
+pub fn starts_word(text: &[u8], wanted: &[u8]) -> bool {
     look_for(text, wanted, true)
 }
 
@@ -299,16 +338,72 @@ impl State {
         found
     }
 
-    /// A button on the taskbar. Number 0 is the start button, then the apps.
+    /// How wide the taskbar may get, and how wide one button is.
+    fn bar_room(&self) -> [i32; 2] {
+        // Stop before the clock and what is next to it.
+        [self.theme_button().x - self.px(8), self.px(44)]
+    }
+
+    /// How many programs have a button of their own.
+    pub fn bar_shown(&self) -> u32 {
+        let [room, step] = self.bar_room();
+        // The start button comes first.
+        let fit = max(room / step - 1, 1);
+        let count = self.bar_apps.count as i32;
+        if count <= fit { count as u32 } else { max(fit - 1, 0) as u32 }
+    }
+
+    /// True if some programs had no room, so there is a button for them.
+    pub fn bar_is_full(&self) -> bool {
+        self.bar_shown() < self.bar_apps.count
+    }
+
+    /// A button on the taskbar. Number 0 is the start button, then come the programs, and
+    /// then the button for those that have no room.
     pub fn bar_button(&self, number: u32) -> Rect {
         let bar = self.bar();
-        let count = apps::COUNT as i32 + 1;
-        // Make them narrower, and move them aside, rather than let them run into the
-        // clock and what is next to it.
-        let room = self.theme_button().x - self.px(8);
-        let step = min(self.px(44), room / count);
-        let left = min((bar.w - step * count) / 2, room - step * count);
+        let [room, step] = self.bar_room();
+        let count = 1 + self.bar_shown() as i32 + self.bar_is_full() as i32;
+        let left = max(min((bar.w - step * count) / 2, room - step * count), 0);
         Rect::new(left + number as i32 * step, bar.y, step, bar.h)
+    }
+
+    /// The button of a program. Empty if it has none.
+    pub fn task_button(&self, app: App) -> Rect {
+        let place = self.bar_apps.find(app);
+        if place < self.bar_shown() { self.bar_button(place + 1) } else { Rect::default() }
+    }
+
+    /// The button for the programs that have no room. Empty if all have.
+    pub fn overflow(&self) -> Rect {
+        if self.bar_is_full() { self.bar_button(self.bar_shown() + 1) } else { Rect::default() }
+    }
+
+    /// How many places on the taskbar the keyboard can go to.
+    pub fn bar_stops(&self) -> u32 {
+        1 + self.bar_shown() + self.bar_is_full() as u32 + 3
+    }
+
+    /// What is at one of these places.
+    pub fn bar_stop(&self, place: u32) -> Target {
+        let shown = self.bar_shown();
+        if place == 0 {
+            return Target::new(Spot::Start, 0);
+        }
+        if place <= shown {
+            return match self.bar_apps.app(place - 1) {
+                Some(app) => Target::new(Spot::Task, app as u32),
+                None => Target::NONE,
+            };
+        }
+        let rest = place - shown - self.bar_is_full() as u32;
+        let spot = match rest {
+            0 => Spot::Overflow,
+            1 => Spot::Theme,
+            2 => Spot::Clock,
+            _ => Spot::ShowDesktop,
+        };
+        Target::new(spot, 0)
     }
 
     /// The thin strip in the corner that shows the desktop.
@@ -330,6 +425,21 @@ impl State {
 
     // ---- The desktop ----
 
+    /// The program of an icon. `None` for the Recycle Bin.
+    pub fn icon_app(&self, number: u32) -> Option<App> {
+        let (mut left, mut i) = (number, 0);
+        while i < App::ALL.len() {
+            if App::ALL[i].on_desktop() {
+                if left == 0 {
+                    return Some(App::ALL[i]);
+                }
+                left -= 1;
+            }
+            i += 1;
+        }
+        None
+    }
+
     pub fn icon_cell(&self, number: u32) -> Rect {
         let (w, h) = (self.px(92), self.px(92));
         let rows = max((self.work().h - self.px(8)) / h, 1);
@@ -338,151 +448,18 @@ impl State {
             .inset(self.px(2))
     }
 
-    // ---- The start menu ----
-
-    fn wanted(&self) -> &[u8] {
-        &self.search[..self.search_len as usize]
-    }
-
-    /// The app in one place of the start menu. `None` after the last.
-    pub fn start_app(&self, place: u32) -> Option<App> {
-        let wanted = self.wanted();
-        let (mut found, mut i) = (0, 0);
-        while i < apps::COUNT {
-            let app = App::ALL[i as usize];
-            if finds(app.name().bytes(), wanted) || starts_word(app.words().bytes(), wanted) {
-                if found == place {
-                    return Some(app);
-                }
-                found += 1;
-            }
-            i += 1;
-        }
-        None
-    }
-
-    fn start_apps(&self) -> u32 {
-        let mut count = 0;
-        while count < apps::COUNT && self.start_app(count).is_some() {
-            count += 1;
-        }
-        count
-    }
-
-    /// The file or folder in one place of the search results, which come after the
-    /// apps. [`Id::NONE`] if there is none.
-    pub fn start_file(&self, place: u32) -> Id {
-        let number = place.wrapping_sub(self.start_apps());
-        if number < self.found_count { self.found[number as usize] } else { Id::NONE }
-    }
-
-    pub fn start_count(&self) -> u32 {
-        self.start_apps() + self.found_count
-    }
-
-    /// Looks for files with names that contain what was typed. Called when the search
-    /// changes and when the files do, so that drawing does not need to look again.
-    pub fn search_files(&mut self) {
-        self.found_count = 0;
-        if self.search_len == 0 || !matches!(self.popup, Popup::Start) {
-            return;
-        }
-        let files: &Files = &self.apps.files;
-        let mut at = Id::TOP;
-        while at.exists() && (self.found_count as usize) < FOUND {
-            let name = files.name(at);
-            if !name.is_empty() && finds(name, &self.search[..self.search_len as usize]) {
-                self.found[self.found_count as usize] = at;
-                self.found_count += 1;
-            }
-            at = files.walk(ME, Id::TOP, at, true).unwrap_or(Id::NONE);
-        }
-    }
-
-    /// Keeps the highlight and the scrolling of the start menu on something that is
-    /// there, after the files changed.
-    pub fn settle_start(&mut self) {
-        if matches!(self.popup, Popup::Start) {
-            if self.choice != NONE && self.choice >= self.start_count() {
-                self.choice = NONE;
-            }
-            self.scroll_start(0);
-        }
-    }
-
-    /// Search results are a list, with one on each row.
-    pub fn start_columns(&self) -> u32 {
-        if self.search_len > 0 { 1 } else { COLUMNS }
-    }
-
-    fn start_step(&self) -> i32 {
-        self.px(if self.search_len > 0 { 40 } else { 96 })
-    }
-
-    /// Where the apps and the results are shown.
-    pub fn start_space(&self) -> Rect {
-        let panel = self.start_panel();
-        let top = panel.y + self.px(60 + 44);
-        let pad = self.px(20);
-        let h = max(self.start_foot().y - self.px(4) - top, 0);
-        Rect::new(panel.x + pad, top, panel.w - 2 * pad, h)
-    }
-
-    /// How many rows can be seen at once.
-    pub fn start_rows(&self) -> u32 {
-        max(self.start_space().h / self.start_step(), 1) as u32
-    }
-
-    pub fn start_panel(&self) -> Rect {
-        let work = self.work();
-        let w = min(self.px(540), work.w - self.px(16));
-        let h = min(self.px(60 + 44 + 4 + 64 + 200), work.h - self.px(24));
-        Rect::new((work.w - w) / 2, work.bottom() - self.px(12) - h, w, h)
-    }
-
-    pub fn start_search(&self) -> Rect {
-        let panel = self.start_panel();
-        let pad = self.px(24);
-        Rect::new(panel.x + pad, panel.y + pad, panel.w - 2 * pad, self.px(36))
-    }
-
-    /// Empty if the item has been scrolled out of sight.
-    pub fn start_item(&self, place: u32) -> Rect {
-        let space = self.start_space();
-        let columns = self.start_columns();
-        let (column, row) = ((place % columns) as i32, place / columns);
-        if row < self.start_first || row >= self.start_first + self.start_rows() {
-            return Rect::default();
-        }
-        let (w, h) = (space.w / columns as i32, self.start_step());
-        let y = space.y + (row - self.start_first) as i32 * h;
-        Rect::new(space.x + column * w, y, w, h).inset(self.px(2))
-    }
-
-    /// The strip at the bottom of the start menu.
-    pub fn start_foot(&self) -> Rect {
-        let panel = self.start_panel();
-        let h = self.px(64);
-        Rect::new(panel.x, panel.bottom() - h, panel.w, h)
-    }
-
-    pub fn power(&self) -> Rect {
-        let foot = self.start_foot();
-        let (w, h) = (self.px(122), self.px(40));
-        Rect::new(foot.right() - self.px(20) - w, foot.y + (foot.h - h) / 2, w, h)
-    }
-
     // ---- Menus ----
 
-    /// Opens a menu at the mouse, about `about`. A menu without items stays closed.
-    pub fn open_menu(&mut self, about: Target) {
+    /// Opens a menu at a place on the screen, about `about`. A menu without items stays
+    /// closed.
+    pub fn open_menu(&mut self, about: Target, x: i32, y: i32) {
         self.menu_for = about;
-        self.menu_x = self.pointer_x;
-        self.menu_y = self.pointer_y;
+        self.menu_x = x;
+        self.menu_y = y;
         self.menu_count = 0;
         self.choice = NONE;
         let items: &[Action] = match about.spot {
-            Spot::Icon if about.index == apps::COUNT => {
+            Spot::Icon if about.index == ICONS - 1 => {
                 if self.apps.files.first_in_bin(ME).exists() {
                     &[Action::OpenIcon, Action::EmptyBin]
                 } else {
@@ -491,17 +468,42 @@ impl State {
             }
             Spot::Icon => &[Action::OpenIcon],
             Spot::Task => {
-                if self.windows_of(App::ALL[about.index as usize]) > 0 {
-                    &[Action::NewWindow, Action::CloseWindows]
-                } else {
-                    &[Action::NewWindow]
+                let app = App::ALL[about.index as usize];
+                match (self.windows_of(app) > 0, self.is_pinned(app)) {
+                    (true, true) => {
+                        &[Action::NewWindow, Action::UnpinFromBar, Action::CloseWindows]
+                    }
+                    (true, false) => &[Action::NewWindow, Action::PinToBar, Action::CloseWindows],
+                    (false, _) => &[Action::NewWindow, Action::UnpinFromBar],
+                }
+            }
+            // `index` is the number of the app here.
+            Spot::StartItem => {
+                let app = App::ALL[about.index as usize];
+                match (self.start_pins.has(app), self.is_pinned(app)) {
+                    (true, true) => {
+                        &[Action::NewWindow, Action::UnpinFromStart, Action::UnpinFromBar]
+                    }
+                    (true, false) => &[Action::NewWindow, Action::UnpinFromStart, Action::PinToBar],
+                    (false, true) => &[Action::NewWindow, Action::PinToStart, Action::UnpinFromBar],
+                    (false, false) => &[Action::NewWindow, Action::PinToStart, Action::PinToBar],
                 }
             }
             Spot::Title => {
-                if self.window(about.index).snap as u32 == Snap::Free as u32 {
-                    &[Action::Minimise, Action::Maximise, Action::Close]
-                } else {
-                    &[Action::Restore, Action::Minimise, Action::Close]
+                let window = self.window(about.index);
+                match (window.snap as u32 == Snap::Free as u32, window.top != 0) {
+                    (true, false) => {
+                        &[Action::Minimise, Action::Maximise, Action::KeepOnTop, Action::Close]
+                    }
+                    (true, true) => {
+                        &[Action::Minimise, Action::Maximise, Action::StopOnTop, Action::Close]
+                    }
+                    (false, false) => {
+                        &[Action::Restore, Action::Minimise, Action::KeepOnTop, Action::Close]
+                    }
+                    (false, true) => {
+                        &[Action::Restore, Action::Minimise, Action::StopOnTop, Action::Close]
+                    }
                 }
             }
             Spot::Bar => &[Action::OpenTasks, Action::ShowDesktop, Action::OpenSettings],
@@ -510,6 +512,7 @@ impl State {
                 Action::NextWallpaper,
                 Action::SwitchTheme,
                 Action::ShowDesktop,
+                Action::SaveScreen,
                 Action::OpenSettings,
                 Action::OpenAbout,
             ],
@@ -660,7 +663,7 @@ impl State {
     }
 
     /// Which edges of a window the pointer can pull on. Zero for none.
-    fn edges(&self, slot: u32, x: i32, y: i32) -> u32 {
+    pub fn edges(&self, slot: u32, x: i32, y: i32) -> u32 {
         let window = self.window(slot);
         // The grip is mostly outside the window, so it does not cover the contents.
         let (out, within, corner) = (self.px(6), self.px(2), self.px(14));
@@ -686,108 +689,5 @@ impl State {
             edges |= BOTTOM;
         }
         edges
-    }
-
-    fn hit_window(&self, slot: u32, x: i32, y: i32) -> Target {
-        let edges = self.edges(slot, x, y);
-        if edges != 0 {
-            return Target { spot: Spot::Edge, index: slot, edges };
-        }
-        if !self.window(slot).area.contains(x, y) {
-            return Target::NONE;
-        }
-        if self.title(slot).contains(x, y) {
-            const SPOTS: [Spot; 3] = [Spot::Close, Spot::Maximise, Spot::Minimise];
-            let mut i = 0;
-            while i < 3 {
-                if self.title_button(slot, i).contains(x, y) {
-                    return Target::new(SPOTS[i as usize], slot);
-                }
-                i += 1;
-            }
-            return Target::new(Spot::Title, slot);
-        }
-        if self.scroll_thumb(slot).contains(x, y) {
-            return Target::new(Spot::ScrollBar, slot);
-        }
-        Target::new(Spot::Body, slot)
-    }
-
-    fn hit_popup(&self, x: i32, y: i32) -> Target {
-        let (panel, inside, item, count) = match self.popup {
-            Popup::None => return Target::NONE,
-            Popup::Start => {
-                (self.start_panel(), Spot::StartPanel, Spot::StartItem, self.start_count())
-            }
-            Popup::Menu => (self.menu(), Spot::MenuPanel, Spot::MenuItem, self.menu_count()),
-            Popup::Switcher => {
-                (self.switcher(), Spot::SwitcherPanel, Spot::SwitcherItem, self.count)
-            }
-        };
-        if !panel.contains(x, y) {
-            return Target::NONE;
-        }
-        if matches!(self.popup, Popup::Start) && self.power().contains(x, y) {
-            return Target::new(Spot::Power, 0);
-        }
-        let mut i = 0;
-        while i < count {
-            let place = match self.popup {
-                Popup::Start => self.start_item(i),
-                Popup::Menu => self.menu_row(i),
-                _ => self.switch_item(i),
-            };
-            if place.contains(x, y) {
-                return Target::new(item, i);
-            }
-            i += 1;
-        }
-        Target::new(inside, 0)
-    }
-
-    /// What is at a place on the screen, looking from front to back.
-    pub fn hit(&self, x: i32, y: i32) -> Target {
-        let popup = self.hit_popup(x, y);
-        if !matches!(popup.spot, Spot::Nothing) {
-            return popup;
-        }
-        if self.bar().contains(x, y) {
-            if self.corner().contains(x, y) {
-                return Target::new(Spot::ShowDesktop, 0);
-            }
-            if self.theme_button().contains(x, y) {
-                return Target::new(Spot::Theme, 0);
-            }
-            if self.bar_button(0).contains(x, y) {
-                return Target::new(Spot::Start, 0);
-            }
-            let mut i = 0;
-            while i < apps::COUNT {
-                if self.bar_button(i + 1).contains(x, y) {
-                    return Target::new(Spot::Task, i);
-                }
-                i += 1;
-            }
-            return Target::new(Spot::Bar, 0);
-        }
-        let mut i = self.count;
-        while i > 0 {
-            i -= 1;
-            let slot = self.order[i as usize];
-            if self.shows(slot) {
-                let found = self.hit_window(slot, x, y);
-                if !matches!(found.spot, Spot::Nothing) {
-                    return found;
-                }
-            }
-        }
-        let mut i = 0;
-        while i < ICONS {
-            if self.icon_cell(i).contains(x, y) {
-                return Target::new(Spot::Icon, i);
-            }
-            i += 1;
-        }
-        Target::new(Spot::Desktop, 0)
     }
 }

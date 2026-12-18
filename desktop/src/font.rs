@@ -24,7 +24,7 @@ pub enum Face {
 }
 
 pub const FACES: usize = 6;
-const SETS: usize = FACES * SCALES.len();
+pub const SETS: usize = FACES * SCALES.len();
 
 /// Every character that can be shown, after the 95 plain ASCII ones.
 pub const EXTRA: [char; 40] = [
