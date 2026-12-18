@@ -9,7 +9,7 @@ shot 01-all-programs
 move Calculator
 wheel 1 40
 see System
-see About this PC
+see Task Manager
 not Everyday
 click Pinned
 key Escape

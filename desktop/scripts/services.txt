@@ -1,0 +1,153 @@
+# Services, the log, tasks, start-up programs, accounts, and the commands for them.
+screen 1600 900
+wait 2500
+time open Services
+open services
+see Finds your files when you type in the start menu
+click search
+shot 01-services
+time stop a service
+click Stop
+see Someone stopped it.
+wait 600
+click notifications
+wait 600
+click Stop
+see This stops too: alerts
+shot 02-stop-too
+key Escape
+click When it starts
+
+# The same from the Terminal, and one that fails.
+open terminal
+enter sc query search
+finish
+see STOPPED
+enter net start search
+finish
+enter sc create broken binpath= "cat nothing.txt"
+finish
+enter sc start broken
+finish
+enter systemctl status broken
+finish
+see broken
+shot 03-commands
+key Alt+F4
+wait 1500
+click broken
+see Waiting
+shot 04-failing
+time open the log of one service
+click Log
+wait 1000
+see cat: nothing.txt: There is no such file or folder.
+shot 05-its-log
+key Alt+F4
+open system log
+wait 1000
+time search the log
+click Search in the log
+type SEARCH
+wait 1000
+not cat: nothing.txt
+shot 06-log-search
+key Alt+F4
+key Alt+F4
+
+# A reminder, and a task that the Terminal made.
+time tasks
+open scheduled
+wait 600
+click New
+type Tea Break
+shot 07-new-task
+click Run a command
+shot 08-what-to-do
+click Remind me
+key Tab
+type Drink some tea
+click Save
+wait 1500
+see tea-break
+click Run now
+wait 1000
+see Drink some tea
+shot 09-reminder
+open terminal
+enter schtasks /create /tn diary /tr "echo hello >> diary.txt" /sc weekly /d mon,fri /st 18:00
+finish
+enter schtasks /run /tn diary
+finish
+enter cat diary.txt
+finish
+see hello
+key Alt+F4
+wait 600
+click diary
+see Mon, Fri at 18:00
+shot 10-tasks
+key Alt+F4
+
+# Accounts, and who may use a file.
+time accounts
+open users
+wait 600
+click New account
+type anna
+key Enter
+see Ordinary account
+shot 11-accounts
+click Groups
+wait 600
+click anna
+shot 12-groups
+click Files
+wait 600
+see See what is in it, add and delete
+shot 13-permissions
+click Choose file
+wait 600
+click diary.txt
+key Enter
+see Nothing, because a folder above it is closed
+shot 14-a-file
+key Alt+F4
+
+# In the dark and larger, and then everything starts again.
+click 1480 876
+open settings
+click 125%
+key Alt+F4
+screen 1100 760
+open start-up
+wait 600
+click Calculator
+click Turn on
+see Opens as number 1
+shot 15-dark-start-up
+time start again
+click Restart chos
+shot 16-restart
+key Enter
+wait 1000
+wait 1000
+wait 1000
+wait 1000
+time after that
+shot 17-started-again
+open services
+wait 600
+see broken
+shot 18-dark-services
+open system log
+wait 1000
+shot 19-dark-log
+open scheduled
+wait 600
+see tea-break
+shot 20-dark-tasks
+open users
+wait 600
+see anna
+shot 21-dark-accounts

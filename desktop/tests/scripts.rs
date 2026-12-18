@@ -146,3 +146,8 @@ fn the_calendar_works() {
 fn zip_files_work() {
     play("zip");
 }
+
+#[test]
+fn the_system_tools_work() {
+    play("services");
+}

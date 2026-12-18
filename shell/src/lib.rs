@@ -11,6 +11,7 @@
 //! compared with [`text::same`], not `==`.
 #![cfg_attr(not(test), no_std)]
 
+pub mod accounts;
 pub mod clock;
 mod commands;
 pub mod console;
@@ -19,6 +20,7 @@ pub mod help;
 pub mod pack;
 pub mod parse;
 pub mod pattern;
+pub mod request;
 pub mod shell;
 pub mod system;
 pub mod terminal;

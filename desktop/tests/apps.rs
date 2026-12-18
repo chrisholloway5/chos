@@ -562,6 +562,7 @@ fn the_terminal_scrolls_back() {
     assert!(d.scroll_thumb(slot).h > 0);
     d.go(centre(d.body(slot)));
     d.wheel(-100);
+    d.wheel(-100);
     assert!(d.sees("the very first"));
     d.type_text("x");
     assert!(!d.sees("the very first"), "typing goes back to the end");

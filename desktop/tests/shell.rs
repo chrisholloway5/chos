@@ -80,9 +80,10 @@ fn the_start_menu_has_a_list_of_all_programs() {
         d.wheel(1);
     }
     assert_eq!(seen, groups.map(|g| listed.iter().any(|app| app.group() == g)));
-    d.wheel(-40);
-    while !d.sees("About this PC") {
-        d.wheel(1);
+    for _ in 0..40 {
+        if !d.sees("About this PC") {
+            d.wheel(-1);
+        }
     }
     d.press("About this PC");
     assert_eq!((d.popup, d.window(d.active).app), (Popup::None, App::About));

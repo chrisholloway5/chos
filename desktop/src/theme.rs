@@ -59,6 +59,9 @@ const DARK: [u32; 14] = [
     0xff343942, 0x17ffffff, 0x0dffffff, 0xff2a2e35, 0x9e000000, 0x1effffff,
 ];
 
+/// For marks beside what works, and what needs a look.
+pub const GREEN: u32 = 0xff2f9e5f;
+pub const AMBER: u32 = 0xffd08a1c;
 /// The red of a close button under the pointer.
 pub const CLOSE: u32 = 0xffc83434;
 pub const WHITE: u32 = 0xffffffff;

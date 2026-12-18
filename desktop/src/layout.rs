@@ -11,6 +11,7 @@ use crate::draw::{AWAY, Align, Painter};
 use crate::font::{Face, Font};
 use crate::geom::{Rect, max, min};
 use crate::icon::{self, Control, Icon, WEIGHT};
+use crate::jobs;
 use crate::list::List;
 use crate::pictures::PICTURES;
 use crate::place::{Action, ICONS};
@@ -509,12 +510,13 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
     p.icon(Icon::Search, glass, WEIGHT, quiet);
     let left = glass.right() + p.px(10);
     let typing = Rect::new(left, search.y, search.right() - left - p.px(12), search.h);
+    let files = state.apps.jobs.is_on(jobs::SEARCH);
     if wanted.is_empty() {
         p.text(
             Face::Body,
             typing.moved(p.px(4), 0),
             Align::Left,
-            words!("Type to find apps and files"),
+            if files { words!("Type to find apps and files") } else { words!("Type to find apps") },
             quiet,
         );
     } else {
@@ -580,8 +582,10 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
         let place = Rect { h: p.px(40), ..state.start_space() }.moved(p.px(4), 0);
         let line = if wanted.is_empty() {
             words!("Nothing is pinned. Right-click a program to pin it.")
-        } else {
+        } else if files {
             words!("Nothing found. Try another word.")
+        } else {
+            words!("No program found. Files are not searched: the service search is stopped.")
         };
         p.text(Face::Body, place, Align::Left, line, quiet);
     }

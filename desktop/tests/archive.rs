@@ -13,7 +13,8 @@ const HOME: &str = "/Users/me";
 
 fn desk() -> Desk {
     let mut d = Desk::new(1600, 900);
-    d.wait(10);
+    // They make files of their own, such as the log.
+    d.start_services();
     d
 }
 

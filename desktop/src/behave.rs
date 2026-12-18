@@ -4,6 +4,7 @@
 use crate::apps::{self, Act, App, Input};
 use crate::event::{Event, Kind, key};
 use crate::geom::limit;
+use crate::jobs;
 use crate::place::{Action, ICONS};
 use crate::state::{
     ALT, CTRL, Click, Hold, NAME, NONE, Popup, SCREEN_MAX, SCREEN_MIN, SEARCH, SENT, SHIFT, SUPER,
@@ -159,6 +160,7 @@ fn tick(state: &mut State, e: &Event) {
     state.read_on();
     apps::clock::tick(state, old);
     apps::calendar::tick(state);
+    jobs::tick(state);
     apps::tick(state);
 }
 
@@ -397,6 +399,7 @@ fn activate(state: &mut State, on: &Target) {
         }
         Spot::Power => {
             state.popup = Popup::None;
+            state.leaving = 1;
             state.leave();
         }
         Spot::MenuItem => {
