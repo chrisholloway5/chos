@@ -14,6 +14,7 @@ use crate::icon::{self, Control, Icon, WEIGHT};
 use crate::list::List;
 use crate::pictures::PICTURES;
 use crate::place::{Action, ICONS};
+use crate::prefs::POINTERS;
 use crate::state::{
     BOTTOM, Hold, LEFT, NONE, Popup, RIGHT, Snap, Spot, State, TOP, Target, WINDOWS,
 };
@@ -842,7 +843,7 @@ fn pointer(state: &State, p: &mut Painter) {
     } else if is_on_text(state, &on) {
         text_pointer(state, p);
     } else {
-        p.arrow(state.pointer_x, state.pointer_y);
+        p.arrow(state.pointer_x, state.pointer_y, POINTERS[state.habits.pointer as usize]);
     }
 }
 
@@ -859,7 +860,8 @@ fn is_on_text(state: &State, on: &Target) -> bool {
 /// The upright bar that shows between which letters a click lands.
 fn text_pointer(state: &State, p: &mut Painter) {
     let (x, y) = (state.pointer_x, state.pointer_y);
-    let (half, arm, thin) = (p.px(8), p.px(3), max(p.px(1), 1));
+    let big = |size: i32| p.px(size * POINTERS[state.habits.pointer as usize]) / 100;
+    let (half, arm, thin) = (big(8), big(3), max(big(1), 1));
     let bar = Rect::new(x, y - half, thin, 2 * half);
     let top = Rect::new(x - arm, bar.y - thin, 2 * arm + thin, thin);
     let bottom = Rect { y: bar.bottom(), ..top };
@@ -885,7 +887,7 @@ fn resize_pointer(state: &State, edges: u32, p: &mut Painter) {
         e if e == LEFT | TOP || e == RIGHT | BOTTOM => (0.707, 0.707),
         _ => (0.707, -0.707),
     };
-    let size = p.scale.percent() as f32 / 100.0;
+    let size = (p.scale.percent() * POINTERS[state.habits.pointer as usize]) as f32 / 10_000.0;
     let (x, y) = (state.pointer_x as f32 + 0.5, state.pointer_y as f32 + 0.5);
     let at = |along: f32, aside: f32| {
         [x + (along * dx - aside * dy) * size, y + (along * dy + aside * dx) * size]
