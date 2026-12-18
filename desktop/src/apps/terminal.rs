@@ -143,6 +143,12 @@ pub fn go(state: &mut Desktop, slot: u32, folder: Id) {
     follow(state, slot);
 }
 
+/// Types a line and runs it, in a window that was just opened.
+pub fn run(state: &mut Desktop, slot: u32, line: &[u8]) {
+    state.apps.terminals[slot as usize].paste(line);
+    press(state, slot, Key::Enter, false);
+}
+
 pub fn height(state: &Desktop, slot: u32) -> i32 {
     let console = &state.apps.terminals[slot as usize].console;
     let [_, h] = state.metrics.cell(state.scale());

@@ -86,6 +86,9 @@ kinds! {
     /// The picture of the screen that was asked for is ready. The processor sends this right
     /// after a frame that had `wants_screen` set.
     Captured = 15,
+    /// Random numbers from the processor's own system, in `code` and `x`, so that nobody can
+    /// guess how the cards lie.
+    Seed = 16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

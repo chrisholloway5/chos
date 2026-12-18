@@ -1,0 +1,55 @@
+# The Run box: with both keys, and everything it can open.
+wait 20
+hold Alt
+key F2
+release Alt
+wait 20
+see Name of a program, folder, file or command
+shot 01-empty
+type calc
+see Opens Calculator
+shot 02-program
+key Enter
+wait 20
+see Calculator
+hold Super
+key R
+release Super
+wait 20
+see calc
+type xdocu
+not Opens
+click Run
+see Nothing here has that name.
+shot 03-unknown
+key Ctrl+A
+type Documents
+see Opens the folder Documents
+key Enter
+wait 20
+see This folder is empty
+hold Alt
+key F2
+release Alt
+type echo hello from the Run box
+see Runs in the Terminal
+shot 04-command
+key Enter
+wait 100
+see hello from the Run box
+hold Alt
+key F2
+release Alt
+key Up
+key Up
+see Opens the folder Documents
+key Escape
+wait 20
+not Opens the folder
+click 1480 876
+hold Alt
+key F2
+release Alt
+wait 20
+move 1000 440
+shot 05-dark

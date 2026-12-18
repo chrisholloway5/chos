@@ -5,9 +5,14 @@ wait 1000
 key Super
 click All programs
 see Everyday
-see About this PC
-not Games
+see Games
+# A group without a program that is ready is not there.
+not Ease of use
 shot 01-all-programs
+move 800 600
+wheel 4
+wait 20
+see About this PC
 click Pinned
 key Escape
 

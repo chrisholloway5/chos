@@ -8,7 +8,7 @@ use std::alloc::{Layout, alloc_zeroed};
 use std::ops::{Deref, DerefMut};
 
 use chos_desktop::apps::{self, App, ME};
-use chos_desktop::control::Widget;
+use chos_desktop::control::{Piece, Widget};
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
 use chos_desktop::geom::Rect;
@@ -253,6 +253,23 @@ impl Desk {
 
     pub fn spot(&self) -> Spot {
         self.hit(self.pointer_x, self.pointer_y).spot
+    }
+}
+
+/// The whole screen in words.
+pub fn tell(d: &Desk) -> String {
+    let mut all = Vec::new();
+    loop {
+        let mut piece = Piece::after(all.len());
+        let counts = d.describe_piece(&mut piece);
+        all.extend_from_slice(piece.text.bytes());
+        if all.len() >= piece.total {
+            let all = String::from_utf8(all).unwrap();
+            assert_eq!(counts.nameless, 0, "something has no name:\n{all}");
+            assert_eq!(counts.parts as usize, all.lines().count());
+            assert!(!all.contains(": ,") && !all.contains(": \n"), "an empty name:\n{all}");
+            return all;
+        }
     }
 }
 

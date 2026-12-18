@@ -25,6 +25,7 @@ pub fn event(state: &mut State, e: &Event) {
             | Kind::OurMemory
             | Kind::CardName
             | Kind::Captured
+            | Kind::Seed
     );
     handle(state, e);
     handle_sent(state);
@@ -69,6 +70,7 @@ fn handle(state: &mut State, e: &Event) {
         }
         Kind::Down => {
             move_to(state, e.x, e.y);
+            state.buttons |= 1 << (e.code & 1);
             state.by_keyboard = 0;
             state.super_alone = 0;
             if e.code == 0 {
@@ -82,6 +84,7 @@ fn handle(state: &mut State, e: &Event) {
             } else if e.code == 1 {
                 right_up(state);
             }
+            state.buttons &= !(1 << (e.code & 1));
         }
         Kind::Wheel => wheel(state, e.y),
         Kind::KeyDown => key_down(state, e.code),
@@ -100,6 +103,7 @@ fn handle(state: &mut State, e: &Event) {
         }
         Kind::Away => {
             state.held = 0;
+            state.buttons = 0;
             state.super_alone = 0;
             state.pressed = Target::NONE;
             state.cancel_drag();
@@ -116,6 +120,7 @@ fn handle(state: &mut State, e: &Event) {
         Kind::CardName => card_name(state, e),
         Kind::OurMemory => state.facts.ours_kib = e.code,
         Kind::Frame => apps::tasks::measured(state, e),
+        Kind::Seed => state.chance.stir(e.code as u64 | (e.x as u32 as u64) << 32),
     }
 }
 
@@ -539,6 +544,10 @@ fn key_down(state: &mut State, code: u32) {
         }
         return;
     }
+    if held & ALT != 0 && code == key::F2 {
+        state.open(App::Run);
+        return;
+    }
     if code == key::ESCAPE {
         escape(state);
         return;
@@ -632,6 +641,7 @@ fn with_super(state: &mut State, code: u32) {
     const E: u32 = b'E' as u32;
     const I: u32 = b'I' as u32;
     const N: u32 = b'N' as u32;
+    const R: u32 = b'R' as u32;
     const T: u32 = b'T' as u32;
     const ONE: u32 = b'1' as u32;
     const NINE: u32 = b'9' as u32;
@@ -646,6 +656,10 @@ fn with_super(state: &mut State, code: u32) {
     }
     if code == I {
         state.open(App::Settings);
+        return;
+    }
+    if code == R {
+        state.open(App::Run);
         return;
     }
     if code == N {
