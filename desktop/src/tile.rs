@@ -16,6 +16,17 @@ pub fn back(p: &mut Painter, area: Rect) {
     p.outline(area, p.px(8), 1.0, p.colour(Role::Outline));
 }
 
+/// The empty part of a bar that shows how much is used. Edges are as dark as the filled part
+/// in strong contrast, so there it is hollow. If not, an empty bar would look full.
+pub fn track(p: &mut Painter, bar: Rect) {
+    let colour = p.colour(Role::Outline);
+    if p.look.contrast != 0 {
+        p.outline(bar, bar.h / 2, 1.0, colour);
+    } else {
+        p.fill(bar, bar.h / 2, colour);
+    }
+}
+
 /// The words at the left of a box, up to `right`. Returns where they end.
 pub fn label(p: &mut Painter, area: Rect, right: i32, name: &[u8], about: &[u8]) -> i32 {
     let left = area.x + p.px(16);

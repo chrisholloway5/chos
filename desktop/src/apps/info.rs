@@ -62,7 +62,7 @@ impl Program for This {
     const GROUP: Group = Group::System;
     const ICON: Icon = Icon::Information;
     const SIZE: [i32; 2] = [680, 560];
-    const SMALLEST: [i32; 2] = [400, 260];
+    const SMALLEST: [i32; 2] = [560, 260];
     const SINGLE: bool = true;
 
     fn parts(state: &State, slot: u32, body: Rect, ui: &mut Ui) {

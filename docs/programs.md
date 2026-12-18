@@ -16,7 +16,7 @@ What comes with chos, so it is useful from the first start. A program is ticked 
 
 None of these needs hardware we can't reach yet.
 
-- [ ] **Security**: the firewall, and what each program is allowed to do
+- [x] **Security**: the firewall's rules, its log, its question and a "would this be allowed?" check. It protects nothing until a network card works, and says so at the top. What each program may do with files or the camera is not there yet
 - [ ] **Paint**
 - [ ] **Photos**
 - [ ] **Clock**: world clock, alarms, timer and stopwatch
@@ -59,15 +59,15 @@ The ones Windows keeps under "Windows Tools", and what Linux users do from the c
 | Run box | Win+R | Alt+F2 | Second set |
 | Services | Services | `systemctl` | Second set |
 | System log | Event Viewer | `journalctl` | Second set |
-| System information | System Information | `uname`, `lscpu` | Second set |
-| Performance graphs | Resource Monitor, Performance Monitor | `htop`, `vmstat` | Second set |
+| System information | System Information | `uname`, `lscpu` | Works |
+| Performance graphs | Resource Monitor, Performance Monitor | `htop`, `vmstat` | Works |
 | Start-up programs | Task Manager, Start-up tab | autostart | Second set |
 | Scheduled tasks | Task Scheduler | `cron`, timers | Second set |
 | Users and permissions | Computer Management | `useradd`, `chmod` | Second set |
-| Settings editor | Registry Editor | `gsettings`, `/etc` | Second set |
-| Storage use and clean-up | Disk Clean-up | `du`, `df` | Second set |
+| Settings editor | Registry Editor | `gsettings`, `/etc` | Works |
+| Storage use and clean-up | Disk Clean-up | `du`, `df` | Works |
 | ZIP files | File Explorer | `zip`, `tar` | Second set |
-| Firewall | Windows Firewall | `ufw`, `nft` | Second set |
+| Firewall | Windows Firewall | `ufw`, `nft` | Rules and tries work, real traffic in Phase 6 |
 | Network tools | `ipconfig`, `ping`, `netstat` | `ip`, `ping`, `ss` | Phase 6 |
 | Disk manager, check and repair | Disk Management, `chkdsk` | `fdisk`, `fsck` | Phase 6 |
 | Device manager | Device Manager | `lsusb`, `lspci` | Phase 6 |
@@ -76,7 +76,11 @@ The ones Windows keeps under "Windows Tools", and what Linux users do from the c
 | Install and remove programs | Installed apps, `winget` | `apt`, `dnf` | Phase 8 |
 | Remote control | Remote Desktop | `ssh`, VNC | After Phase 9 |
 
-"Settings editor" is one plain, searchable list of every setting, with undo. Windows hides these in the registry, and Linux spreads them over hundreds of files.
+"Settings editor" is one plain, searchable list of every setting, with undo. Windows hides these in the registry, and Linux spreads them over hundreds of files. Ours changes the same data as Settings and writes every changed setting to one plain text file, which can also be edited by hand.
+
+System information and Performance show only what was measured. The host program reads the processor, the memory and the graphics card once a second and sends the numbers in. What it can't read stays "Not known", and the graph has a gap there.
+
+In the Terminal, `firewall` does what the Security program does. `ufw` works too.
 
 ## Need real hardware first
 

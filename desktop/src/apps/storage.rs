@@ -663,7 +663,7 @@ fn draw_card(state: &Desktop, plan: &Plan, p: &mut Painter) {
 
     let h = p.px(8);
     let bar = Rect::new(left, plan.card.bottom() - p.px(14) - h, plan.card.w - 2 * pad, h);
-    p.fill(bar, h / 2, p.colour(Role::Outline));
+    tile::track(p, bar);
     let part = |bytes: u64| {
         let all = (BLOCKS * BLOCK) as u64;
         min((bar.w as u64 * bytes).div_ceil(all) as i32, bar.w)
@@ -717,7 +717,7 @@ fn draw_rows(state: &Desktop, slot: u32, list: Rect, p: &mut Painter) {
         let line = Rect { x: left, w: end.x - p.px(8) - left, ..end };
         p.text(Face::Body, line, Align::Left, name.bytes(), text);
         let bar = Rect::new(left, end.bottom() + p.px(4), right - left, p.px(4));
-        p.fill(bar, p.px(2), p.colour(Role::Outline));
+        tile::track(p, bar);
         let w = (bar.w as u64 * me.bytes_in(id) as u64).div_ceil(most) as i32;
         if w > 0 {
             p.fill(Rect { w: max(w, bar.h), ..bar }, p.px(2), p.look.accent());

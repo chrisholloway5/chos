@@ -77,7 +77,7 @@ impl Program for This {
     const GROUP: Group = Group::System;
     const ICON: Icon = Icon::Curve;
     const SIZE: [i32; 2] = [760, 480];
-    const SMALLEST: [i32; 2] = [460, 320];
+    const SMALLEST: [i32; 2] = [560, 320];
     const MEMORY: usize = size_of::<State>();
     const SINGLE: bool = true;
 
@@ -388,6 +388,10 @@ fn draw(state: &Desktop, body: Rect, p: &mut Painter) {
     while i < KINDS {
         let place = tab(p.scale, plan.side, i).inset(1);
         p.row(place, me.shown == i as u32, true);
+        if me.shown == i as u32 {
+            let mark = Rect { y: place.y + p.px(12), w: p.px(3), h: place.h - p.px(24), ..place };
+            p.fill(mark, p.px(1), p.look.accent());
+        }
         let inside = place.inset(p.px(4));
         let inside = Rect { x: inside.x + p.px(6), w: inside.w - p.px(12), ..inside };
         let name = Rect { h: inside.h / 2, ..inside };
@@ -401,7 +405,9 @@ fn draw(state: &Desktop, body: Rect, p: &mut Painter) {
 
     let kind = me.shown as usize;
     let curve = curve(me, kind);
-    p.text(Face::Title, plan.title, Align::Left, NAMES[kind], text);
+    // The longest name does not fit in large letters in a narrow window.
+    let face = if plan.title.w < p.px(240) { Face::Strong } else { Face::Title };
+    p.text(face, plan.title, Align::Left, NAMES[kind], text);
     let about =
         Rect { y: plan.title.bottom() + p.px(2), h: p.px(18), w: plan.graph.w, ..plan.title };
     p.text(Face::Caption, about, Align::Left, ABOUT[kind], quiet);
@@ -436,15 +442,15 @@ fn draw_curve(state: &Desktop, kind: usize, curve: &Curve, area: Rect, p: &mut P
 
     tile::back(p, area);
     let inside = area.inset(1);
+    if curve.known == 0 {
+        p.text(Face::Body, inside, Align::Middle, NOTHING, quiet);
+        return;
+    }
     let grid = fade(line, 70);
     let mut i = 1;
     while i < 4 {
         p.fill(Rect { y: inside.y + inside.h * i / 4, h: 1, ..inside }, 0, grid);
         i += 1;
-    }
-    if curve.known == 0 {
-        p.text(Face::Body, inside, Align::Middle, NOTHING, quiet);
-        return;
     }
     let mut i = 0;
     while i < BARS {
