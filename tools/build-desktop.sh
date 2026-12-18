@@ -5,6 +5,8 @@ cd "$(dirname "$0")/../gpu"
 . ../tools/env.sh
 export CARGO_TARGET_DIR="$CHOS_BUILD/gpu"
 export CUDA_OXIDE_OPT="$PWD/../tools/gpu-opt.sh"
+CUDA_OXIDE_BACKEND="$(bash ../tools/gpu-backend.sh)"
+export CUDA_OXIDE_BACKEND
 log="$CHOS_BUILD/desktop-build.log"
 cargo oxide build -- --release --bin desktop > "$log" 2>&1 || { tail -60 "$log"; exit 1; }
 # Translate the GPU program for this card now, so that the desktop always opens quickly.

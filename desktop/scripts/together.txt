@@ -1,0 +1,112 @@
+# One job after another that goes through many programs, as on a normal day.
+screen 1600 900
+wait 1000
+wait 1000
+
+# A picture of the screen goes to Paint, gets a name, and opens from Files in Photos.
+open calculator
+type 12*34=
+open screenshot
+click Whole screen
+click New
+captured
+see 1600 × 900
+click Edit in Paint
+wait 200
+see Untitled - Paint
+shot 01-paint
+key Ctrl+S
+wait 100
+see Pictures
+key Ctrl+A
+type sum.png
+key Enter
+wait 400
+see sum.png - Paint
+key Alt+F4
+open files
+double Pictures
+double sum.png
+wait 400
+see sum.png - Photos
+see 1600 × 900
+shot 02-photos
+key Alt+F4
+
+# The same file goes into a ZIP file and out again.
+open files
+double Pictures
+right sum.png
+click Pack into a ZIP file
+wait 100
+finish
+wait 100
+see Packed 1 file into
+see sum.zip
+shot 03-zip
+key Alt+F4
+open files
+double Pictures
+double sum.zip
+wait 100
+finish
+see sum.png
+key Alt+F4
+key Alt+F4
+
+# The timer and a task both end up in the same log, with the service that did the work.
+open clock
+click Timer
+click 1 min
+key Escape
+key Enter
+key Alt+F4
+open scheduled tasks
+wait 600
+click recycle-bin
+click Run now
+wait 1500
+see Finished.
+wait 59000
+see Time is up: 1 minute.
+open system log
+wait 600
+see Clock: Time is up: 1 minute.
+see Deleted 0 old items.
+shot 04-log
+key Alt+F4
+open services
+wait 600
+see reminders
+click reminders
+click Stop
+wait 1500
+shot 05-services
+open clock
+see the service reminders is stopped
+key Alt+F4
+open terminal
+enter systemctl start reminders
+finish
+key Alt+F4
+key Alt+F4
+
+# One setting in three places: Settings, the Settings Editor and the text file.
+open settings
+click Time and language
+open settings editor
+wait 100
+type zone
+wait 100
+see As on this PC
+open terminal
+enter mkdir .config; echo time-zone = Tokyo >> .config/settings.txt
+finish
+wait 1000
+see 17:42
+key Alt+F4
+see Tokyo
+shot 06-editor
+key Alt+F4
+see Tokyo
+shot 07-settings

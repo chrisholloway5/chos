@@ -161,3 +161,17 @@ fn zip_files_work() {
 fn the_system_tools_work() {
     play("services");
 }
+
+#[test]
+fn programs_work_together() {
+    play("together");
+}
+
+#[test]
+fn no_script_is_forgotten() {
+    let folder = format!("{}/scripts", env!("CARGO_MANIFEST_DIR"));
+    for file in std::fs::read_dir(folder).unwrap() {
+        let name = file.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string();
+        assert!(include_str!("scripts.rs").contains(&format!("play(\"{name}\")")), "{name}");
+    }
+}
