@@ -72,6 +72,8 @@ const MACHINE: u32 = 114;
 const LETTERS: u32 = 115;
 const GLASS: u32 = 116;
 const KEYS: u32 = 117;
+const WALL: u32 = 118;
+const ROOM: u32 = 119;
 
 const fn tab_name(page: u32) -> Words {
     match page {
@@ -132,8 +134,8 @@ const PAGE_ROWS: [[u32; MOST]; PAGES as usize] = [
         GLASS,
         KEYS,
     ]),
-    page(&[Pref::FindFiles as u32, COPIED, KEPT, NETWORK]),
-    page(&[VERSION, MACHINE]),
+    page(&[Pref::FindFiles as u32, COPIED, KEPT, NETWORK, WALL]),
+    page(&[VERSION, MACHINE, ROOM]),
 ];
 
 const fn page(rows: &[u32]) -> [u32; MOST] {
@@ -155,6 +157,8 @@ const fn row_app(row: u32) -> Option<App> {
         KEYS => Some(App::Keyboard),
         VERSION => Some(App::About),
         MACHINE => Some(App::Info),
+        WALL => Some(App::Security),
+        ROOM => Some(App::Storage),
         _ => None,
     }
 }
@@ -463,7 +467,7 @@ const fn row_button(row: u32) -> Words {
         KEPT => words!("Clear the list"),
         // Where that is chosen, once there is such a program.
         STARTERS if !App::Startup.is_built() => words!(""),
-        PEOPLE | STARTERS | GLASS | KEYS | VERSION | MACHINE => words!("Open"),
+        PEOPLE | STARTERS | GLASS | KEYS | VERSION | MACHINE | WALL | ROOM => words!("Open"),
         _ => words!(""),
     }
 }
@@ -603,6 +607,14 @@ fn row_words(state: &Desktop, row: u32, about: &mut About) -> Words {
         MACHINE => {
             about.add(b"The processor, the memory and the graphics card, as they were measured.");
             App::Info.name()
+        }
+        WALL => {
+            about.add(b"What the firewall will let through, once there is a network card.");
+            App::Security.name()
+        }
+        ROOM => {
+            about.add(b"What takes up room, and how to get some of it back.");
+            App::Storage.name()
         }
         GLASS => {
             about.add(b"Shows what is under the mouse much larger.");

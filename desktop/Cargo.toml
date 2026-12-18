@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 chos-abi = { path = "../abi" }
+chos-firewall = { path = "../firewall" }
 # The file tree and the command line.
 chos-shell = { path = "../shell" }
 # Square roots and sines that work without an operating system.

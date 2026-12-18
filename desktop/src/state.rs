@@ -11,6 +11,7 @@ use chos_shell::text::Text;
 use crate::apps::{self, App};
 use crate::font::Font;
 use crate::geom::{Rect, SCALES, Scale, limit, max, min};
+use crate::guard;
 use crate::metrics::Metrics;
 use crate::notices::Notes;
 use crate::pictures::{self, Pictures};
@@ -326,6 +327,7 @@ pub struct State {
     pub notes: Notes,
     /// The file with the settings, and what can be undone.
     pub prefs: prefs::Memory,
+    pub guard: guard::Memory,
     /// What an on-screen keyboard typed, to be handled next.
     pub sent: [Sent; SENT],
     pub sent_count: u32,
@@ -335,6 +337,8 @@ pub struct State {
     pub pictures: Pictures,
     /// Ends with the contents of all files.
     pub apps: apps::Apps,
+    /// The firewall itself.
+    pub walls: guard::Walls,
     /// The colours of the pictures. Last, because nothing else is this large.
     pub pixels: pictures::Store,
 }

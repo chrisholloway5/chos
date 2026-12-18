@@ -12,7 +12,7 @@ use crate::files::{ADMIN, BLOCK, BLOCKS, ENTRIES, Error, PASS, Style};
 use crate::help::{self};
 use crate::parse::VARIABLES;
 use crate::shell::{NO_WORD, Shell, World};
-use crate::system::{ASK_CLOSE, ASK_STOP, TELL_ASKED, TELL_NOTHING, TELL_READY};
+use crate::system::{ASK_CLOSE, ASK_STOP, TELL_ASKED, TELL_FIREWALL, TELL_NOTHING, TELL_READY};
 use crate::text::{find_byte, parse_number, same, same_word};
 
 const VERSION_LEN: usize = env!("CARGO_PKG_VERSION").len();
@@ -102,7 +102,8 @@ impl Shell {
             help::TRASH => self.trash(s, w),
             help::RESTORE => self.restore(s, w),
             help::OPEN => self.open(s, w),
-            help::DESCRIBE => self.describe(s, w),
+            help::DESCRIBE => self.ask_desktop(s, w, TELL_ASKED),
+            help::FIREWALL | help::UFW => self.ask_desktop(s, w, TELL_FIREWALL),
             help::NOTIFY => self.notify(s, w),
             help::EXIT => {
                 self.closing = 1;
@@ -333,38 +334,61 @@ impl Shell {
         }
     }
 
-    /// Shows what the desktop has put in words, line by line.
-    fn describe(&mut self, s: usize, w: &mut World) {
+    /// Asks the desktop for the screen in words, or passes the words of a `firewall` command
+    /// on to it. Then shows the answer, line by line.
+    fn ask_desktop(&mut self, s: usize, w: &mut World, what: u32) {
         /// How often to look before giving up.
         const PATIENCE: u64 = 100;
-        if self.stages[s].phase == 0 {
-            w.system.tell = TELL_ASKED;
+        let [tried, from, ..] = self.stages[s].counts;
+        let from = from as usize;
+        // Another terminal may be showing its own answer just now.
+        if self.stages[s].phase == 0 && (w.system.tell == TELL_NOTHING || tried > PATIENCE) {
+            if what == TELL_FIREWALL {
+                self.pass_words(s, w);
+            }
+            w.system.tell = what;
+            self.stages[s].counts[0] = 0;
             return self.phase(s, 1);
         }
-        if w.system.tell != TELL_READY {
-            // The desktop answers after this step, so end the step here. Another terminal may
-            // have taken the last answer.
+        if self.stages[s].phase == 0 || w.system.tell != TELL_READY {
+            // The desktop answers after this step, so end the step here.
             self.waits = 1;
-            w.system.tell = TELL_ASKED;
             self.stages[s].counts[0] += 1;
-            if self.stages[s].counts[0] > PATIENCE {
+            if self.stages[s].phase != 0 && tried > PATIENCE {
                 w.system.tell = TELL_NOTHING;
-                self.complain(s, w, NO_WORD, b"There is no screen to describe.");
+                let text: &[u8] = if what == TELL_FIREWALL {
+                    b"There is no firewall here."
+                } else {
+                    b"There is no screen to describe."
+                };
+                self.complain(s, w, NO_WORD, text);
                 self.finish(s, w, 1);
             }
             return;
         }
-        let from = self.stages[s].counts[1] as usize;
         let told = w.system.told.bytes();
         if from >= told.len() {
             w.system.tell = TELL_NOTHING;
-            return self.finish_as_is(s, w);
+            return self.finish(s, w, w.system.wrong);
         }
         let mut end = from + find_byte(&told[from..], b'\n') + 1;
         end = end.min(told.len()).min(from + PIECE);
         self.row.add(&told[from..end]);
         self.stages[s].counts[1] = end as u64;
         self.send(s, w);
+    }
+
+    fn pass_words(&mut self, s: usize, w: &mut World) {
+        let ufw = self.stages[s].command == help::UFW;
+        w.system.question.set(if ufw { b"ufw\n" } else { b"firewall\n" });
+        loop {
+            let word = self.next_operand(s);
+            if word == NO_WORD {
+                return;
+            }
+            w.system.question.add(self.words.get(word));
+            w.system.question.push(b'\n');
+        }
     }
 
     fn notify(&mut self, s: usize, w: &mut World) {

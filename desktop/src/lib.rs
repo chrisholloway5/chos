@@ -26,6 +26,7 @@ pub mod event;
 pub mod field;
 pub mod font;
 pub mod geom;
+pub mod guard;
 pub mod icon;
 pub mod layout;
 pub mod list;

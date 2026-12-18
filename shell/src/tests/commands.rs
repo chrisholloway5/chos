@@ -919,6 +919,25 @@ fn describe_waits_for_the_screen() {
 }
 
 #[test]
+fn firewall_passes_its_words_on() {
+    let mut pc = Pc::new();
+    pc.fails("firewall", "There is no firewall here.");
+    pc.wall = true;
+    pc.shows("firewall", "firewall\n");
+    pc.shows(
+        "firewall block 'task manager'  to $HOME",
+        "firewall\nblock\ntask manager\nto\n/home/me\n",
+    );
+    pc.shows("ufw deny 22/tcp | wc -l", "3\n");
+    pc.shows("firewall no || echo failed", "firewall\nno\nfailed\n");
+    pc.shows("firewall no; ufw; echo $?", "firewall\nno\nufw\n0\n");
+    // More than fits is cut off, and the shell goes on.
+    let long = "x".repeat(400);
+    pc.run(&format!("firewall {long}"));
+    pc.shows("ufw on", "ufw\non\n");
+}
+
+#[test]
 fn notify_joins_its_words() {
     let mut pc = Pc::new();
     pc.quiet("notify Tea is 'ready  now'");

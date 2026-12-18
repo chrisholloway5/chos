@@ -4,6 +4,7 @@
 use crate::apps::{self, Act, App, Input};
 use crate::event::{Event, Kind, key};
 use crate::geom::limit;
+use crate::guard;
 use crate::place::{Action, ICONS};
 use crate::prefs::ZONES;
 use crate::state::{
@@ -156,6 +157,7 @@ fn tick(state: &mut State, e: &Event) {
         state.hide_notice();
         state.changed = 1;
     }
+    guard::tick(state);
     apps::tasks::tick(state, old, e.code);
     apps::tick(state);
 }
