@@ -282,14 +282,20 @@ fn names_appear_over_the_taskbar() {
         let place = common::script::find(d.look_at(), words);
         place.is_ok_and(|(_, y)| y > bar.y - 60 && y < bar.y)
     };
-    // A program that is not pinned has a button while it is open.
-    d.open_app(App::About);
     for app in built() {
+        // A program that is not pinned has a button while it is open.
+        let pinned = d.is_pinned(app);
+        if !pinned {
+            d.open_app(app);
+        }
         let name = String::from_utf8(app.name().bytes().to_vec()).unwrap();
         d.go((800, 300));
         assert!(!hint(&mut d, &name), "{name} is there without the pointer");
         d.go(centre(d.task_button(app)));
         assert!(hint(&mut d, &name), "{name} is missing");
+        if !pinned {
+            d.close_app(app);
+        }
     }
     // Not on top of an open menu.
     let last = centre(d.bar_button(1));

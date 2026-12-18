@@ -15,6 +15,7 @@
 //! click 100 200       all three; also: right, double
 //! click New folder    the same, where these words are on the screen. `move` too
 //! wheel -2            turn the wheel by notches; below zero is away from you
+//! wheel 1 30          the same, 30 times
 //! key Enter           press and release a key. `key Ctrl+Shift+Z` works too
 //! hold Alt            press a key; `release Alt` lets go of it
 //! type hello          type text
@@ -189,8 +190,9 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
             "down" => event(Kind::Down, 0, x, y),
             "up" => event(Kind::Up, 0, x, y),
             "wheel" => {
-                let [turns] = numbers(rest).ok_or_else(wrong)?;
-                event(Kind::Wheel, 0, 0, turns * 120);
+                let once = numbers(rest).map(|[turns]| [turns, 1]);
+                let [turns, times] = once.or_else(|| numbers(rest)).ok_or_else(wrong)?;
+                (0..times).for_each(|_| event(Kind::Wheel, 0, 0, turns * 120));
             }
             "key" => {
                 let keys: Result<Vec<u32>, _> = rest.split('+').map(key_code).collect();

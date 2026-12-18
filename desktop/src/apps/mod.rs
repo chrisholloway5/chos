@@ -427,6 +427,12 @@ pub trait Program {
     /// Everything else that happens in the window: typing, rows of a list, dragging.
     fn event(_state: &mut State, _slot: u32, _input: &Input) {}
 
+    /// The wheel was turned by `turn`, 120 for one notch, with the pointer at `x` and `top` of
+    /// `input`. Returns false if the window should scroll.
+    fn wheel(_state: &mut State, _slot: u32, _input: &Input, _turn: i32) -> bool {
+        false
+    }
+
     /// True if the Tab key means something of its own now. F6 always goes from part to part.
     fn takes_tab(_state: &State, _slot: u32) -> bool {
         false
@@ -916,6 +922,14 @@ pub fn event(state: &mut State, slot: u32, input: &Input) {
             }
         }
     }
+}
+
+/// The wheel was turned over a window. Returns false if the window should scroll.
+pub fn wheel(state: &mut State, slot: u32, input: &Input, turn: i32) -> bool {
+    let body = state.body(slot);
+    let part = part_at(state, slot, body.x + input.x, body.y + input.top);
+    let input = Input { part: part.id(), ..*input };
+    with!(state.window(slot).app, P => P::wheel(state, slot, &input, turn))
 }
 
 fn held_part(state: &State, slot: u32) -> Part {

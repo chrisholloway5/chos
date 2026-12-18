@@ -29,3 +29,5 @@ impl Program for This {
     const SMALLEST: [i32; 2] = [320, 240];
     const MEMORY: usize = size_of::<State>();
 }
+
+pub fn open_picture(_state: &mut crate::state::State, _file: chos_shell::files::Id) {}

@@ -381,7 +381,7 @@ impl Reader {
                 let sum = self.inflate.last_number(&mut source);
                 let [a, b] = now.sums;
                 // If more came than was needed, the sum is somewhere else.
-                let is_right = sum as u64 == ((b % ADLER) << 16 | a % ADLER);
+                let is_right = sum as u64 == (((b % ADLER) << 16) | (a % ADLER));
                 sound = now.done == 2 || now.done == 1 && is_right;
                 over = true;
             }

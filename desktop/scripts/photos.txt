@@ -1,0 +1,95 @@
+# Photos: the pictures in a folder, zooming, turning, saving and the wallpaper.
+screen 1600 900
+wait 1000
+open photos
+wait 100
+see No picture is open
+shot 01-nothing
+key Alt+F4
+
+# Two pictures of the screen to look at.
+right 300 600
+click Save a picture of the screen
+captured
+open settings
+key Super+I
+right 300 600
+click Save a picture of the screen
+captured
+wait 6000
+key Alt+F4
+open files
+double Pictures
+double Screen 1.png
+wait 200
+see Screen 1.png - Photos
+see 1600 × 900
+see 1 of 2
+shot 02-first
+key Right
+wait 200
+see Screen 2.png - Photos
+see 2 of 2
+key Right
+wait 200
+see 1 of 2
+
+# Closer, and moved around.
+move 800 450
+wheel -1 5
+shot 03-zoomed
+down
+move 700 380
+up
+hold Shift
+key Left
+release Shift
+shot 04-moved
+type 0
+see 1 of 2
+
+# Turned and saved.
+click Rotate
+see Turned, but not saved yet.
+shot 05-turned
+key Right
+see Save the turned picture Screen 1.png?
+shot 06-question
+click Save
+wait 300
+key Left
+wait 300
+see 900 × 1600
+shot 07-saved
+
+right 800 450
+click Use as wallpaper
+key Delete
+wait 200
+see Moved to the Recycle Bin.
+see 1 of 1
+shot 08-menu-done
+
+# Large letters in the dark, in a small window.
+key Alt+F4
+key Alt+F4
+open settings
+click Personalise
+key Tab
+key Right
+key Tab
+key Tab
+key Right
+key Right
+key Alt+F4
+open photos
+wait 200
+see Screen 2.png - Photos
+shot 09-large-dark
+click Open
+shot 10-open
+key Escape
+screen 640 480
+shot 11-small
+key Super+D
+shot 12-wallpaper

@@ -629,7 +629,9 @@ fn the_start_menu_finds_files_and_opens_them() {
     // A folder opens in Files.
     d.key(key::SUPER);
     d.type_text("Pictur");
-    d.key(key::ENTER);
+    // Photos is found as well, and comes first.
+    assert!(d.sees("Photos"));
+    d.press("Pictures");
     assert!(d.sees(r"C:\Users\me\Pictures"));
     // Things in the bin are not found.
     d.press("Home");
