@@ -12,7 +12,7 @@ chos-services = { path = "../services" }
 # The file tree and the command line.
 chos-shell = { path = "../shell" }
 # Square roots and sines that work without an operating system.
-libm = "=0.2.15"
+libm = "=0.2.16"
 
 [dev-dependencies]
 # Only for the tool in examples/fonts.rs, which makes assets/font.bin.
