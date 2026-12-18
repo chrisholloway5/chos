@@ -912,8 +912,9 @@ impl<const F: usize> Disk<F> {
         self.enter();
         for i in 0..pages {
             let number = first + i as u64;
-            pieces[i].frame = self.lookup(Kind::Page, id.number, number);
-            if new[i] != NONE {
+            if new[i] == NONE {
+                pieces[i].frame = self.lookup(Kind::Page, id.number, number);
+            } else {
                 pieces[i].fresh = self.frames[new[i] as usize].tree;
                 pieces[i].frame = new[i];
                 self.add_page(new[i], id.number, number);

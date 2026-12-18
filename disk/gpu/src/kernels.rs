@@ -47,11 +47,12 @@ pub struct Mail {
 }
 
 impl Mail {
-    /// What the one thread that decides does in a turn.
-    pub fn turn(&mut self, disk: &mut Files, player: &mut Player) {
+    /// What the one thread that decides does in a turn. `answers` are in video memory,
+    /// because reading from the PC's memory one by one takes long.
+    pub fn turn(&mut self, disk: &mut Files, player: &mut Player, answers: &[[u32; 2]; OUTBOX]) {
         disk.now = self.now;
         for i in 0..self.answer_count as usize {
-            let [tag, ok] = self.answers[i];
+            let [tag, ok] = answers[i];
             disk.finished(tag, ok);
         }
         disk.turn();
@@ -133,10 +134,16 @@ pub mod gpu {
     /// # Safety
     /// All pointers are valid, and nobody else uses them at the same time.
     #[kernel]
-    pub unsafe fn decide(disk: *mut Files, player: *mut Player, mail: *mut Mail) {
+    pub unsafe fn decide(
+        disk: *mut Files,
+        player: *mut Player,
+        mail: *mut Mail,
+        answers: *const [[u32; 2]; OUTBOX],
+    ) {
         // SAFETY: the caller promises it.
         let (disk, player, mail) = unsafe { (&mut *disk, &mut *player, &mut *mail) };
-        mail.turn(disk, player);
+        // SAFETY: as above.
+        mail.turn(disk, player, unsafe { &*answers });
     }
 
     /// Hashes the blocks that `decide` has listed. Four threads share one block, and the
@@ -171,7 +178,8 @@ pub mod gpu {
     }
 
     /// Copies blocks between video memory and the PC's memory: to be written (1), or after
-    /// they were read (0). Each thread copies some words of one block.
+    /// they were read (0). Each thread copies some words of one block. The answers come along
+    /// with what was read.
     ///
     /// # Safety
     /// All pointers are valid, and nobody else uses them at the same time.
@@ -180,6 +188,7 @@ pub mod gpu {
         disk: *mut Files,
         mail: *const Mail,
         data: *mut Block,
+        answers: *mut [u32; 2],
         count: u32,
         out: u32,
     ) {
@@ -192,6 +201,10 @@ pub mod gpu {
         // SAFETY: the caller promises it. Every thread has its own words.
         unsafe {
             let request = (&raw const (*mail).requests).cast::<Request>().add(at).read();
+            if out == 0 && lane == 0 {
+                let answer = (&raw const (*mail).answers).cast::<[u32; 2]>().add(at).read();
+                answers.add(at).write(answer);
+            }
             let near = blocks(disk).add(request.frame as usize).cast::<u64>();
             let far = data.add(at).cast::<u64>();
             let (from, to, wanted) =
