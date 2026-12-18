@@ -13,6 +13,8 @@ pub const TOLD: usize = 16 * 1024;
 pub const TELL_NOTHING: u32 = 0;
 pub const TELL_ASKED: u32 = 1;
 pub const TELL_READY: u32 = 2;
+/// Like [`TELL_ASKED`], but for `firewall`. What was typed is in `question`.
+pub const TELL_FIREWALL: u32 = 3;
 
 /// What `kill` has asked for. The desktop does it and then removes the task, so a
 /// task that is still in the list is still running.
@@ -54,6 +56,10 @@ pub struct System {
     pub notify: Text<120>,
     /// One of the `TELL_` values.
     pub tell: u32,
+    /// Not 0 if `told` says why something did not work.
+    pub wrong: u32,
+    /// The words of a `firewall` command, with a new line after each.
+    pub question: Text<256>,
     /// Everything on the screen in words, one thing on each line.
     pub told: Text<TOLD>,
     /// The kind of processor the OS runs on, for `uname -m`. Such as `nvptx64`.

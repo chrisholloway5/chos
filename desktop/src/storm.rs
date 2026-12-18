@@ -2,41 +2,14 @@
 
 use chos_shell::text;
 
-use crate::apps;
+use crate::apps::{self, App, COUNT};
 use crate::event::{Event, Kind, key};
 use crate::geom::Rect;
-use crate::state::{Popup, State};
+use crate::place::Action;
+use crate::state::{NONE, Popup, State};
 
-/// Longer things to do, which would never happen by pure chance. They are typed in
-/// the start menu to open an app, or anywhere else.
-const APPS: &[&[u8]] = &[
-    b"files",
-    b"terminal",
-    b"editor",
-    b"calculator",
-    b"task man",
-    b"settings",
-    b"about",
-    b"photos",
-    b"paint",
-    b"screenshot",
-    b"character",
-    b"on-screen",
-    b"magnifier",
-    b"mine finder",
-    b"patience",
-    b"run",
-    b"clock",
-    b"sticky",
-    b"calendar",
-    b"zip files",
-    b"services",
-    b"system log",
-    b"scheduled",
-    b"start-up",
-    b"users",
-];
-const LINES: &[&[u8]] = &[
+/// Longer things to do in a Terminal, which would never happen by pure chance.
+const COMMANDS: &[&[u8]] = &[
     b"ls -la /",
     b"echo one two three > note.txt",
     b"cat note.txt",
@@ -68,15 +41,6 @@ const LINES: &[&[u8]] = &[
     b"tar czf box.tgz /home",
     b"start box.zip",
     b"start Pictures",
-    b"12.5*4=",
-    // Letters that choose a tool in Paint, and change it.
-    b"+o",
-    b"rx]]",
-    b"f",
-    b"s",
-    b"twords",
-    // Something to look for in the Character Map.
-    b"arrow",
     b"systemctl stop notifications",
     b"systemctl restart search",
     b"sc create echo binpath= \"ls /\" start= auto ; sc start echo",
@@ -96,10 +60,43 @@ const LINES: &[&[u8]] = &[
     b"startup add calculator",
     b"startup remove calculator",
     b"reboot",
+    b"firewall block files for 1",
+    b"firewall allow terminal tcp 443",
+    b"firewall network private",
+    b"firewall practise terminal 203.0.113.80 443",
+    b"ufw deny from 10.0.0.0/8; firewall log",
+    b"firewall remove 1",
+    b"mkdir .config; echo 'strong-contrast = on' > .config/settings.txt",
+];
+/// The same for windows that are not a Terminal. Commands also come there now and then.
+const WORDS: &[&[u8]] = &[
+    b"12.5*4=",
+    // Letters that choose a tool in Paint, and change it.
+    b"+o",
+    b"rx]]",
+    b"f",
+    b"s",
+    b"twords",
+    // Something to look for in the Character Map.
+    b"arrow",
+    b"2001:db8::/32",
     "Grüße, 東京 – ok".as_bytes(),
 ];
 /// Letters that mean something together with Ctrl or the Windows key.
 const COMBINED: &[u8] = b"ACVXZYSNOWLEKDIT19+-";
+
+/// The row of a menu that makes a picture the wallpaper. That needs the right file in the
+/// right folder, so it is hardly ever on offer, and is then worth a try.
+fn hanging(state: &State) -> u32 {
+    let mut row = 0;
+    while row + 1 < state.menu_count() {
+        if matches!(state.menu_list[row as usize], Action::HangPicture) {
+            return row;
+        }
+        row += 1;
+    }
+    0
+}
 
 /// Always gives the same events for the same seed.
 pub struct Storm {
@@ -143,6 +140,7 @@ impl Storm {
                 1 => state.notes_quiet(),
                 _ => state.note_row(self.below(3)),
             },
+            Popup::Menu if self.below(4) == 0 => state.menu_row(hanging(state)),
             Popup::Menu => state.menu_row(self.below(state.menu_count())),
             _ => Rect::default(),
         };
@@ -242,9 +240,17 @@ impl Storm {
                 self.then = [key::ENTER, 0, 0];
                 self.opening = matches!(state.popup, Popup::None) && self.below(3) == 0;
                 if self.opening || matches!(state.popup, Popup::Start) {
-                    self.line = APPS[self.below(APPS.len() as u32) as usize];
+                    // Commands do the most different things, so there must often be a Terminal.
+                    let app = match self.below(4) {
+                        0 => App::Terminal,
+                        _ => App::ALL[self.below(COUNT) as usize],
+                    };
+                    self.line = app.name().bytes();
                 } else {
-                    self.line = LINES[self.below(LINES.len() as u32) as usize];
+                    let slot = state.active;
+                    let commands = slot != NONE && matches!(state.window(slot).app, App::Terminal);
+                    let from = if commands || self.below(3) == 0 { COMMANDS } else { WORDS };
+                    self.line = from[self.below(from.len() as u32) as usize];
                 }
                 if self.opening {
                     Event::new(Kind::KeyDown, key::SUPER, 0, 0)

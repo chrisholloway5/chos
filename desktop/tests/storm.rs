@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use chos_desktop::apps::{self, App, ME};
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{self, Font};
+use chos_desktop::guard;
 use chos_desktop::layout::layout;
 use chos_desktop::list::{Bin, CROWDED, List, SHAPES, TEXT, tiles};
 use chos_desktop::shade::shade;
@@ -93,6 +94,12 @@ fn storm(seed: u64) -> (HashSet<String>, u32, u32) {
                 "saved",
                 state.apps.files.find(ME, Id::TOP, b"/Users/me/Pictures/Screen 1.png").is_ok(),
             ),
+            ("ruled", guard::rule_count(&state) > 0),
+            ("firewall asks", guard::question(&state).is_some()),
+            ("terminal asks", state.guard.asked.what != guard::NOTHING),
+            ("logged", guard::log_line(&state, true, 0).is_some()),
+            ("settings file", state.apps.files.is_there(state.prefs.file)),
+            ("contrast", state.look.contrast != 0),
             ("hung", state.wallpaper() != NONE),
             ("told", !state.apps.system.told.is_empty()),
             ("focus", state.active != NONE && state.window(state.active).focus != 0),
@@ -134,6 +141,9 @@ fn millions_of_random_events_leave_the_desktop_in_order() {
         expected.push(name.into());
     }
     for name in ["all programs", "on top", "overflow", "told", "focus", "saved", "hung"] {
+        expected.push(name.into());
+    }
+    for name in ["ruled", "firewall asks", "terminal asks", "logged", "settings file", "contrast"] {
         expected.push(name.into());
     }
     for snap in

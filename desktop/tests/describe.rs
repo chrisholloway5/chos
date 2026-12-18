@@ -3,11 +3,14 @@
 
 mod common;
 
-use chos_desktop::apps::{self, App};
+use chos_desktop::apps::{self, App, ME};
 use chos_desktop::control::Widget;
 use chos_desktop::event::key;
+use chos_desktop::guard::{self, Change, Draft};
 use chos_desktop::list::Form;
+use chos_desktop::machine;
 use chos_desktop::state::{NONE, Popup, Spot};
+use chos_shell::files::FILE;
 use common::{Desk, built, centre, tell};
 
 /// Every way the desktop can look that matters here, with what it is called.
@@ -31,7 +34,17 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
             all.push((format!("{app:?}, small {small}"), d));
         }
     }
-    for tab in ["Notifications", "Mouse and clock"] {
+    for tab in [
+        "Screen",
+        "Mouse and keyboard",
+        "Time and language",
+        "Notifications",
+        "Accounts",
+        "Start-up",
+        "Accessibility",
+        "Privacy",
+        "About",
+    ] {
         let mut d = desk();
         d.open_app(App::Settings);
         d.press(tab);
@@ -101,6 +114,50 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
     d.type_text("Milk and tea");
     d.wait(700);
     all.push(("a note".into(), d));
+    for tab in ["Rules", "Log", "Try it"] {
+        let mut d = desk();
+        guard::apply(&mut d, &Change::add(Draft::PLAIN)).unwrap();
+        d.open_app(App::Security);
+        d.press("Try it");
+        d.press("Practise");
+        d.press(tab);
+        all.push((format!("security, {tab}"), d));
+    }
+    let mut d = desk();
+    d.open_app(App::Security);
+    d.press("Rules");
+    d.press("New rule");
+    all.push(("making a rule".into(), d));
+    let mut d = desk();
+    d.open_app(App::Security);
+    d.press("Try it");
+    d.press("Practise");
+    all.push(("a question of the firewall".into(), d));
+
+    let mut d = desk();
+    let home = d.apps.home;
+    let files = &mut d.apps.files;
+    let old = files.create(ME, home, b"old.txt", FILE).unwrap();
+    files.create(ME, home, b"new.txt", FILE).unwrap();
+    files.recycle(ME, old).unwrap();
+    d.wait(10);
+    d.open_app(App::Storage);
+    d.press("Largest files");
+    d.press("C:\\Users\\me\\new.txt");
+    all.push(("the largest files".into(), d));
+    let mut d = desk();
+    let files = &mut d.apps.files;
+    let old = files.create(ME, home, b"old.txt", FILE).unwrap();
+    files.recycle(ME, old).unwrap();
+    d.open_app(App::Storage);
+    d.press("Empty the bin");
+    all.push(("emptying the bin".into(), d));
+    let mut d = desk();
+    d.send(machine::number_event(machine::CARD_BUSY, 500));
+    d.wait(2000);
+    d.open_app(App::Graphs);
+    all.push(("a graph".into(), d));
+
     let mut d = desk();
     d.open_app(App::Editor);
     d.type_text("not saved");
@@ -176,7 +233,7 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
     all.push(("the list of notifications".into(), d));
     let mut d = desk();
     d.open_app(App::Settings);
-    d.press("Mouse and clock");
+    d.press("Time and language");
     let choice = d.look_for(Widget::Choice);
     d.click(choice);
     assert_eq!(d.popup, Popup::List);

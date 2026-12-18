@@ -58,6 +58,16 @@ fn a_file_goes_through_every_app() {
 }
 
 #[test]
+fn the_firewall_works() {
+    play("security");
+}
+
+#[test]
+fn the_programs_about_the_pc_work() {
+    play("system");
+}
+
+#[test]
 fn the_dark_tour_works() {
     play("dark");
 }

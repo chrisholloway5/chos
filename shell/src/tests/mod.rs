@@ -10,7 +10,7 @@ mod text;
 
 use crate::files::{FILE, Files, Id, Who};
 use crate::shell::{State, World};
-use crate::system::{System, TELL_ASKED, TELL_READY, Task};
+use crate::system::{System, TELL_ASKED, TELL_FIREWALL, TELL_READY, Task};
 use crate::terminal::Terminal;
 use crate::text::Text;
 
@@ -70,6 +70,8 @@ pub struct Pc {
     pub worst: u32,
     /// What is on the screen, if there is one.
     pub screen: Option<&'static str>,
+    /// True if there is a firewall to ask.
+    pub wall: bool,
 }
 
 impl Pc {
@@ -84,7 +86,7 @@ impl Pc {
         system.machine.set(b"nvptx64");
         let mut terminal: Box<Terminal> = zeroed();
         terminal.start(&files, ME, b"me", 100, 30);
-        let mut pc = Pc { files, system, terminal, work: 64, worst: 0, screen: None };
+        let mut pc = Pc { files, system, terminal, work: 64, worst: 0, screen: None, wall: false };
         pc.add_task(1, 0, b"desktop", 1);
         pc.add_task(7, 1000, b"notepad", 0);
         pc.add_task(8, 1001, b"paint", 0);
@@ -119,6 +121,12 @@ impl Pc {
                 && world.system.tell == TELL_ASKED
             {
                 world.system.told.set(screen.as_bytes());
+                world.system.tell = TELL_READY;
+            }
+            if self.wall && world.system.tell == TELL_FIREWALL {
+                // It says what it was asked, and does not like the word "no".
+                world.system.told.set(world.system.question.bytes());
+                world.system.wrong = world.system.question.bytes().ends_with(b"\nno\n") as u32;
                 world.system.tell = TELL_READY;
             }
         }

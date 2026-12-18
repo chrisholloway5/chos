@@ -12,11 +12,14 @@ use crate::apps::{self, App};
 use crate::chance::Chance;
 use crate::font::Font;
 use crate::geom::{Rect, SCALES, Scale, limit, max, min};
+use crate::guard;
+use crate::machine;
 use crate::metrics::Metrics;
 use crate::notices::Notes;
 use crate::pictures::{self, Pictures};
 use crate::place::{Action, ICONS, MENU};
 use crate::png;
+use crate::prefs;
 use crate::shelf::Shelf;
 use crate::start::FOUND;
 use crate::theme::{ACCENTS, Look, TINTS};
@@ -228,6 +231,20 @@ pub struct Habits {
     pub half_days: u32,
     /// 1 if notifications go to the list without showing up first.
     pub quiet: u32,
+    /// 1 if the right button of the mouse does what the left one does for others.
+    pub swap_buttons: u32,
+    /// How far the wheel scrolls, in percent.
+    pub wheel_speed: u32,
+    /// 1 if the page goes the same way as the wheel.
+    pub wheel_back: u32,
+    /// 0 for the time zone of the PC that chos runs on, or a place in [`prefs::ZONES`] plus 1.
+    pub zone: u32,
+    /// A position in [`prefs::POINTERS`].
+    pub pointer: u32,
+    /// 1 if nothing moves by itself.
+    pub still: u32,
+    /// 1 if the start menu finds programs only.
+    pub hide_files: u32,
 }
 
 #[repr(C)]
@@ -317,6 +334,10 @@ pub struct State {
     pub notice_title: Text<64>,
     pub notice_app: u32,
     pub notes: Notes,
+    /// The file with the settings, and what can be undone.
+    pub prefs: prefs::Memory,
+    pub guard: guard::Memory,
+    pub machine: machine::Memory,
     /// What an on-screen keyboard typed, to be handled next.
     pub sent: [Sent; SENT],
     pub sent_count: u32,
@@ -328,6 +349,8 @@ pub struct State {
     pub pictures: Pictures,
     /// Ends with the contents of all files.
     pub apps: apps::Apps,
+    /// The firewall itself.
+    pub walls: guard::Walls,
     /// The colours of the pictures. Nothing else is this large.
     pub pixels: pictures::Store,
     /// Nothing in here has to last.
@@ -385,8 +408,10 @@ impl State {
             i += 1;
         }
         self.metrics.start(font);
-        self.habits =
-            Habits { double_ms: 500, toast_seconds: 5, date_form: 0, half_days: 0, quiet: 0 };
+        self.habits.double_ms = 500;
+        self.habits.toast_seconds = 5;
+        self.habits.wheel_speed = 100;
+        prefs::start(self);
         let mut i = 0;
         while i < apps::COUNT {
             let app = App::ALL[i as usize];
@@ -575,16 +600,7 @@ impl State {
         must(self.search_len as usize <= SEARCH, "the search is too long")?;
         must(self.facts.card_name_len as usize <= NAME, "the card's name is too long")?;
 
-        let habits = &self.habits;
-        let within = |v: u32, [low, high]: [i32; 2]| v as i32 >= low && v as i32 <= high;
-        must(
-            within(habits.double_ms, DOUBLE_MS)
-                && within(habits.toast_seconds, TOAST_SECONDS)
-                && habits.date_form < DATE_FORMS
-                && habits.half_days < 2
-                && habits.quiet < 2,
-            "a setting has an impossible value",
-        )?;
+        prefs::check(self)?;
 
         let mut in_order = 0u32;
         // The front window that can have the keyboard, below the ones on top and among them.

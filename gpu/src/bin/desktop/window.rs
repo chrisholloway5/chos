@@ -13,6 +13,7 @@ use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 
 use crate::card::{Card, Times};
 use crate::clicks::{Count, Listener};
+use crate::meter;
 
 /// Collects everything from the keyboard in the order it happened. Asking the window
 /// which keys are down would lose that order, and quick presses altogether.
@@ -121,6 +122,7 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
     let (mut zone, mut zone_read, mut memory_read) = (time_zone(), start, start);
     card.send(&card.memory())?;
     card.send(&seed())?;
+    let meter = meter::start(card.place.clone());
     let mut drawing = None;
     let (mut listener, mut counts) = (Listener::start(), [Count::default(), Count::default()]);
     while window.is_open() {
@@ -132,6 +134,9 @@ pub fn run(width: usize, height: usize) -> Result<(), Box<dyn Error>> {
         if memory_read.elapsed() > Duration::from_secs(1) {
             memory_read = Instant::now();
             card.send(&card.memory())?;
+        }
+        for event in meter.try_iter() {
+            card.send(&event)?;
         }
         // Task Manager shows how long the last picture took.
         if let Some(event) = drawing.take() {

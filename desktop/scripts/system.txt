@@ -1,0 +1,87 @@
+# The programs that say how the PC is: System Information, Performance and Storage. And
+# Settings with its editor, strong contrast and a large pointer.
+screen 1600 900
+processor Some Processor 9 with 12 cores
+machine threads 24
+machine memory 36943528
+machine memory-used 12000000
+machine units 188
+machine card-heat 41
+machine card-power 85790
+machine processor-busy 120
+machine card-busy 350
+wait 3000
+machine card-busy 900
+wait 6000
+machine card-busy unknown
+wait 3000
+machine card-busy 420
+wait 4000
+
+open Performance
+wait 400
+see Graphics card
+see 90%
+shot system-graph
+click Power
+wait 400
+see 86 W
+click The last minute
+wait 400
+click The last 10 minutes
+wait 400
+see 10 minutes ago
+
+open System Information
+wait 400
+see 0.1, still being built
+key PageDown
+wait 100
+see Some Processor 9 with 12 cores
+see 35.2 GB, of which 11.4 GB in use
+shot system-info
+click Copy all
+wait 400
+
+open Terminal
+wait 400
+enter cat Documents/Welcome.txt; echo one two three four five six seven > a.txt; cat a.txt a.txt a.txt a.txt > b.txt
+finish
+enter cat b.txt b.txt b.txt b.txt b.txt b.txt b.txt b.txt > c.txt; cat c.txt c.txt c.txt c.txt c.txt c.txt c.txt c.txt > d.txt; cat d.txt d.txt d.txt d.txt d.txt d.txt d.txt d.txt > Documents/e.txt; cp Documents/e.txt Pictures/f.txt
+finish
+open Storage
+wait 400
+see of 128 MB is used
+double Users
+double me
+see Pictures
+shot system-storage
+click Largest files
+see C:\Users\me\Pictures\f.txt
+click C:\Users\me\Documents\e.txt
+key Delete
+see of it is in the bin.
+click Empty the bin
+see Empty the Recycle Bin?
+click Empty it
+see The bin is empty.
+
+# All in strong contrast, dark, at 150% and with a large pointer.
+open Settings
+wait 400
+click Accessibility
+wait 400
+shot system-settings
+open Terminal
+wait 400
+enter mkdir -p .config; echo 'strong-contrast = on' > .config/settings.txt; echo 'theme = dark' >> .config/settings.txt; echo 'pointer = largest' >> .config/settings.txt
+finish
+wait 400
+open Settings Editor
+wait 400
+see Put back
+not of the file makes no sense
+shot system-contrast
+open Performance
+wait 400
+shot system-contrast-graph

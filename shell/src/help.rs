@@ -85,6 +85,8 @@ pub const STARTUP: u32 = 58;
 pub const fn asks(command: u32) -> bool {
     command >= SYSTEMCTL && command <= STARTUP
 }
+pub const FIREWALL: u32 = 59;
+pub const UFW: u32 = 60;
 
 /// A name that can be typed.
 #[derive(Clone, Copy)]
@@ -119,7 +121,7 @@ const fn windows(name: &[u8], command: u32) -> Name {
     Name { packed: pack(name), command, windows: 1 }
 }
 
-pub const NAMES: usize = 84;
+pub const NAMES: usize = 86;
 
 /// Every name, in alphabetical order for Tab completion.
 static TABLE: [Name; NAMES] = [
@@ -147,6 +149,7 @@ static TABLE: [Name; NAMES] = [
     linux(b"false", FALSE),
     linux(b"find", FIND),
     windows(b"findstr", GREP),
+    linux(b"firewall", FIREWALL),
     linux(b"free", FREE),
     linux(b"gpasswd", USERMOD),
     linux(b"grep", GREP),
@@ -194,6 +197,7 @@ static TABLE: [Name; NAMES] = [
     linux(b"trash", TRASH),
     linux(b"true", TRUE),
     windows(b"type", CAT),
+    linux(b"ufw", UFW),
     linux(b"uname", UNAME),
     linux(b"unset", UNSET),
     linux(b"unzip", UNZIP),
@@ -346,7 +350,7 @@ pub fn least_names(command: u32) -> u32 {
 }
 
 /// The lines that `help` shows.
-pub const LIST_LINES: usize = 41;
+pub const LIST_LINES: usize = 42;
 
 pub fn list_line(line: usize) -> &'static [u8] {
     match line {
@@ -374,22 +378,23 @@ pub fn list_line(line: usize) -> &'static [u8] {
         21 => b"  free, df             Show free memory and free disk space\n",
         22 => b"  date, whoami         Show the date, show your name\n",
         23 => b"  uname, ver           Show the version of the system\n",
-        24 => b"  set, export, unset   Change variables\n",
-        25 => b"  history              List the commands you typed\n",
-        26 => b"  clear, cls           Clear the screen\n",
-        27 => b"  exit                 Close the command line\n",
-        28 => b"  systemctl, sc, net   See, start and stop services\n",
-        29 => b"  journalctl           Show the system log\n",
-        30 => b"  schtasks, crontab    Run commands at set times\n",
-        31 => b"  startup              Choose what opens when chos starts\n",
-        32 => b"  useradd, usermod, id Manage accounts and groups\n",
-        33 => b"  chown, chgrp         Change who a file belongs to\n",
-        34 => b"  shutdown, reboot     Turn off, or start chos again\n",
-        35 => b"\nJoining commands:\n",
-        36 => b"  a | b        give the output of a to b\n",
-        37 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
-        38 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
-        39 => b"  *.txt        all names that fit (? is one letter)\n",
+        24 => b"  firewall, ufw        See and change the firewall\n",
+        25 => b"  set, export, unset   Change variables\n",
+        26 => b"  history              List the commands you typed\n",
+        27 => b"  clear, cls           Clear the screen\n",
+        28 => b"  exit                 Close the command line\n",
+        29 => b"  systemctl, sc, net   See, start and stop services\n",
+        30 => b"  journalctl           Show the system log\n",
+        31 => b"  schtasks, crontab    Run commands at set times\n",
+        32 => b"  startup              Choose what opens when chos starts\n",
+        33 => b"  useradd, usermod, id Manage accounts and groups\n",
+        34 => b"  chown, chgrp         Change who a file belongs to\n",
+        35 => b"  shutdown, reboot     Turn off, or start chos again\n",
+        36 => b"\nJoining commands:\n",
+        37 => b"  a | b        give the output of a to b\n",
+        38 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
+        39 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
+        40 => b"  *.txt        all names that fit (? is one letter)\n",
         _ => b"  $HOME        the value of a variable (%HOME% is the same)\n",
     }
 }
@@ -506,6 +511,18 @@ Open a file or folder in a window. Without a name, open this folder.\n"
 Show everything on the screen in words: what it is, its name and how it is set.\n"
         }
         NOTIFY => b"notify text ...\nShow a notification. It stays in the list behind the clock.\n",
+        FIREWALL | UFW => {
+            b"firewall [on|off|rules|log]\n\
+firewall allow|block [out|in] [PROGRAM] [ADDRESS] [tcp|udp|ping] [PORT] [for MINUTES]\n\
+firewall remove NUMBER    firewall network public|private    firewall default ask|allow\n\
+firewall try PROGRAM ADDRESS PORT    firewall practise PROGRAM ADDRESS PORT\n\
+See and change the firewall. Without anything, show how it is set.\n\
+  ADDRESS  203.0.113.80, 203.0.113.0/24, 2001:db8::80, or local for this network\n\
+  PORT     80, 80-90 or 22/tcp    PROGRAM  files, terminal, task-manager and so on\n\
+  try      ask whether this would be allowed    practise  act as if it happened\n\
+Security asks you before it does anything that lets more through. ufw allow, deny,\n\
+delete, status, enable and disable work too. With ufw, a rule is about coming in.\n"
+        }
         FREE => b"free [-h] [-m]\nShow how much memory is in use, in KiB. -m uses MiB.\n",
         DF => b"df [-h]\nShow how full the drive is, in KiB.\n",
         HISTORY => b"history [-c]\nList the commands you typed. -c forgets them.\n",
