@@ -66,6 +66,35 @@ key Super+E
 key Ctrl+A
 key Ctrl+C
 key Ctrl+V
+see 12 selected
+time fill the disk with copies of 1.2 MB
+open terminal
+enter mkdir many
+enter cat huge.txt huge.txt huge.txt huge.txt huge.txt huge.txt huge.txt huge.txt > many/m
+finish
+enter start many
+finish
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
+key Ctrl+A
+key Ctrl+C
+key Ctrl+V
 see The disk is full
 time delete it all
 key Ctrl+A

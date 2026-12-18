@@ -9,7 +9,7 @@
 
 use crate::console::{Console, ERROR, LINE, PLAIN};
 use crate::files::{
-    BLOCK, BLOCKS, Error, FILE, Files, Id, NAME_MAX, PASS, PATH_TEXT, STICKY, Style, WRITE, Who,
+    Error, FILE, Files, Id, NAME_MAX, PASS, PATH_TEXT, STICKY, Style, TEXT_MAX, WRITE, Who,
 };
 use crate::help::{self, letters};
 use crate::parse::{self, REDIRECT, STAGES, SyntaxError, Variables, WORD_MAX, Words};
@@ -46,7 +46,7 @@ const CHUNK: usize = 256;
 const ROOM: usize = 6 * 1024;
 const PIPE: usize = 2 * ROOM;
 /// What `sort` and `tail` can hold: any file, plus a new line if the last one is missing.
-pub(crate) const HOLD: usize = BLOCK * BLOCKS + 8;
+pub(crate) const HOLD: usize = TEXT_MAX + 8;
 /// How many lines `sort` can sort.
 pub(crate) const ITEMS: usize = 32 * 1024;
 
