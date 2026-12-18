@@ -10,6 +10,7 @@ use crate::event::{Event, Kind, key};
 use crate::font::Face;
 use crate::geom::{Rect, limit, max, min};
 use crate::icon::Icon;
+use crate::pictures;
 use crate::state::{CTRL, NONE, Popup, SHIFT, Spot, State as Desktop, Target};
 use crate::theme::{Role, WHITE};
 use crate::words;
@@ -315,7 +316,7 @@ fn controls(state: &Desktop, ui: &mut Ui) {
 
 /// Such as `300 × 200 at 40, 50`.
 fn place_words(area: &Rect, out: &mut Label) {
-    super::size_words(area.w, area.h, out);
+    pictures::say_size(area.w, area.h, out);
     out.add(b" at ");
     out.number(area.x as u64);
     out.add(b", ");
@@ -360,7 +361,7 @@ pub fn draw(state: &Desktop, p: &mut Painter) {
 /// How large the area is, above it or else inside it.
 fn size_tag(whole: &Rect, area: &Rect, p: &mut Painter) {
     let mut words = Label::new();
-    super::size_words(area.w, area.h, &mut words);
+    pictures::say_size(area.w, area.h, &mut words);
     let (w, h, gap) = (p.width(Face::Caption, words.bytes()) + p.px(16), p.px(24), p.px(6));
     let y = if area.y >= h + gap { area.y - h - gap } else { area.y + gap };
     let tag = Rect::new(limit(area.x, 0, whole.w - w), min(y, whole.h - h), w, h);

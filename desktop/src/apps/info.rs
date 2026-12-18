@@ -12,6 +12,7 @@ use crate::font::Face;
 use crate::geom::{Rect, Scale, max};
 use crate::icon::{Icon, WEIGHT};
 use crate::machine;
+use crate::pictures;
 use crate::place::Action;
 use crate::state::{CTRL, State};
 use crate::theme::Role;
@@ -372,9 +373,7 @@ fn about_processor(state: &State, number: u32, out: &mut Value) -> Words {
 fn about_picture(state: &State, number: u32, out: &mut Value) -> Words {
     match number {
         0 => {
-            out.number(state.screen_w as u64);
-            out.add(words!(" × ").bytes());
-            out.number(state.screen_h as u64);
+            pictures::say_size(state.screen_w, state.screen_h, out);
             out.add(b" points");
             words!("Size")
         }

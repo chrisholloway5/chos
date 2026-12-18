@@ -6,7 +6,7 @@
 use chos_shell::text::Text;
 
 use crate::apps::{Act, App, Group, Input, Program, paint_parts, part};
-use crate::control::{CHOSEN, Label, MAIN, OFF, ON, OWN, PASS, Part, Ui, Widget};
+use crate::control::{Label, MAIN, OFF, ON, OWN, Part, Ui, Widget};
 use crate::dates;
 use crate::draw::{Align, Painter};
 use crate::event::key;
@@ -15,9 +15,10 @@ use crate::font::Face;
 use crate::geom::{Rect, Scale, limit, max, min};
 use crate::icon::Icon;
 use crate::jobs::{self, REMINDERS};
-use crate::state::{SHIFT, Spot, State as Desktop, Target, WINDOWS};
+use crate::state::{SHIFT, Spot, State as Desktop, Target};
 use crate::theme::Role;
 use crate::tile;
+use crate::toolbar;
 use crate::words;
 use crate::words::Words;
 use crate::zones::{self, CITIES};
@@ -141,12 +142,8 @@ impl Program for This {
 
     fn parts(state: &Desktop, _slot: u32, page: Rect, ui: &mut Ui) {
         let (scale, me) = (state.scale(), &state.apps.clock);
-        let mut i = 0;
-        while i < TABS {
-            let part = Part::new(Widget::Tab, i + 1, tab_place(scale, page, i));
-            ui.add(part.when(me.tab == i, CHOSEN).when(me.tab != i, PASS), tab_name(i));
-            i += 1;
-        }
+        let tabs = page.moved(scale.px(PAD - 12), scale.px(18));
+        toolbar::tabs(scale, tabs, 112, me.tab, TABS, tab_name, ui);
         match me.tab {
             WORLD => world_parts(state, page, ui),
             ALARM if me.editing != 0 => form_parts(state, page, ui),
@@ -259,21 +256,9 @@ pub fn tick(state: &mut Desktop, before: u32) {
         WATCH => me.running != 0 && ms / 30 != before / 30,
         _ => false,
     };
-    if moves && is_seen(state) {
+    if moves && state.shows_app(App::Clock) {
         state.changed = 1;
     }
-}
-
-/// True if a window of it is not minimised.
-fn is_seen(state: &Desktop) -> bool {
-    let mut slot = 0;
-    while slot < WINDOWS as u32 {
-        if state.shows(slot) && state.window(slot).app.same(App::Clock) {
-            return true;
-        }
-        slot += 1;
-    }
-    false
 }
 
 /// Lets every alarm go off whose time has come since the last look.
@@ -563,12 +548,6 @@ const fn tab_name(tab: u32) -> Words {
         TIMER => words!("Timer"),
         _ => words!("Stopwatch"),
     }
-}
-
-fn tab_place(scale: Scale, page: Rect, tab: u32) -> Rect {
-    let w = scale.px(112);
-    let x = page.x + scale.px(PAD - 12) + tab as i32 * w;
-    Rect::new(x, page.y + scale.px(18), w, scale.px(38))
 }
 
 /// A strip as wide as the page, `y` below its top at 100%.

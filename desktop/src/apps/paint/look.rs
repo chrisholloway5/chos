@@ -9,6 +9,7 @@ use crate::draw::{AWAY, Align};
 use crate::font::{Face, set_number};
 use crate::geom::Scale;
 use crate::icon::WEIGHT;
+use crate::pictures;
 use crate::theme::Role;
 use crate::toolbar::{self, Tool as Button};
 
@@ -438,19 +439,13 @@ fn say_size(state: &Desktop, slot: u32, at: Option<[i32; 2]>, out: &mut Text<120
         out.add(b"   ");
     }
     if me.chosen.w > 0 {
-        size_words(&me.chosen, out);
+        pictures::say_size(me.chosen.w, me.chosen.h, out);
         out.add(b" of ");
     }
-    size_words(&whole, out);
+    pictures::say_size(whole.w, whole.h, out);
     out.add(b"   ");
     out.number(me.zoom as u64);
     out.add(b"%");
-}
-
-fn size_words(area: &Rect, out: &mut Text<120>) {
-    out.number(area.w as u64);
-    out.add(words!(" × ").bytes());
-    out.number(area.h as u64);
 }
 
 pub fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {

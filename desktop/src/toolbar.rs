@@ -1,7 +1,7 @@
 //! A row of buttons at the top of a window for a program that has more of them than fit with
 //! their names. The most important ones show their names if there is room.
 
-use crate::control::{OFF, Part, Ui, Widget};
+use crate::control::{CHOSEN, OFF, PASS, Part, Ui, Widget};
 use crate::draw::{Align, Painter};
 use crate::font::Face;
 use crate::geom::{Rect, Scale};
@@ -87,6 +87,28 @@ pub fn under(state: &State, row: Rect, tools: &[Tool], p: &Painter) -> Words {
         i += 1;
     }
     words!("")
+}
+
+/// The tabs of a window side by side, from the top left of `strip`. Each is `w` wide at 100%.
+/// Their parts have the numbers from 1. The Tab key stops at the open one, and the arrow keys
+/// change it.
+pub fn tabs<F: Fn(u32) -> Words>(
+    scale: Scale,
+    strip: Rect,
+    w: i32,
+    now: u32,
+    count: u32,
+    name: F,
+    ui: &mut Ui,
+) {
+    let (w, h) = (scale.px(w), scale.px(36));
+    let mut i = 0;
+    while i < count {
+        let place = Rect::new(strip.x + i as i32 * w, strip.y, w, h);
+        let part = Part::new(Widget::Tab, i + 1, place);
+        ui.add(part.when(now == i, CHOSEN).when(now != i, PASS), name(i));
+        i += 1;
+    }
 }
 
 /// A button in the strip at the bottom of a window, `number` places from its left end. `w` is

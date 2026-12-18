@@ -18,6 +18,7 @@ use crate::event::key;
 use crate::font::Face;
 use crate::geom::{Rect, Scale, max};
 use crate::icon::Icon;
+use crate::pictures;
 use crate::pictures::FOR_SHOT;
 use crate::state::{CTRL, NONE, Popup, State as Desktop, WINDOWS};
 use crate::theme::Role;
@@ -452,16 +453,10 @@ fn says(state: &Desktop, out: &mut Label) {
         out.number(left as u64);
         out.add(if left == 1 { b" second" } else { b" seconds" });
     } else if whole.w > 0 {
-        size_words(whole.w, whole.h, out);
+        pictures::say_size(whole.w, whole.h, out);
     } else {
         out.add(b"Nothing taken yet");
     }
-}
-
-fn size_words(w: i32, h: i32, out: &mut Label) {
-    out.number(w as u64);
-    out.add(words!(" × ").bytes());
-    out.number(h as u64);
 }
 
 fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {

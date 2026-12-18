@@ -1,7 +1,7 @@
 //! Where everything in Security is, what it says, and how it is drawn.
 
 use super::*;
-use crate::control::{CHOSEN, ON, OWN, PASS, Part};
+use crate::control::{CHOSEN, ON, OWN, Part};
 use crate::draw::Align;
 use crate::font::Face;
 use crate::form;
@@ -60,11 +60,6 @@ pub fn height(state: &Desktop) -> i32 {
         LOG => log_count(state) as i32 * state.px(LOG_ROW),
         _ => 6 * state.px(FORM) + state.px(180),
     }
-}
-
-fn tab_place(scale: Scale, tabs: Rect, number: u32) -> Rect {
-    let w = scale.px(110);
-    Rect::new(tabs.x + scale.px(8) + number as i32 * w, tabs.y + scale.px(4), w, scale.px(36))
 }
 
 const fn tab_name(number: u32) -> Words {
@@ -175,12 +170,8 @@ pub fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
     let [first, second] = banner_words(state);
     let banner = Part::new(Widget::Note, BANNER, plan.banner).with(OWN);
     ui.add_with(banner, first.bytes(), second.bytes());
-    let mut i = 0;
-    while i < PAGES {
-        let part = Part::new(Widget::Tab, i + 1, tab_place(scale, plan.tabs, i));
-        ui.add(part.when(me.tab == i, CHOSEN).when(me.tab != i, PASS), tab_name(i));
-        i += 1;
-    }
+    let tabs = plan.tabs.moved(scale.px(8), scale.px(4));
+    toolbar::tabs(scale, tabs, 110, me.tab, PAGES, tab_name, ui);
     let scroll = state.window(slot).scroll;
     match me.tab {
         OVERVIEW => overview_parts(state, plan.view, scroll, ui),
