@@ -122,6 +122,9 @@ impl Player {
         if disk.state() != State::Ready || self.error != 0 {
             return;
         }
+        if self.kind == kind::READ && self.stage > 0 {
+            self.read_ahead(disk);
+        }
         let mut count = 0;
         while count < most && !self.is_done() {
             let before = self.done;
@@ -371,6 +374,16 @@ impl Player {
         Ok(())
     }
 
+    /// Asks for the next parts early, so that the drive always has something to do.
+    fn read_ahead(&mut self, disk: &mut Files) {
+        let mut calls = 0;
+        while calls < CHUNKS && self.ahead < self.done + AHEAD && self.ahead < self.goal {
+            disk.read_ahead(self.file, self.ahead * CHUNK as u64, CHUNK);
+            self.ahead += 1;
+            calls += 1;
+        }
+    }
+
     fn large_read(&mut self, disk: &mut Files) -> Result<(), Error> {
         if self.stage == 0 {
             self.file = disk.find(ADMIN, Id::TOP, b"/large")?;
@@ -381,14 +394,6 @@ impl Player {
             return Err(Error::Later);
         }
         let at = self.done * CHUNK as u64;
-        // Asks for the next part early, so that the drive always has something to do.
-        if self.ahead <= self.done {
-            self.ahead = self.done + 1;
-        }
-        if self.ahead < self.done + AHEAD {
-            disk.read_ahead(self.file, self.ahead * CHUNK as u64, CHUNK);
-            self.ahead += 1;
-        }
         let used = disk.plan_read(ADMIN, self.file, at, CHUNK, &mut self.pieces)?;
         self.list_jobs(at, used);
         Ok(())
