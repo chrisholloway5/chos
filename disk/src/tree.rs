@@ -210,21 +210,49 @@ impl<const F: usize> Disk<F> {
     /// Asks for the leaves after the one with this key, so that reading on does not have to
     /// wait for each of them.
     pub(crate) fn leaves_ahead(&mut self, root: &Pointer, key: &Key) -> Result<(), Error> {
-        const LEAVES: usize = 12;
+        const LEAVES: usize = 32;
+        const NODES: usize = 3;
         let path = self.descend(root, key)?;
         if path.depth < 2 {
             return Ok(());
         }
-        let (above, slot) = (path.frame[path.depth - 2], path.slot[path.depth - 2]);
-        for next in slot + 1..self.blocks[above as usize].count().min(slot + 1 + LEAVES) {
+        let step = path.depth - 2;
+        let wanted = self.ask_below(path.frame[step], path.slot[step] + 1, LEAVES)?;
+        if wanted == 0 || step == 0 {
+            return Ok(());
+        }
+        // It goes on below the next nodes, which have to be there first.
+        let (above, slot) = (path.frame[step - 1], path.slot[step - 1]);
+        self.ask_below(above, slot + 1, NODES)?;
+        let mut left = wanted;
+        for next in slot + 1..self.blocks[above as usize].count().min(slot + 1 + NODES) {
             let block = &self.blocks[above as usize];
             let pointer = Pointer::load(block, block.item(next).value);
+            match self.node(&pointer) {
+                Ok(frame) => left = self.ask_below(frame, 0, left)?,
+                Err(Error::Later) => return Ok(()),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Asks for so many nodes below this one. Says how many it did not have.
+    fn ask_below(&mut self, above: u32, from: usize, wanted: usize) -> Result<usize, Error> {
+        let end = self.blocks[above as usize].count().min(from + wanted);
+        // If the last one is there, so are the others.
+        for slot in (from..end).rev() {
+            let block = &self.blocks[above as usize];
+            let pointer = Pointer::load(block, block.item(slot).value);
+            if self.lookup(Kind::Node, pointer.addr[0], 0) != NONE {
+                break;
+            }
             match self.node(&pointer) {
                 Ok(_) | Err(Error::Later) => {}
                 Err(error) => return Err(error),
             }
         }
-        Ok(())
+        Ok(wanted - end.saturating_sub(from))
     }
 
     // ---- Changing ----
