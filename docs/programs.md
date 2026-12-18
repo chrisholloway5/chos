@@ -19,13 +19,13 @@ None of these needs hardware we can't reach yet.
 - [ ] **Security**: the firewall, and what each program is allowed to do
 - [ ] **Paint**
 - [ ] **Photos**
-- [ ] **Clock**: world clock, alarms, timer and stopwatch
-- [ ] **Calendar**
-- [ ] **Sticky notes**
+- [x] **Clock**: world clock, alarms, timer and stopwatch
+- [x] **Calendar**
+- [x] **Sticky notes**
 - [ ] **Screenshot tool**
 - [ ] **Character map**
 - [ ] **Magnifier** and **on-screen keyboard**
-- [ ] **Two games**: a card game and a mine-finding game
+- [x] **Two games**: a card game and a mine-finding game
 
 ## Adding one
 
@@ -56,7 +56,7 @@ The ones Windows keeps under "Windows Tools", and what Linux users do from the c
 |---|---|---|---|
 | Task Manager | Task Manager | `top`, `ps`, `kill` | First set |
 | Terminal | Command Prompt, PowerShell | a shell | First set |
-| Run box | Win+R | Alt+F2 | Second set |
+| Run box | Win+R | Alt+F2 | Done |
 | Services | Services | `systemctl` | Second set |
 | System log | Event Viewer | `journalctl` | Second set |
 | System information | System Information | `uname`, `lscpu` | Second set |
@@ -66,7 +66,7 @@ The ones Windows keeps under "Windows Tools", and what Linux users do from the c
 | Users and permissions | Computer Management | `useradd`, `chmod` | Second set |
 | Settings editor | Registry Editor | `gsettings`, `/etc` | Second set |
 | Storage use and clean-up | Disk Clean-up | `du`, `df` | Second set |
-| ZIP files | File Explorer | `zip`, `tar` | Second set |
+| ZIP files | File Explorer | `zip`, `unzip`, `tar` | Done |
 | Firewall | Windows Firewall | `ufw`, `nft` | Second set |
 | Network tools | `ipconfig`, `ping`, `netstat` | `ip`, `ping`, `ss` | Phase 6 |
 | Disk manager, check and repair | Disk Management, `chkdsk` | `fdisk`, `fsck` | Phase 6 |

@@ -24,7 +24,7 @@ use crate::words::{Words, amount};
 /// The most that is shown. More than this does not fit on the disk either.
 const ROWS: usize = 256;
 /// How much work is done in one go, in pieces of 32 bytes.
-const WORK: u32 = 128;
+const WORK: u32 = 256;
 
 /// One file or folder in the archive.
 #[repr(C)]
