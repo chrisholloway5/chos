@@ -786,8 +786,8 @@ pub fn is_busy(state: &State) -> bool {
 }
 
 /// The large jobs of each program, kept apart from those of the others. Without this, the
-/// compiler puts all programs into one function. The graphics driver takes three times as
-/// long to translate a program that is twice as large in that way.
+/// compiler puts all programs into one function. Separate functions can be translated for the
+/// card at the same time, and that keeps building quick however many programs there are.
 mod apart {
     use super::*;
 

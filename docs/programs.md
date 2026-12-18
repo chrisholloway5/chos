@@ -27,6 +27,27 @@ None of these needs hardware we can't reach yet.
 - [ ] **Magnifier** and **on-screen keyboard**
 - [ ] **Two games**: a card game and a mine-finding game
 
+## Adding one
+
+Each program of the second set has a number, a name, an icon and a file of its own in `desktop/src/apps`, and stays hidden until it works. The top of `desktop/src/apps/mod.rs` says what to do, step by step. All of them share:
+
+| Part | Where |
+|---|---|
+| Buttons, tabs, switches, check boxes, sliders, number boxes, drop-downs and tables | `control.rs`, and `settings.rs` to copy from |
+| Words for every control, for a screen reader. `describe` in the Terminal shows them | The same list that finds clicks and moves the Tab key |
+| Pictures up to 3840 × 2160, eight at a time, and `.bmp` files | `pictures.rs` |
+| Notifications, windows that stay on top, and being woken after a while | `notify`, `keep_on_top` and `wake_in` |
+
+More programs cost little. This was measured on 18 December 2026, with copies of the seven real programs in all the empty places:
+
+| | 7 programs | 30 programs |
+|---|---|---|
+| Compile the GPU half | 2 min | 4 min 30 s |
+| Translate it for the graphics card, once for each build | 6 s | 6 s |
+| One frame, 2560 × 1440 with 7 windows | 1.7 ms | 2.0 ms |
+
+All files, also pictures, are kept in 128 MB of graphics memory until chos shuts down. One can be as large as that memory.
+
 ## System tools
 
 The ones Windows keeps under "Windows Tools", and what Linux users do from the command line. One program does each job for both.
