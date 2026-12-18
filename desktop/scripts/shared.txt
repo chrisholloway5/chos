@@ -29,20 +29,21 @@ shot 04-list
 key Tab
 key Escape
 
-click Mouse and clock
+click Mouse and keyboard
 see See if it is fast enough
 double Double-click here
 see That was a double click
 wait 3000
 see See if it is fast enough
-# Tab goes from the tabs to the slider, the button, the drop-down and the check box.
+# Tab goes from the tabs to the slider, and on another page to the drop-down and the check
+# box.
 key Tab
 key Tab
 key Right
 key Right
 see 600 ms between
 shot 05-slider
-key Tab
+click Time and language
 key Tab
 key Enter
 see 2026-12-18
@@ -53,7 +54,7 @@ see 18/12/2026
 key Tab
 key Enter
 see am
-shot 07-mouse-and-clock
+shot 07-time
 
 # The Terminal can read the screen out, and send a notification.
 open terminal
@@ -61,9 +62,9 @@ enter notify The kettle is ready
 wait 200
 see The kettle is ready
 enter clear
-enter describe | grep clock
+enter describe | grep language
 wait 600
-see tab: Mouse and clock, chosen
+see tab: Time and language, chosen
 enter describe | grep -c button
 wait 600
 shot 08-described

@@ -111,7 +111,7 @@ impl State {
     /// changes and when the files do, so that drawing does not need to look again.
     pub fn search_files(&mut self) {
         self.found_count = 0;
-        let off = !self.apps.jobs.is_on(jobs::SEARCH);
+        let off = !self.apps.jobs.is_on(jobs::SEARCH) || self.habits.hide_files != 0;
         if off || self.search_len == 0 || !matches!(self.popup, Popup::Start) {
             return;
         }

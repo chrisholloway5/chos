@@ -26,6 +26,8 @@
 //! not milk            it must not
 //! shot name           save a picture
 //! seed 7              choose which cards and mines come next
+//! machine card-busy 350      a number about the PC outside, see `machine.rs`
+//! processor Some Name 9      the name of its processor
 //! captured            the picture of the screen that was asked for is ready
 //! end                 the desktop must have shut down by now
 //! ```
@@ -35,6 +37,7 @@ use std::error::Error;
 use chos_desktop::event::{Event, Kind, key};
 use chos_desktop::font::{ASCII, EXTRA};
 use chos_desktop::list::{Form, List};
+use chos_desktop::machine;
 
 /// The clock in scripts: 09:41:00 on 18 December 2026, one hour ahead of UTC.
 const SCRIPT_SECONDS: i32 = (20_805 * 24 * 60 + 8 * 60 + 41) * 60;
@@ -238,6 +241,16 @@ pub fn read(text: &str) -> Result<Vec<Command>, Box<dyn Error>> {
             "seed" => {
                 let [seed] = numbers(rest).ok_or_else(wrong)?;
                 event(Kind::Seed, seed as u32, 0, 0);
+            }
+            "machine" => {
+                let (what, value) = rest.split_once(' ').ok_or_else(wrong)?;
+                let what = machine::NAMES.iter().position(|n| *n == what).ok_or_else(wrong)?;
+                let value = value.parse().unwrap_or(machine::UNKNOWN);
+                commands.push(Command::Event(machine::number_event(what as u32, value)));
+            }
+            "processor" => {
+                let piece = |i| machine::text_event(machine::PROCESSOR_NAME, rest.as_bytes(), i);
+                commands.extend((0..).map_while(piece).map(Command::Event));
             }
             "captured" => event(Kind::Captured, 0, 0, 0),
             "see" => commands.push(Command::See(rest.into())),

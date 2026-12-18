@@ -91,6 +91,18 @@ fn the_start_menu_has_a_list_of_all_programs() {
     assert_eq!(d.start_count(), pinned(), "it opens with the pinned ones again");
 }
 
+/// Random events open the programs like this too, so it must work for each.
+#[test]
+fn a_program_opens_when_its_name_is_typed() {
+    for app in common::built() {
+        let mut d = Desk::new(1600, 900);
+        d.key(key::SUPER);
+        d.type_text(std::str::from_utf8(app.name().bytes()).unwrap());
+        d.key(key::ENTER);
+        assert_eq!(d.windows_of(app), 1, "{app:?}");
+    }
+}
+
 #[test]
 fn typing_in_the_start_menu_finds_apps() {
     let mut d = Desk::new(1600, 900);
@@ -255,6 +267,11 @@ fn every_choice_in_settings_can_be_reached_with_the_mouse() {
             d.go((d.body(slot).x + x, d.body(slot).y + y));
             d.down();
             d.up();
+            // The button for all settings opens a window of its own.
+            while d.active != slot {
+                let other = d.active;
+                d.title_click(other, 0);
+            }
             let look = d.look;
             seen.insert(("dark", look.dark));
             seen.insert(("accent", look.accent));
@@ -327,9 +344,9 @@ fn contents_that_do_not_fit_can_be_scrolled() {
     d.key(key::PAGE_UP);
     assert_eq!(d.window(slot).scroll, 0);
 
-    // The last group comes into view when the keyboard gets there. Below it there
+    // The last button comes into view when the keyboard gets there. Below it there
     // is only the empty edge of the page.
-    for _ in 0..5 {
+    for _ in 0..6 {
         d.key(key::TAB);
     }
     assert!(d.window(slot).scroll >= end - 24);

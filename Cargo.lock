@@ -90,6 +90,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "chos-abi",
+ "chos-firewall",
  "chos-services",
  "chos-shell",
  "flate2",

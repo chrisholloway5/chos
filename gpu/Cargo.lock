@@ -124,9 +124,17 @@ name = "chos-desktop"
 version = "0.1.0"
 dependencies = [
  "chos-abi",
+ "chos-firewall",
  "chos-services",
  "chos-shell",
  "libm",
+]
+
+[[package]]
+name = "chos-firewall"
+version = "0.1.0"
+dependencies = [
+ "chos-abi",
 ]
 
 [[package]]

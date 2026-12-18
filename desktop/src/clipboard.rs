@@ -53,6 +53,17 @@ impl Clipboard {
         self.holds = NOTHING;
     }
 
+    /// Clears it and wipes the text as well, so that nothing of it stays in memory.
+    pub fn forget(&mut self) {
+        let mut i = 0;
+        while i < self.len as usize && i < TEXT {
+            self.text[i] = 0;
+            i += 1;
+        }
+        self.len = 0;
+        self.holds = NOTHING;
+    }
+
     /// Starts a list of files: `holds` is [`COPIED_FILES`] or [`CUT_FILES`].
     pub fn start_files(&mut self, holds: u32) {
         self.holds = holds;

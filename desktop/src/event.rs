@@ -91,6 +91,10 @@ kinds! {
     /// Random numbers from the processor's own system, in `code` and `x`, so that nobody can
     /// guess how the cards lie.
     Seed = 16,
+    /// A number about the PC outside: `code` says which one, see [`crate::machine`].
+    Machine = 17,
+    /// Eight letters about it.
+    MachineText = 18,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

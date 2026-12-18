@@ -1,0 +1,100 @@
+# The firewall: its window, its question, and the same things in the Terminal.
+screen 1600 900
+wait 1000
+open Security
+wait 400
+see No network card is connected yet, so nothing is protected today.
+click Public
+wait 400
+click Private
+wait 600
+see Like at home.
+shot security-overview
+
+click Try it
+wait 600
+click Check
+wait 600
+see You would be asked first
+click Practise
+wait 600
+see Terminal wants to connect
+wait 1000
+shot security-question
+# Enter is the first button, and that one says no.
+key Enter
+wait 600
+click Practise
+wait 600
+see Blocked
+click Log
+wait 600
+see Terminal to 203.0.113.80, TCP port 443
+
+click Rules
+wait 600
+see Terminal may not connect anywhere
+click New rule
+wait 600
+click Allow
+wait 600
+click Any kind
+wait 600
+click TCP
+wait 600
+click All
+wait 600
+type 70000
+key Enter
+wait 400
+see Ports are numbers from 1 to 65535
+key Ctrl+A
+type 80-90
+click Anywhere
+wait 600
+click Certain addresses
+wait 600
+click Such as 203.0.113.0/24
+wait 600
+type 2001:db8::/32
+shot security-rule
+key Enter
+wait 600
+see Every program may connect to 2001:db8::/32, TCP ports 80-90
+
+open Terminal
+wait 600
+enter firewall block files for 1 && firewall rules
+finish
+wait 100
+see Files may not connect anywhere, for 1 minute
+enter firewall try files 203.0.113.80 443; firewall practise files 203.0.113.80 443
+finish
+wait 100
+enter firewall log
+finish
+wait 100
+see Files to 203.0.113.80, TCP port 443
+enter ufw allow 22/tcp
+finish
+wait 600
+see Terminal wants to let more through
+see Anyone may connect to this PC, TCP port 22
+shot security-terminal
+click Yes
+wait 600
+see Anyone may connect to this PC, TCP port 22
+
+open Terminal
+wait 600
+enter firewall
+finish
+wait 100
+see Network: private
+shot security-command
+# The minute is over.
+wait 61000
+enter clear && firewall
+finish
+wait 100
+not Files may not connect anywhere

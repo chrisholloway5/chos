@@ -412,9 +412,9 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// The mouse pointer with its tip at `x`, `y`.
-    pub fn arrow(&mut self, x: i32, y: i32) {
-        let size = self.scale.percent() as f32 / 100.0;
+    /// The mouse pointer with its tip at `x`, `y`. `percent` is how large it is at 100%.
+    pub fn arrow(&mut self, x: i32, y: i32, percent: i32) {
+        let size = (self.scale.percent() * percent) as f32 / 10_000.0;
         // The outline sticks out a little, so leave room for it.
         let edge = size + 1.0;
         let tip = [x as f32, y as f32];

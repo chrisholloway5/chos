@@ -4,8 +4,11 @@
 use crate::apps::{self, Act, App, Input};
 use crate::event::{Event, Kind, key};
 use crate::geom::limit;
+use crate::guard;
 use crate::jobs;
+use crate::machine;
 use crate::place::{Action, ICONS};
+use crate::prefs::ZONES;
 use crate::state::{
     ALT, CTRL, Click, Hold, NAME, NONE, Popup, SCREEN_MAX, SCREEN_MIN, SEARCH, SENT, SHIFT, SUPER,
     Sent, Snap, Spot, State, Target, WINDOWS,
@@ -27,12 +30,25 @@ pub fn event(state: &mut State, e: &Event) {
             | Kind::CardName
             | Kind::Captured
             | Kind::Seed
+            | Kind::Machine
+            | Kind::MachineText
     );
     handle(state, e);
     handle_sent(state);
     apps::after(state);
     if !quiet {
         state.changed = 1;
+    }
+    if state.changed != 0 {
+        // What happened in one window may have made the list in another shorter.
+        let mut slot = 0;
+        while slot < WINDOWS as u32 {
+            let window = state.window(slot);
+            if window.open != 0 && window.scroll > state.scroll_end(slot) {
+                state.settle_scroll(slot);
+            }
+            slot += 1;
+        }
     }
 }
 
@@ -74,21 +90,24 @@ fn handle(state: &mut State, e: &Event) {
         }
         Kind::Down => {
             move_to(state, e.x, e.y);
-            state.buttons |= 1 << (e.code & 1);
+            let which = button(state, e.code);
+            state.buttons |= held(which);
             state.by_keyboard = 0;
             state.super_alone = 0;
-            if e.code == 0 {
+            if which == 0 {
                 left_down(state);
             }
         }
         Kind::Up => {
             move_to(state, e.x, e.y);
-            if e.code == 0 {
-                left_up(state);
-            } else if e.code == 1 {
-                right_up(state);
+            // What the click does may swap the buttons.
+            let which = button(state, e.code);
+            match which {
+                0 => left_up(state),
+                1 => right_up(state),
+                _ => {}
             }
-            state.buttons &= !(1 << (e.code & 1));
+            state.buttons &= !held(which);
         }
         Kind::Wheel => wheel(state, e.y),
         Kind::KeyDown => key_down(state, e.code),
@@ -123,9 +142,21 @@ fn handle(state: &mut State, e: &Event) {
         }
         Kind::CardName => card_name(state, e),
         Kind::OurMemory => state.facts.ours_kib = e.code,
+        Kind::Machine => machine::number_came(state, e),
+        Kind::MachineText => machine::text_came(state, e),
         Kind::Frame => apps::tasks::measured(state, e),
         Kind::Seed => state.chance.stir(e.code as u64 | (e.x as u32 as u64) << 32),
     }
+}
+
+/// Which button it is to the owner: 0 for the one that chooses, 1 for the one with the menu.
+fn button(state: &State, code: u32) -> u32 {
+    if state.habits.swap_buttons != 0 && code < 2 { 1 - code } else { code }
+}
+
+/// Its place in [`State::buttons`], or zero for one that nothing here uses.
+fn held(which: u32) -> u32 {
+    if which < 2 { 1 << which } else { 0 }
 }
 
 fn tick(state: &mut State, e: &Event) {
@@ -133,12 +164,15 @@ fn tick(state: &mut State, e: &Event) {
     state.ms = e.code;
     // `x` is zero until the processor knows the time.
     let seconds = e.x as u32;
-    let zone = limit(e.y, -24 * 60, 24 * 60);
+    let zone = match state.habits.zone {
+        0 => limit(e.y, -24 * 60, 24 * 60),
+        chosen => ZONES[chosen as usize - 1] as i32,
+    };
     let local = (seconds / 60) as i64 + zone as i64;
     let minutes = if seconds > 0 && local > 0 { local as u32 } else { 0 };
     let blinks = matches!(state.popup, Popup::Start)
         || state.active != NONE && state.window(state.active).app.blinks();
-    let blinked = old / BLINK_MS != e.code / BLINK_MS && blinks;
+    let blinked = old / BLINK_MS != e.code / BLINK_MS && blinks && state.habits.still == 0;
     if minutes != state.minutes || old / 60_000 != e.code / 60_000 || blinked {
         state.changed = 1;
     }
@@ -156,18 +190,20 @@ fn tick(state: &mut State, e: &Event) {
         state.hide_notice();
         state.changed = 1;
     }
+    guard::tick(state);
     apps::tasks::tick(state, old, e.code);
     state.read_on();
     apps::clock::tick(state, old);
     apps::calendar::tick(state);
     jobs::tick(state);
+    apps::graphs::tick(state, old, e.code);
     apps::tick(state);
 }
 
 impl State {
     /// True while the blinking typing mark is visible.
     pub fn caret_on(&self) -> bool {
-        (self.ms / BLINK_MS) & 1 == 0
+        self.habits.still != 0 || (self.ms / BLINK_MS) & 1 == 0
     }
 
     /// Types a character in the window that has the keyboard, for an on-screen keyboard.
@@ -520,11 +556,12 @@ fn start_item_menu(state: &mut State, place: u32, x: i32, y: i32) {
 
 fn wheel(state: &mut State, turn: i32) {
     let on = state.hit(state.pointer_x, state.pointer_y);
-    let turn = limit(turn, -1200, 1200);
+    let turn = limit(turn, -1200, 1200) * if state.habits.wheel_back != 0 { -1 } else { 1 };
     if matches!(on.spot, Spot::Body | Spot::ScrollBar) && matches!(state.drag.hold, Hold::None) {
         let input = pointing(state, on.index, Act::Drag, 0);
         if !apps::wheel(state, on.index, &input, turn) {
-            state.window_mut(on.index).scroll += turn * state.px(96) / 120;
+            let far = turn * state.px(96) * state.habits.wheel_speed as i32 / (120 * 100);
+            state.window_mut(on.index).scroll += far;
         }
         state.settle_scroll(on.index);
     } else if matches!(on.spot, Spot::StartPanel | Spot::StartItem) {

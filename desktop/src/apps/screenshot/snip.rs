@@ -351,9 +351,9 @@ pub fn draw(state: &Desktop, p: &mut Painter) {
     }
     let on = state.hit(state.pointer_x, state.pointer_y);
     if me.snip.what != AREA || on.edges != 0 && state.by_keyboard == 0 {
-        p.arrow(state.pointer_x, state.pointer_y);
+        p.arrow(state.pointer_x, state.pointer_y, state.pointer_size());
     } else {
-        cross(me.snip.at, p);
+        cross(me.snip.at, state.pointer_size(), p);
     }
 }
 
@@ -368,8 +368,9 @@ fn size_tag(whole: &Rect, area: &Rect, p: &mut Painter) {
     p.text(Face::Caption, tag, Align::Middle, words.bytes(), WHITE);
 }
 
-fn cross([x, y]: [i32; 2], p: &mut Painter) {
-    let (long, thin) = (p.px(12), max(p.px(1), 1));
+/// `percent` is how large it is at 100%.
+fn cross([x, y]: [i32; 2], percent: i32, p: &mut Painter) {
+    let (long, thin) = (p.px(12 * percent) / 100, max(p.px(percent) / 100, 1));
     let lines = |out: i32| {
         [
             Rect::new(x - long - out, y - out, 2 * long + thin + 2 * out, thin + 2 * out),

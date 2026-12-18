@@ -510,7 +510,8 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
     p.icon(Icon::Search, glass, WEIGHT, quiet);
     let left = glass.right() + p.px(10);
     let typing = Rect::new(left, search.y, search.right() - left - p.px(12), search.h);
-    let files = state.apps.jobs.is_on(jobs::SEARCH);
+    let hidden = state.habits.hide_files != 0;
+    let files = !hidden && state.apps.jobs.is_on(jobs::SEARCH);
     if wanted.is_empty() {
         p.text(
             Face::Body,
@@ -584,6 +585,8 @@ fn start(state: &State, on: &Target, p: &mut Painter) {
             words!("Nothing is pinned. Right-click a program to pin it.")
         } else if files {
             words!("Nothing found. Try another word.")
+        } else if hidden {
+            words!("No program found. Settings, Privacy can turn on finding files.")
         } else {
             words!("No program found. Files are not searched: the service search is stopped.")
         };
@@ -877,7 +880,7 @@ fn pointer(state: &State, p: &mut Painter) {
     } else if is_on_text(state, &on) {
         text_pointer(state, p);
     } else {
-        p.arrow(state.pointer_x, state.pointer_y);
+        p.arrow(state.pointer_x, state.pointer_y, state.pointer_size());
     }
 }
 
@@ -894,7 +897,8 @@ fn is_on_text(state: &State, on: &Target) -> bool {
 /// The upright bar that shows between which letters a click lands.
 fn text_pointer(state: &State, p: &mut Painter) {
     let (x, y) = (state.pointer_x, state.pointer_y);
-    let (half, arm, thin) = (p.px(8), p.px(3), max(p.px(1), 1));
+    let big = |size: i32| p.px(size * state.pointer_size()) / 100;
+    let (half, arm, thin) = (big(8), big(3), max(big(1), 1));
     let bar = Rect::new(x, y - half, thin, 2 * half);
     let top = Rect::new(x - arm, bar.y - thin, 2 * arm + thin, thin);
     let bottom = Rect { y: bar.bottom(), ..top };
@@ -920,7 +924,7 @@ fn resize_pointer(state: &State, edges: u32, p: &mut Painter) {
         e if e == LEFT | TOP || e == RIGHT | BOTTOM => (0.707, 0.707),
         _ => (0.707, -0.707),
     };
-    let size = p.scale.percent() as f32 / 100.0;
+    let size = (p.scale.percent() * state.pointer_size()) as f32 / 10_000.0;
     let (x, y) = (state.pointer_x as f32 + 0.5, state.pointer_y as f32 + 0.5);
     let at = |along: f32, aside: f32| {
         [x + (along * dx - aside * dy) * size, y + (along * dy + aside * dx) * size]

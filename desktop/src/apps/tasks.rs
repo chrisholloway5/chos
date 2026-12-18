@@ -186,6 +186,12 @@ pub fn tick(state: &mut Desktop, old: u32, now: u32) {
     }
 }
 
+/// How long a picture took in the last second, or zero if there was none.
+pub fn last_time(state: &Desktop) -> u32 {
+    let me = &state.apps.tasks;
+    me.graph[(me.at as usize + SECONDS - 1) % SECONDS]
+}
+
 /// Writes the list of running programs that `ps` and `kill` use too.
 pub fn list(state: &mut Desktop) {
     let mut count = 1;
