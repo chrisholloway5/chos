@@ -318,7 +318,7 @@ fn plan(scale: Scale, body: Rect) -> Plan {
 fn tools(state: &Desktop, slot: u32) -> [Tool; 13] {
     let me = &state.apps.photos[slot as usize];
     let (seen, whole) = (me.picture != NONE, is_whole(state, slot));
-    let more = me.folder.count > 0;
+    let more = has_others(state, slot);
     let file = me.file.exists();
     let edit = whole && file && App::Paint.is_built();
     [
@@ -488,6 +488,11 @@ fn beside(state: &Desktop, slot: u32, back: bool) -> Id {
     Id::NONE
 }
 
+/// True if there is another picture to go to.
+fn has_others(state: &Desktop, slot: u32) -> bool {
+    beside(state, slot, false).exists()
+}
+
 /// The number of the picture in its folder, and how many there are.
 fn count(state: &Desktop, slot: u32) -> [u32; 2] {
     let me = &state.apps.photos[slot as usize];
@@ -592,6 +597,11 @@ fn refresh(state: &mut Desktop, slot: u32) {
 
 /// Goes on at once, or asks about the turned picture first.
 fn go_on(state: &mut Desktop, slot: u32, then: u32) {
+    if (then == THEN_BACK || then == THEN_NEXT) && !has_others(state, slot) {
+        let me = &mut state.apps.photos[slot as usize];
+        me.message.set(b"There is no other picture in this folder.");
+        return;
+    }
     let me = &mut state.apps.photos[slot as usize];
     if me.turned != 0 {
         me.then = then;
@@ -613,9 +623,6 @@ fn do_then(state: &mut Desktop, slot: u32, then: u32) {
             let id = beside(state, slot, then == THEN_BACK);
             if id.exists() {
                 show(state, slot, id);
-            } else {
-                let me = &mut state.apps.photos[slot as usize];
-                me.message.set(b"There is no other picture in this folder.");
             }
         }
         THEN_EDIT => {

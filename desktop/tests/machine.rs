@@ -205,7 +205,7 @@ fn storage_adds_up_folders_and_finds_the_largest_files() {
         assert!(places.windows(2).all(|two| two[0] < two[1]), "{names:?} {places:?}");
     };
     order(&mut d, &["Pictures", "Documents", "Desktop"]);
-    assert!(d.sees("2 MB in 1 file") && d.sees("49 KB in 2 files") && d.sees("Empty"));
+    assert!(d.sees("2 MB in 1 file") && d.sees("49 KB in 2 files") && d.sees("No files"));
     d.on(Hand::Double, "Documents");
     order(&mut d, &["middle.txt", "small.txt"]);
     // Back up, with the folder still selected.

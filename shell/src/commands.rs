@@ -361,18 +361,19 @@ impl Shell {
         self.send(s, w);
     }
 
+    /// All in one go. The desktop shows what it finds between two steps, so a message that
+    /// came in pieces would be shown in pieces.
     fn notify(&mut self, s: usize, w: &mut World) {
-        let word = self.next_operand(s);
-        if word == NO_WORD {
-            return self.finish_as_is(s, w);
+        w.system.notify.clear();
+        let mut word = self.next_operand(s);
+        while word != NO_WORD && w.system.notify.room() > 0 {
+            if !w.system.notify.is_empty() {
+                w.system.notify.push(b' ');
+            }
+            w.system.notify.add(self.words.get(word));
+            word = self.next_operand(s);
         }
-        if self.stages[s].counts[0] > 0 {
-            w.system.notify.push(b' ');
-        } else {
-            w.system.notify.clear();
-        }
-        self.stages[s].counts[0] += 1;
-        w.system.notify.add(self.words.get(word));
+        self.finish_as_is(s, w);
     }
 
     fn date(&mut self, s: usize, w: &mut World) {

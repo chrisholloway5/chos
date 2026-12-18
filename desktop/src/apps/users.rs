@@ -70,11 +70,19 @@ const MEMBERS: u32 = 40;
 // The questions.
 const ACCOUNT: u32 = 1;
 const SET: u32 = 2;
+/// Whether the one who sits here really wants to give up the rights of an administrator.
+const SELF: u32 = 3;
 
 /// What everyone should know before they count on accounts.
 const STORY: Words = words!(
     "An account keeps its files apart, and services can run as it. There are no passwords and \
      no signing in yet: whoever uses this PC is the account me."
+);
+
+/// The same for who can no longer change anything here.
+const ONLY_LOOK: Words = words!(
+    "You are an ordinary account, so you can look here but change nothing. An administrator \
+     could, but nobody can sign in as another account yet."
 );
 
 const fn tab_name(tab: u32) -> Words {
@@ -128,7 +136,7 @@ impl Program for This {
         match me.tab {
             ACCOUNTS => {
                 let part = Part::new(Widget::Note, ABOUT, plan.about).with(OWN);
-                ui.add(part, STORY);
+                ui.add(part, story(state));
                 table::parts::<People>(state, slot, plan.table, ui);
             }
             SETS => table::parts::<Sets>(state, slot, plan.table, ui),
@@ -214,7 +222,7 @@ impl Program for This {
 
     fn check(state: &Desktop, _slot: u32) -> Result<(), &'static str> {
         let me = &state.apps.users;
-        if me.tab >= TABS || me.picking > 1 || me.ask.about > SET {
+        if me.tab >= TABS || me.picking > 1 || me.ask.about > SELF {
             return Err("Users and Permissions has an unknown choice");
         }
         me.name.check()?;
@@ -242,6 +250,10 @@ fn accounts(state: &Desktop) -> &Accounts {
 /// True if the one who sits here may change accounts and groups.
 fn may_manage(state: &Desktop) -> bool {
     accounts(state).is_admin(ME.user)
+}
+
+fn story(state: &Desktop) -> Words {
+    if may_manage(state) { STORY } else { ONLY_LOOK }
 }
 
 /// The place in [`Accounts::users`] of an account, counting only those that exist.
@@ -474,6 +486,9 @@ fn press(state: &mut Desktop, slot: u32, id: u32) {
         RIGHTS => {
             let name = chosen_name(state);
             let admin = accounts(state).is_admin(state.apps.users.user);
+            if admin && asks_first(state, state.apps.users.user) {
+                return;
+            }
             let mut line = Text::<100>::new();
             line.add(if admin { b"gpasswd -d " } else { b"gpasswd -a " });
             line.add(name.bytes());
@@ -515,8 +530,24 @@ fn add(state: &mut Desktop, slot: u32) {
     }
 }
 
+/// Whoever makes himself an ordinary account cannot undo that, so there is a question first.
+/// Returns false if this is about another account, or if it will be refused anyway.
+fn asks_first(state: &mut Desktop, user: u32) -> bool {
+    let accounts = accounts(state);
+    let Some(row) = accounts.user_row(user) else { return false };
+    if user != ME.user || accounts.is_last_admin(row) {
+        return false;
+    }
+    state.apps.users.ask.open(SELF);
+    true
+}
+
 /// Puts an account in the chosen group, or takes it out.
 fn join(state: &mut Desktop, row: usize, on: bool) {
+    let user = accounts(state).users[row].number;
+    if !on && state.apps.users.group == ADMINS && asks_first(state, user) {
+        return;
+    }
     let group = chosen_name(state);
     let mut line = Text::<100>::new();
     line.add(if on { b"gpasswd -a " } else { b"gpasswd -d " });
@@ -527,14 +558,21 @@ fn join(state: &mut Desktop, row: usize, on: bool) {
 }
 
 const fn answers(about: u32) -> &'static [Words] {
-    if about == ACCOUNT {
-        &[words!("Keep files"), words!("Delete files"), words!("Cancel")]
-    } else {
-        &[words!("Delete"), words!("Cancel")]
+    match about {
+        ACCOUNT => &[words!("Keep files"), words!("Delete files"), words!("Cancel")],
+        SELF => &[words!("Make ordinary"), words!("Cancel")],
+        _ => &[words!("Delete"), words!("Cancel")],
     }
 }
 
 fn question(state: &Desktop, title: &mut Text<96>) -> Words {
+    if state.apps.users.ask.about == SELF {
+        title.add(b"Make yourself an ordinary account?");
+        return words!(
+            "You cannot change that back. Nobody can sign in as another account yet, so only \
+             shutting down brings it back, and that erases everything."
+        );
+    }
     let account = state.apps.users.ask.about == ACCOUNT;
     title.add(if account { b"Delete the account ".as_slice() } else { b"Delete the group " });
     title.add(chosen_name(state).bytes());
@@ -550,8 +588,15 @@ fn answered(state: &mut Desktop, answer: u32) {
     if answer == NONE {
         return;
     }
-    let account = state.apps.users.ask.about == ACCOUNT;
+    let (account, own) =
+        (state.apps.users.ask.about == ACCOUNT, state.apps.users.ask.about == SELF);
     state.apps.users.ask.close();
+    if own {
+        if answer == 0 {
+            orders::act(state, b"gpasswd -d me admins");
+        }
+        return;
+    }
     let name = chosen_name(state);
     match answer {
         0 if account => act(state, words!("userdel"), name.bytes()),
@@ -718,7 +763,7 @@ fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     let (text, outline) = (p.colour(Role::Text), p.colour(Role::Outline));
     match me.tab {
         ACCOUNTS => {
-            tile::paragraph(p, plan.about, STORY.bytes(), text);
+            tile::paragraph(p, plan.about, story(state).bytes(), text);
             table::draw::<People>(state, slot, plan.table, p);
         }
         SETS => {

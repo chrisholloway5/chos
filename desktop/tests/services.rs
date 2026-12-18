@@ -346,3 +346,24 @@ fn a_page_that_follows_the_log_stops_with_ctrl_c() {
     d.wait(10);
     assert!(!chos_desktop::apps::is_busy(&d));
 }
+
+/// A long message takes the Terminal and a task more than a moment, but it is still one.
+#[test]
+fn a_message_of_many_words_stays_whole() {
+    let long = "This is a much longer message than one line has room for, so that it takes \
+                all of three lines to say it";
+    let mut d = Desk::new(1600, 900);
+    d.start_services();
+    d.open_app(App::Terminal);
+    d.enter(&format!("notify {long}"));
+    assert_eq!(d.notes.count, 1);
+    assert_eq!(d.notes.get(0).unwrap().text.bytes(), long.as_bytes());
+    // None of it is cut on the screen either.
+    let all = common::script::read_out(d.look_at()).replace(" | ", " ");
+    assert!(all.contains(long), "{all}");
+    let long = "A task can say a bit less, but this too is far more than ten or twelve words";
+    d.enter(&format!("schtasks /create /tn long /tr \"notify {long}\" /sc daily /st 10:00"));
+    d.enter("schtasks /run /tn long");
+    assert_eq!(d.notes.count, 2);
+    assert_eq!(d.notes.get(0).unwrap().text.bytes(), long.as_bytes());
+}

@@ -18,6 +18,7 @@ use crate::icon::{self, Icon};
 use crate::picker::{Outcome, Picker};
 use crate::state::{State as Desktop, WINDOWS};
 use crate::theme::Role;
+use crate::tile;
 use crate::words;
 use crate::words::{Words, amount};
 
@@ -292,7 +293,9 @@ impl State {
     fn add_trouble(&mut self) {
         let count = self.packer.troubles;
         if count > 0 {
-            self.message.add(b" ");
+            if !self.message.is_empty() {
+                self.message.push(b' ');
+            }
             self.message.number(count as u64);
             self.message.add(b" left out. ");
             self.message.add(self.trouble.bytes());
@@ -573,14 +576,20 @@ fn done(state: &mut Desktop) {
             }
         }
         UNPACKING => {
-            me.message.add(b"Unpacked ");
-            add_files(&mut me.message, me.packer.files);
-            me.message.add(b" to the folder ");
-            me.message.add(apps.files.name(me.folder));
-            me.message.push(b'.');
+            // Nothing is in there if all of it had to be left out.
+            let empty = apps.files.remove(ME, me.folder).is_ok();
+            if empty {
+                me.folder = Id::NONE;
+                me.message.add(b"Nothing was unpacked.");
+            } else {
+                me.message.add(b"Unpacked ");
+                add_files(&mut me.message, me.packer.files);
+                me.message.add(b" to the folder ");
+                me.message.add(apps.files.name(me.folder));
+                me.message.push(b'.');
+            }
             me.add_trouble();
-            tell(state, b"Unpacked");
-            drop_empty(state);
+            tell(state, if empty { b"Could not unpack".as_slice() } else { b"Unpacked" });
         }
         _ => {
             let size = apps.files.info(me.archive).map_or(0, |info| info.size);
@@ -664,7 +673,8 @@ struct Plan {
 fn plan(scale: Scale, body: Rect) -> Plan {
     let top = Rect { h: scale.px(56), ..body };
     let head = Rect { y: top.bottom(), h: scale.px(28), ..body };
-    let foot = scale.px(44);
+    // Up to three lines.
+    let foot = scale.px(60);
     Plan {
         top,
         head,
@@ -1059,5 +1069,9 @@ fn draw_foot(state: &Desktop, slot: u32, plan: &Plan, p: &mut Painter) {
     let area = foot_place(state, plan);
     let mut text = Text::<200>::new();
     say_foot(&state.apps.archive, &mut text);
-    p.text(Face::Caption, area, Align::Left, text.bytes(), p.colour(Role::Quiet));
+    // In the middle, however many lines it needs.
+    let h = p.px(17);
+    let lines = tile::lines(p, Face::Caption, area.w, 3, text.bytes());
+    let first = Rect { y: area.y + (area.h - lines * h) / 2, h, ..area };
+    tile::wrapped(p, Face::Caption, first, 3, text.bytes(), p.colour(Role::Quiet));
 }

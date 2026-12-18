@@ -6,7 +6,7 @@ use chos_desktop::apps::{App, ME};
 use chos_desktop::event::key;
 use chos_desktop::state::NONE;
 use chos_shell::files::{FILE, Id};
-use common::{Desk, tell};
+use common::{Desk, centre, tell};
 
 const ONE: &str = "/Users/me/Notes/Note 1.txt";
 
@@ -203,4 +203,29 @@ fn the_mouse_selects_and_the_menu_copies() {
     d.wait(700);
     assert_eq!(text(&d, ONE).unwrap(), "Colour: Yellow\nNothing");
     assert_ne!(slot, NONE);
+}
+
+/// Somebody who types a note and deletes it at once has to find it in the bin too.
+#[test]
+fn a_note_that_was_just_typed_goes_to_the_bin() {
+    let mut d = Desk::new(1600, 900);
+    let slot = d.open_app(App::Notes);
+    d.type_text("Door code 4711");
+    assert_eq!(text(&d, ONE), None, "it is too new for a file");
+    let bin = centre(chos_desktop::apps::part(&d, slot, 4).area);
+    d.click(bin);
+    d.wait(10);
+    assert_eq!(d.window(slot).open, 0);
+    assert!(d.sees("The note is in the Recycle Bin."));
+    let id = d.apps.files.first_in_bin(ME);
+    assert!(id.exists());
+    let mut kept = [0; 64];
+    let len = d.apps.files.read(ME, id, 0, &mut kept).unwrap();
+    assert!(kept[..len].ends_with(b"Door code 4711"));
+    // A note without a word is not worth keeping.
+    let slot = d.open_app(App::Notes);
+    let bin = centre(chos_desktop::apps::part(&d, slot, 4).area);
+    d.click(bin);
+    assert_eq!(d.window(slot).open, 0);
+    assert!(!d.apps.files.next_in_bin(ME, id).exists());
 }

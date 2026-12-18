@@ -76,19 +76,19 @@ fn row(state: &State, number: u32, value: &mut Line) -> Words {
         0 => {
             value.add(&facts.card_name[..facts.card_name_len as usize]);
             if facts.card_name_len == 0 {
-                value.add(words!("Not reported"));
+                value.add(words!("Not known"));
             }
             words!("Graphics card")
         }
         1 => {
             if facts.card_mib == 0 {
-                value.add(words!("Not reported"));
+                value.add(words!("Not known"));
             } else {
                 let tenths = (facts.card_mib as u64 * 10 / 1024) as u32;
                 value.number(tenths / 10, 1);
                 value.add(words!("."));
                 value.number(tenths % 10, 1);
-                value.add(words!(" GiB"));
+                value.add(words!(" GB"));
             }
             words!("Video memory")
         }

@@ -71,6 +71,19 @@ pub fn wrapped(
     line
 }
 
+/// How many lines [`wrapped`] would use.
+pub fn lines(p: &Painter, face: Face, w: i32, most: i32, text: &[u8]) -> i32 {
+    let (mut line, mut from) = (0, 0);
+    while line < most && from < text.len() {
+        line += 1;
+        from += fitting(p, face, &text[from..], w);
+        while from < text.len() && text[from] == b' ' {
+            from += 1;
+        }
+    }
+    line
+}
+
 /// Writes text in the usual letters, on as many lines as there is room for.
 pub fn paragraph(p: &mut Painter, area: Rect, text: &[u8], colour: u32) {
     let first = Rect { h: p.px(20), ..area };

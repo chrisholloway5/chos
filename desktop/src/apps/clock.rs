@@ -874,9 +874,14 @@ fn world_texts(state: &Desktop, page: Rect, each: &mut impl FnMut(u32, Rect, Loo
     let known = state.minutes > 0;
     let mut text = Label::new();
     if known {
-        dates::time(state.minutes, false, &mut text);
+        let mut time = Label::new();
+        dates::time(state.minutes, half_days, &mut time);
+        // The seconds come before am and pm.
+        let end = time.len() - if half_days { 3 } else { 0 };
+        text.add(&time.bytes()[..end]);
         text.push(b':');
         text.number_right(now % 60, 2, b'0');
+        text.add(&time.bytes()[end..]);
     } else {
         text.add(b"The time is not known");
     }

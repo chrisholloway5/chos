@@ -1,0 +1,70 @@
+# Small things that were wrong once: events that are the only sign of a day in a small window,
+# a long message, a question before you give away your own rights, and a file whose moved day
+# comes first.
+wait 1000
+open Calendar
+wait 20
+click New event
+type Dentist
+click Save
+wait 20
+# As small as it gets. A day has no room for words, so it shows dots.
+move 1208 704
+down
+move 900 400
+move 320 80
+up
+wait 400
+not Dentist
+shot 01-month
+key Alt+F4
+
+# A message is one notification, and all of it can be read.
+open Terminal
+wait 20
+enter notify The washing machine is ready and the towels can go in the dryer now please
+finish
+see now please
+shot 02-message
+enter useradd anna; gpasswd -a anna admins
+finish
+key Alt+F4
+
+open Users
+wait 100
+click me
+wait 100
+click Make ordinary
+wait 100
+see Make yourself an ordinary account?
+shot 03-question
+key Escape
+wait 100
+not Make yourself an ordinary account?
+see Administrator
+key Alt+F4
+
+# The moved day comes first in this file, then the event that repeats.
+open Terminal
+wait 20
+enter echo BEGIN:VCALENDAR > a.ics
+enter echo BEGIN:VEVENT >> a.ics
+enter echo UID:a >> a.ics
+enter echo SUMMARY:Moved >> a.ics
+enter echo RECURRENCE-ID:20261225T100000 >> a.ics
+enter echo DTSTART:20261224T100000 >> a.ics
+enter echo END:VEVENT >> a.ics
+enter echo BEGIN:VEVENT >> a.ics
+enter echo UID:a >> a.ics
+enter echo SUMMARY:Class >> a.ics
+enter echo DTSTART:20261218T100000 >> a.ics
+enter echo RRULE:FREQ=WEEKLY >> a.ics
+enter echo END:VEVENT >> a.ics
+enter echo END:VCALENDAR >> a.ics
+enter open a.ics
+finish
+wait 200
+see Added 2 events
+shot 04-moved
+key Alt+F4
+key Alt+F4

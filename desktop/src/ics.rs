@@ -13,6 +13,7 @@ use crate::agenda::{
     YEARLY, set_name, weekday,
 };
 use crate::dates::{date, days, length};
+use crate::prefs;
 use crate::words;
 use crate::words::Words;
 use crate::zones::{self, CITIES};
@@ -20,12 +21,26 @@ use crate::zones::{self, CITIES};
 /// What the rest of a longer line says is not looked at.
 const LINE: usize = 512;
 
-/// What the clock says while a file is read: seconds since 1970, and the minutes that the
-/// local time is ahead of UTC.
+/// What the clock says while a file is read: seconds since 1970, the minutes that the local
+/// time is ahead of UTC today, and the chosen time zone. See [`prefs::ahead`].
 #[derive(Clone, Copy)]
 pub struct Here {
     pub now: u64,
     pub zone: i32,
+    pub choice: u32,
+}
+
+impl Here {
+    /// How far the clock here is ahead of UTC at this minute. The PC tells that only for
+    /// today, so this is right for other days only if a city was chosen in Settings.
+    fn ahead(self, minute: i64) -> i64 {
+        let then = if minute < 0 { 0 } else { minute as u64 * 60 };
+        prefs::ahead(self.choice, then).unwrap_or(self.zone) as i64
+    }
+
+    fn is_sure(self) -> bool {
+        prefs::ahead(self.choice, self.now).is_some()
+    }
 }
 
 /// A date and perhaps a time, as a file says it.
@@ -77,6 +92,8 @@ pub struct Reader {
     pub partly: u32,
     /// Events in a time zone that is not known here.
     pub strange: u32,
+    /// Events whose time may be an hour off, because only today's time zone is known.
+    pub unsure: u32,
 
     // The event that is being read.
     event: Event,
@@ -85,6 +102,7 @@ pub struct Reader {
     /// Zero, or one more than the minutes it lasts.
     lasts: u32,
     bad: u32,
+    cancelled: u32,
     unclear: u32,
     strangely: u32,
     count: u32,
@@ -106,6 +124,12 @@ pub struct Found {
     /// Zero, or one more than the day on which the event with the same key does not happen,
     /// because this one takes its place.
     pub instead: u32,
+    /// 1 if nothing takes that place: it was cancelled. Then there is no event to add.
+    pub gone: u32,
+}
+
+impl Found {
+    pub const NONE: Self = Found { event: Event::new(), instead: 0, gone: 0 };
 }
 
 impl Reader {
@@ -119,6 +143,7 @@ impl Reader {
         self.lost = 0;
         self.partly = 0;
         self.strange = 0;
+        self.unsure = 0;
     }
 
     /// Takes the next byte of the file. `out` gets an event when one is complete, and then
@@ -246,6 +271,7 @@ impl Reader {
         self.end = NO_STAMP;
         self.lasts = 0;
         self.bad = 0;
+        self.cancelled = 0;
         self.unclear = 0;
         self.strangely = 0;
         self.count = 0;
@@ -298,7 +324,7 @@ impl Reader {
                 None => self.bad = 1,
             }
         } else if same_word(name, b"STATUS") && same_word(value, b"CANCELLED") {
-            self.bad = 1;
+            self.cancelled = 1;
         }
     }
 
@@ -463,6 +489,9 @@ impl Reader {
         if self.bad != 0 || !self.start.is_possible() {
             return false;
         }
+        if self.cancelled != 0 && !self.instead.is_possible() {
+            return false;
+        }
         let event = &mut self.event;
         event.whole_day = self.start.whole_day;
         event.start = self.start.minutes(here);
@@ -535,8 +564,10 @@ impl Reader {
         if event.key == 0 {
             event.key = make_key(event.title.bytes(), event.start as u64);
         }
+        self.unsure += self.start.is_unsure(here) as u32;
         out.event = *event;
         out.instead = 0;
+        out.gone = self.cancelled;
         if self.instead.is_possible() {
             out.instead = self.instead.minutes(here) / DAY + 1;
         }
@@ -557,29 +588,37 @@ impl Stamp {
         self.year >= 1970 && self.year <= LAST_YEAR
     }
 
+    /// True if the clock there says the same as the clock here, as far as anybody knows.
+    fn is_like(&self, here: Here) -> bool {
+        match self.zone {
+            _ if self.whole_day != 0 => true,
+            LOCAL | STRANGE => true,
+            UTC => false,
+            // Without a chosen city, the same time now has to be enough.
+            city => !here.is_sure() && zones::ahead(city - CITY, here.now) == here.zone,
+        }
+    }
+
+    /// True if the clocks here may change between today and then, and nobody told when.
+    fn is_unsure(&self, here: Here) -> bool {
+        !self.is_like(here) && !here.is_sure()
+    }
+
     /// Minutes since 1970 on the clock here. Only for possible ones.
-    ///
-    /// How far this PC is ahead of UTC is only known for today. So a time in another zone can
-    /// be an hour off if the clocks change between today and then.
     fn minutes(&self, here: Here) -> u32 {
         let wall = (days(self.day, self.month, self.year) * DAY + self.minute) as i64;
-        let zone = here.zone as i64;
-        let local = match self.zone {
-            _ if self.whole_day != 0 => wall,
-            UTC => wall + zone,
-            LOCAL | STRANGE => wall,
-            city => {
-                let city = city - CITY;
-                let now = zones::ahead(city, here.now);
-                if now as i64 == zone {
-                    // The same clock as here, in summer as well as in winter.
-                    wall
-                } else {
-                    let about = wall - now as i64;
-                    let about = if about < 0 { 0 } else { about as u64 * 60 };
-                    wall - zones::ahead(city, about) as i64 + zone
-                }
-            }
+        let local = if self.is_like(here) {
+            wall
+        } else {
+            let there = if self.zone == UTC {
+                0
+            } else {
+                let city = self.zone - CITY;
+                let about = wall - zones::ahead(city, here.now) as i64;
+                let about = if about < 0 { 0 } else { about as u64 * 60 };
+                zones::ahead(city, about) as i64
+            };
+            wall - there + here.ahead(wall - there)
         };
         if local < 0 { 0 } else { local as u32 }
     }
