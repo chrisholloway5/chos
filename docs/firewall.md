@@ -2,7 +2,7 @@
 
 A firewall decides what may pass between this PC and the network, one small packet at a time.
 
-**It protects nothing yet.** chos has no network until Phase 6. The part that decides is built, and our own network code asks it about every packet, but only in tests and virtual PCs. No real network is connected to it, and rules are not saved when the PC is switched off.
+**It protects nothing yet.** chos has no network until Phase 6. The part that decides is built, with the Security program to change its rules and try them, and our own network code asks it about every packet, but only in tests and virtual PCs. No real network is connected to it, and rules are not saved when the PC is switched off. On the desktop, the secret number that protects its table against floods is still a fixed one. It must be random before a real network is connected.
 
 ## What it does if you change nothing
 

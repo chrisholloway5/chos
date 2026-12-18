@@ -16,12 +16,6 @@ compile() { # target folder, then the packages
 compile_kernel() { # its script tests the build without --release
     CARGO_TARGET_DIR="$CHOS_BUILD/host" cargo test -q --no-run -p chos-kernel -p chos-abi
 }
-desktop() { # the half of check-desktop.sh that needs no graphics card
-    export CARGO_TARGET_DIR="$CHOS_BUILD/host"
-    cargo fmt --check -p chos-desktop -p chos-shell
-    cargo clippy -q -p chos-desktop -p chos-shell --all-targets -- -D warnings
-    timeout 600 cargo test -q -p chos-desktop -p chos-shell --release
-}
 
 case "${1:-}" in
 setup)
@@ -39,7 +33,7 @@ parts)
     CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true compile host -p chos-firewall -p chos-services -p chos-drivers
     bash tools/check-parts.sh
     ;;
-desktop) desktop ;;
+desktop) TEST_LIMIT=600 bash tools/check-desktop.sh processor ;;
 kernel)
     compile_kernel
     bash tools/check-kernel.sh

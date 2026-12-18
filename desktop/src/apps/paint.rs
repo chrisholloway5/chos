@@ -1021,6 +1021,7 @@ fn remove_chosen(state: &mut Desktop, slot: u32) {
     if float != NONE {
         // What it left behind is empty already.
         state.close_picture(float);
+        state.apps.paint[slot as usize].message.clear();
     } else {
         state.fill_picture(now, area, paper);
         state.apps.paint[slot as usize].dirty = area;

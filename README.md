@@ -16,13 +16,15 @@ As of 18 December 2026:
 
 | Part | What works | What is missing |
 |---|---|---|
-| **Desktop** | Runs on the graphics card, with seven programs | It is a window inside Windows. Its files are lost when you close it |
+| **Desktop** | Runs on the graphics card, with 30 programs and system tools | It is a window inside Windows. Its files are lost when you close it |
 | **Boot loader** | Finds the right drive, checks the signatures, copies an OS image into pretend video memory | It stops after the copy, and works only in a virtual PC. So far it has only loaded test data, not chos |
 | **Kernel** | Runs on the card: permissions, memory, scheduling, messages, random numbers | Its tasks do test work, not real programs |
 | **File system** | Runs on the card. In tests it loses nothing saved in a power cut | Not connected to the desktop or a drive, and slow |
 | **Network** | Our own network code, up to TCP, runs on the card | It has never touched a real network |
 | **Drivers** | NVMe and SATA drives, USB, sound and wired network | Tested with virtual hardware only |
-| **Firewall, services, driver manager** | They make the right decisions in tests. Our network code already obeys the firewall | Nothing carries out what the other two decide, and nothing guards a real PC |
+| **Firewall** | Its rules work, with a window to change and try them. Our network code obeys it in tests | It guards nothing yet, because no real network is connected |
+| **Services** | Start, stop, scheduled tasks and the system log work on the desktop | They are parts of the desktop, not separate programs |
+| **Driver manager** | Makes the right decisions in tests | Nothing carries them out |
 | **Windows and Linux programs** | Nothing yet | Planned for [Phase 8](roadmap.md#phase-8-windows-and-linux-programs) |
 
 ## Why the graphics card
@@ -83,19 +85,22 @@ More in [design rules](docs/design-rules.md) and [best of every system](docs/bes
 
 The desktop is drawn by the card. It has a taskbar, a start menu with search, window snapping, a window switcher, light and dark themes, accent colours, wallpapers and larger sizes for sharp screens. The icons and artwork are our own.
 
-| Program | What it does |
+| For | Programs |
 |---|---|
-| **Files** | Folders, copy and move, a Recycle Bin |
-| **Terminal** | Takes about 40 everyday commands, by their Windows or Linux names. It can't run other programs |
-| **Text Editor** | Edits text files, with undo, redo, copy and paste. It can't search in the text yet |
-| **Calculator** | Everyday sums |
-| **Task Manager** | Shows what is running, and ends it |
-| **Settings** | Theme, colours, size and wallpaper |
-| **About this PC** | What you are running on |
+| **Every day** | Files with a Recycle Bin, Text Editor, Calculator, Clock, Calendar, Sticky Notes |
+| **Pictures** | Photos, Paint, Screenshot |
+| **Looking after the PC** | Settings, Task Manager, Performance, Storage, Security, Users and Permissions, About this PC |
+| **Behind the scenes** | Terminal, Run, Services, System Log, Scheduled Tasks, Start-up Programs, System Information, Settings Editor |
+| **Reading and typing** | Magnifier, On-Screen Keyboard, Character Map |
+| **And** | ZIP Files, and two games: Patience and Mine Finder |
 
-**The Terminal understands both habits.** `dir` and `ls`, `copy` and `cp`, `type` and `cat`, `findstr` and `grep`, `tasklist` and `ps` all work, and so do `C:\Users\me` and `/home/me`. Type `help` for the list, or `help ls` for one command.
+![Calendar, Clock, a sticky note and Calculator](docs/images/programs-everyday.png)
 
-Paint, Photos, Clock, Calendar, a Services window, a Security window and others are being built. The list, with what is finished, is in [programs](docs/programs.md).
+**The Terminal understands both habits.** `dir` and `ls`, `copy` and `cp`, `type` and `cat`, `findstr` and `grep`, `tasklist` and `ps` all work, and so do `C:\Users\me` and `/home/me`. It knows about 50 commands, also `systemctl`, `schtasks`, `tar` and `ufw`. Type `help` for the list, or `help ls` for one command. It can't run other programs.
+
+**What to know before you use it:** there are no passwords and there is no sound, so alarms only show a message. The Text Editor can't search in the text yet, and files can be up to 256 KB in it. Only about 135 different letters and signs can be shown. Nobody has tested it for a day of real work: so far, scripts did the clicking and typing.
+
+More about each program, and what comes next, is in [programs](docs/programs.md).
 
 ### Boot loader
 
@@ -122,7 +127,7 @@ Read [the file system](docs/files.md).
 
 ### Network and firewall
 
-We wrote the network code ourselves: IPv4, IPv6, TCP, UDP, DNS, and getting an address automatically. Every packet, in or out, has to pass the firewall. Incoming traffic is blocked unless you asked for it. The first time a program wants to connect, the firewall wants your answer, but there is no window yet that asks you. It guards only test networks so far. Read [the firewall](docs/firewall.md) and, for programmers, [the network code](devices/net/README.md).
+We wrote the network code ourselves: IPv4, IPv6, TCP, UDP, DNS, and getting an address automatically. Every packet, in or out, has to pass the firewall. Incoming traffic is blocked unless you asked for it. The first time a program wants to connect, the firewall asks you. The Security program shows its rules and its log, and lets you try what would happen. It guards only test networks so far. Read [the firewall](docs/firewall.md) and, for programmers, [the network code](devices/net/README.md).
 
 ### Drivers
 
@@ -136,7 +141,7 @@ Read [the driver manager](docs/drivers.md) and [how chos reaches your hardware](
 
 ### Services
 
-Services are programs that work in the background. Each has one short text file that says when it starts, what it needs and what it may touch. Crashed services are restarted, but not for ever. This part also plans scheduled tasks and keeps the system log. It understands the common forms of `systemctl`, `journalctl`, `crontab`, `sc`, `net` and `schtasks`. **It only decides so far:** no service runs yet, and the Terminal doesn't know these commands. Read [services and scheduled tasks](docs/services.md).
+Services are programs that work in the background. Each has one short text file that says when it starts, what it needs and what it may touch. Crashed services are restarted, but not for ever. This part also plans scheduled tasks and keeps the system log. The Terminal takes the common forms of `systemctl`, `journalctl`, `crontab`, `sc`, `net` and `schtasks`. **So far a service is a part of the desktop, or a line for the Terminal,** because the kernel can't run separate programs yet. Read [services and scheduled tasks](docs/services.md).
 
 ### Work networks
 
@@ -165,7 +170,7 @@ Measured on one PC, inside Windows, while it was also doing other work. The real
 
 | What | Result | Is that good? |
 |---|---|---|
-| Drawing the desktop at 2560×1440 with 7 windows | 2.1 milliseconds a picture | Yes. A 60 Hz screen allows 16.7 |
+| Drawing the desktop at 2560×1440 with 7 windows | 1.7 milliseconds a picture | Yes. A 60 Hz screen allows 16.7 |
 | A program asks the kernel something, on a quiet PC | 3.5 microseconds | Nearly. The target is 3 |
 | The same, beside 7 busy programs | 4.2 microseconds | Nearly |
 | The same, with 16 equal programs always asking one small kernel | 40 microseconds | **No.** Our limit is 10. Spread over enough groups, it is 3.5 to 4.4 |
@@ -209,7 +214,7 @@ wsl -d Ubuntu-24.04 -u root -- ./tools/desktop.sh
 
 Add a size at the end if you like: `wsl -d Ubuntu-24.04 -u root -- ./tools/desktop.sh 1920 1080`. The first time takes several minutes, because it has to be built. Nothing appears until that is done. Close it with **Shut down** in its start menu.
 
-**Your files in it are gone when you close it.** Don't keep anything there. There is room for about 250 files and folders, and 256 KB in all.
+**Your files in it are gone when you close it.** Don't keep anything there. There is room for about 250 files and folders, and 128 MB in all.
 
 | Keys | What they do |
 |---|---|
@@ -254,7 +259,7 @@ Everything that is switched on there is in [how the project is set up on GitHub]
 
 ## Find your way in the code
 
-chos is written in Rust, a programming language: about 118,000 lines with tests. The scripts that build and test it are Bash, with a little Python. The code for the card is built with NVIDIA's [cuda-oxide](https://github.com/NVIDIA/cuda-rust), an early version, fixed at 0.5.0.
+chos is written in Rust, a programming language: about 172,000 lines with tests. The scripts that build and test it are Bash, with a little Python. The code for the card is built with NVIDIA's [cuda-oxide](https://github.com/NVIDIA/cuda-rust), an early version, fixed at 0.5.0.
 
 | Folder | What is in it |
 |---|---|

@@ -1,5 +1,7 @@
 //! Text with a fixed size, and small helpers for bytes.
 
+use crate::bulk;
+
 /// Text that holds at most `N` bytes. Whatever does not fit is dropped, so check
 /// [`Text::room`] first where that matters.
 #[derive(Clone, Copy)]
@@ -169,6 +171,9 @@ impl<const N: usize> Default for Text<N> {
 /// Copies as much as fits and returns how much that was.
 pub fn copy(to: &mut [u8], from: &[u8]) -> usize {
     let count = if to.len() < from.len() { to.len() } else { from.len() };
+    if count >= 64 {
+        return bulk::copy(to, from);
+    }
     let mut i = 0;
     while i < count {
         to[i] = from[i];
