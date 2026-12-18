@@ -476,15 +476,36 @@ fn run(state: &mut State) {
     }
     let Runner { shell, console, .. } = &mut apps.jobs.runner;
     let mut world = World { files: &mut apps.files, system: &mut apps.system, console };
-    if shell.step(&mut world, WORK) == Progressing::Busy {
-        return;
-    }
+    // A terminal may have something to show too, which is not from here.
+    let before = !world.system.notify.is_empty();
+    let busy = shell.step(&mut world, WORK) == Progressing::Busy;
     let code = shell.status();
     let job = apps.jobs.runner.jobs[0];
+    if !before && !apps.system.notify.is_empty() {
+        show_message(state, job);
+    }
+    if busy {
+        return;
+    }
+    let apps = &mut state.apps;
     log_lines(&mut apps.jobs, job);
     apps.jobs.runner.drop(0);
     apps.jobs.ended(job, code);
     state.changed = 1;
+}
+
+/// Shows what `notify` said in a service or task, under its name.
+fn show_message(state: &mut State, job: u64) {
+    let mut text = Text::<120>::new();
+    text.set(state.apps.system.notify.bytes());
+    state.apps.system.notify.clear();
+    let engine = state.apps.jobs.engine();
+    let mut name = Text::<32>::new();
+    if let Some(about) = engine.program(job) {
+        name.set(about.name.bytes());
+    }
+    let task = engine.find_task(name.bytes()).is_some();
+    state.notify(if task { App::Schedule } else { App::Services }, name.bytes(), text.bytes());
 }
 
 fn begin_command(state: &mut State) {

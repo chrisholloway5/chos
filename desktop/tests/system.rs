@@ -3,11 +3,12 @@
 
 mod common;
 
-use chos_desktop::apps::App;
+use chos_desktop::apps::{self, App};
 use chos_desktop::control::Widget;
 use chos_desktop::event::key;
-use chos_desktop::jobs;
+use chos_desktop::jobs::{self, ROOT};
 use chos_desktop::state::NONE;
+use chos_shell::files::Id;
 use common::{Desk, script};
 
 fn desk(app: App) -> Desk {
@@ -232,6 +233,7 @@ fn a_reminder_is_made_with_the_keyboard_and_comes_in_time() {
         seconds += 1;
     }
     assert_eq!(d.notice.bytes(), b"Drink some 'good' tea");
+    assert_eq!(d.notes.get(0).unwrap().title.bytes(), b"tea-break");
     assert!((67..72).contains(&seconds), "{seconds}");
     sees(&mut d, "2026-12-19 06:12");
     sees(&mut d, "1 time");
@@ -416,4 +418,177 @@ fn start_up_programs_says_when_nothing_will_open() {
     sees(&mut d, "Choose what opens by itself");
     commands(&mut d, &["sc config start-up start= demand"]);
     sees(&mut d, "Nothing will open by itself");
+}
+
+// ---- Users and Permissions ----
+
+/// The row of an account in the file system's list, if it is there.
+fn account(d: &Desk, name: &str) -> Option<usize> {
+    d.apps.files.accounts.user(name.as_bytes())
+}
+
+#[test]
+fn an_account_needs_a_proper_name() {
+    let mut d = desk(App::Users);
+    sees(&mut d, "There are no passwords");
+    d.press("Add");
+    assert_eq!(d.notice.bytes(), b"Type a name first.");
+    d.type_text("Anna B");
+    d.press("Add");
+    assert!(d.notice.bytes().starts_with(b"A name has up to 32 of a to z"));
+    assert!(account(&d, "Anna B").is_none());
+}
+
+#[test]
+fn an_account_is_added_promoted_and_deleted() {
+    let mut d = desk(App::Users);
+    d.press("New account");
+    d.type_text("anna");
+    d.key(key::ENTER);
+    sees(&mut d, "Ordinary account");
+    assert!(account(&d, "anna").is_some());
+    assert!(d.apps.files.find(ROOT, Id::TOP, b"/home/anna").is_ok());
+    d.press("Make administrator");
+    let admin = |d: &Desk| d.apps.files.accounts.is_admin(1001);
+    assert!(admin(&d));
+    d.press("Make ordinary");
+    assert!(!admin(&d));
+    // First not, then with the files.
+    d.press("Delete");
+    d.key(key::ESCAPE);
+    assert!(account(&d, "anna").is_some());
+    d.press("Delete");
+    d.press("Delete files");
+    assert!(account(&d, "anna").is_none());
+    let files = &d.apps.files;
+    assert!(files.find(ROOT, Id::TOP, b"/home/anna").is_err());
+    // The one who sits here has to stay.
+    d.press("me");
+    d.press("Delete");
+    d.press("Keep files");
+    assert!(account(&d, "me").is_some());
+    let says = |d: &Desk| String::from_utf8(d.notice.bytes().to_vec()).unwrap();
+    assert_eq!(says(&d), "You cannot remove the account that you are using.");
+    d.press("Make ordinary");
+    assert_eq!(says(&d), "At least one person has to stay an administrator.");
+}
+
+#[test]
+fn groups_are_made_and_filled_with_the_keyboard() {
+    let mut d = desk(App::Users);
+    commands(&mut d, &["useradd anna"]);
+    d.tab_to(Widget::Tab, "Accounts");
+    d.key(key::RIGHT);
+    d.tab_to(Widget::Field, "");
+    d.type_text("family");
+    d.key(key::ENTER);
+    sees(&mut d, "Who is in family");
+    sees(&mut d, "Nobody");
+    d.tab_to(Widget::CheckBox, "");
+    d.tab_to(Widget::CheckBox, "");
+    d.type_text(" ");
+    let accounts = &d.apps.files.accounts;
+    let group = accounts.group(b"family").unwrap();
+    assert!(accounts.is_in(accounts.user(b"me").unwrap(), group));
+    commands(&mut d, &["gpasswd -a anna family"]);
+    sees(&mut d, "me, anna");
+    d.press("family");
+    d.key(key::DELETE);
+    d.key(key::ENTER);
+    assert!(d.apps.files.accounts.group(b"family").is_none());
+}
+
+#[test]
+fn who_may_use_a_file_is_shown_and_changed() {
+    let mut d = desk(App::Users);
+    commands(&mut d, &["useradd anna", "echo hi > /tmp/open.txt", "echo hi > shut.txt"]);
+    d.press("Files");
+    // A place by its name, and one that does not exist.
+    let go = |d: &mut Desk, path: &str| {
+        d.tab_to(Widget::Field, "");
+        d.with(key::CTRL, u32::from(b'A'));
+        d.type_text(path);
+        d.key(key::ENTER);
+    };
+    go(&mut d, "/nowhere");
+    assert_eq!(d.notice.bytes(), b"There is no such file or folder.");
+    go(&mut d, "/tmp/open.txt");
+    let mode = |d: &Desk, path: &str| {
+        let files = &d.apps.files;
+        let info = files.info(files.find(ROOT, Id::TOP, path.as_bytes()).unwrap()).unwrap();
+        (info.mode & 0o777, info.owner, info.group)
+    };
+    assert_eq!(mode(&d, "/tmp/open.txt"), (0o644, 1000, 1000));
+    sees(&mut d, "Only read");
+    // What everyone else may do is the last row: first take reading away, then let them change.
+    d.press("Everyone else");
+    for _ in 0..9 {
+        d.tab_to(Widget::CheckBox, "");
+        if apps::focused(&d, d.active).id() == 66 {
+            break;
+        }
+    }
+    d.type_text(" ");
+    assert_eq!(mode(&d, "/tmp/open.txt").0, 0o640);
+    assert!(!d.sees("Only read"));
+    // Anna owns it from now on, so the ticks are hers.
+    d.tab_to(Widget::Choice, "me");
+    d.key(key::DOWN);
+    assert_eq!(mode(&d, "/tmp/open.txt"), (0o640, 1001, 1000));
+    sees(&mut d, "Only the owner can change the ticks.");
+    // Files in a home folder are out of reach for the others, whatever their own ticks say.
+    go(&mut d, "C:\\Users\\me\\shut.txt");
+    assert_eq!(mode(&d, "/Users/me/shut.txt").0, 0o644);
+    sees(&mut d, "Nothing, because a folder above it is closed");
+    commands(&mut d, &["chmod 755 ."]);
+    assert!(!d.sees("Nothing, because a folder above it is closed"));
+    sees(&mut d, "Only read");
+}
+
+/// What the page says is what really happens when that account tries it.
+#[test]
+fn what_the_page_says_is_true() {
+    let mut d = desk(App::Users);
+    commands(&mut d, &["useradd anna", "chmod 755 .", "echo hi > a.txt"]);
+    for mode in ["600", "604", "606", "602", "640", "660"] {
+        commands(&mut d, &[&format!("chmod {mode} a.txt")]);
+        let anna = d.apps.files.accounts.who(account(&d, "anna").unwrap());
+        let files = &mut d.apps.files;
+        let id = files.find(anna, Id::TOP, b"/Users/me/a.txt").unwrap();
+        let reads = files.read(anna, id, 0, &mut [0; 8]).is_ok();
+        let writes = files.set_size(anna, id, 2).is_ok();
+        d.press("Files");
+        d.tab_to(Widget::Field, "");
+        d.with(key::CTRL, u32::from(b'A'));
+        d.type_text("a.txt");
+        d.key(key::ENTER);
+        let says = match (reads, writes) {
+            (true, true) => "Read and change",
+            (true, false) => "Only read",
+            (false, true) => "Change, but not read",
+            _ => "Nothing",
+        };
+        // Me and root may always do both, so only count Anna's row.
+        let seen = script::all(d.look_at(), says).len();
+        assert_eq!(seen, if reads && writes { 3 } else { 1 }, "{mode}: {says}");
+    }
+}
+
+#[test]
+fn a_file_is_chosen_from_a_list() {
+    let mut d = desk(App::Users);
+    commands(&mut d, &["echo hi > first.txt"]);
+    d.press("Files");
+    d.press("Choose file");
+    d.press("Documents");
+    d.press("Open");
+    d.press("Cancel");
+    sees(&mut d, "C:\\Users\\me");
+    d.press("Choose file");
+    d.press("first.txt");
+    d.key(key::ENTER);
+    sees(&mut d, "C:\\Users\\me\\first.txt");
+    // Gone is gone, and the page says so.
+    commands(&mut d, &["rm first.txt"]);
+    sees(&mut d, "Choose a file or folder first.");
 }
