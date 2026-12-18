@@ -13,6 +13,7 @@ Built from the owner's plan. Facts were checked on 18 December 2026.
 | [Boot loader](docs/boot.md), which checks signatures | It stops after the copy, and works in a virtual PC only |
 | [Kernel core](docs/kernel.md) on the GPU | Its tasks run test work, not real programs |
 | Desktop with seven [programs](docs/programs.md) on the GPU | It is a window in Windows. Files are lost when it closes |
+| [File system](docs/files.md) on the GPU that survives power cuts | Tested on plain files only. Slow, and not connected to the desktop or a drive |
 | Drivers for NVMe, SATA, USB, sound and wired network | Virtual hardware only. This PC's own network cards have none |
 | Our own network code on the GPU | No real network yet |
 | [Firewall](docs/firewall.md), [services](docs/services.md) and [driver manager](docs/drivers.md) | They decide, but nothing carries it out yet |
@@ -101,16 +102,22 @@ Short runs only, because Windows [resets a GPU that looks frozen for two seconds
 
 **Result, 18 December 2026:** passed. 1.2 million requests gave the same replies on the GPU as on the processor, and made-up, cancelled and expired handles were refused.
 
-Speed for an empty request, under WSL and with memory error correction off:
+Since then, programs can be spread over up to 128 groups, which are small kernels working as one. Median wait for an empty request, sent one at a time by a program on the processor, under WSL and with memory error correction off:
 
-| Who asks | Median |
-|---|---|
-| A program on the GPU, PC otherwise idle | 2.1 microseconds |
-| A program on the processor, PC otherwise idle | 3.2 microseconds |
-| A program on the processor, beside 7 that mostly wait | about 8.5 microseconds |
-| A program on the processor, beside 7 busy ones | about 17.5 microseconds |
+| Programs | Groups | What the others do | Median |
+|---|---|---|---|
+| 8 | 1 | Nothing | 3.5 microseconds |
+| 8 | 1 | Keep 8 requests open each | 4.2 microseconds (was about 17.5) |
+| 8 | 1 | One request at a time, like the one measured | **19.7 microseconds** |
+| 16 | 1 | The same | **40.2 microseconds** |
+| 128 | 64 | The same | 4.4 microseconds |
+| 128 | 128 | The same | 3.5 microseconds |
 
-**The last figure is above Phase 3's limit of 10.** One kernel needs almost a microsecond for each request. Many small kernels working as one are far faster in total: 1,024 of them handle about 36 million requests a second. But ordinary programs can't reach them yet. That comes before Phase 3 is judged.
+- **The 3 microseconds of Phase 3 are not reached.** The best is 3.5.
+- **The limit of 10 holds only with enough groups.** At most about 4 programs that ask all the time can share one. The card has room for about 150 groups.
+- **A running task makes its whole group wait**, because the thread that decides also does the task's work. That must change before Phase 3 is judged.
+
+The full table is in [kernel.md](docs/kernel.md#speed).
 
 ### Phase 3: Prove it on the real card
 
@@ -122,7 +129,9 @@ Speed for an empty request, under WSL and with memory error correction off:
 - [ ] Run two programs side by side and check that neither can read the other's memory, with and without NVIDIA's driver. We found nobody who has shown this without the driver
 - [ ] Turn on the card's memory error correction before measuring
 - [ ] Practise clean shutdowns and restarts
-- [ ] Let programs use many kernel groups, so a busy PC stays fast
+- [x] Let programs use many kernel groups, so a busy PC stays fast
+- [ ] Run the work of tasks on other GPU threads than the one that decides
+- [ ] Start programs while the kernel runs, instead of between two runs
 - [ ] Measure the electricity used when nothing is happening. The kernel never stops, so it may have to learn to rest
 
 **Done when:**
@@ -161,7 +170,10 @@ Speed for an empty request, under WSL and with memory error correction off:
 ### Phase 6: Devices and files
 
 - [ ] NVMe: the GPU issues its own reads and writes
-- [ ] File system, running on the GPU
+- [x] File system, running on the GPU, tested on plain files ([files.md](docs/files.md))
+- [ ] Make the file system faster. The same code on one processor thread handles small files about 13 times faster
+- [ ] Connect the file system to the desktop and to our drive drivers
+- [ ] Separate file systems for the OS and for your files, so undoing an update keeps your newer files
 - [ ] Keyboard, mouse, wired network and sound, with the driver logic on the GPU where possible
 - [ ] Screen: the GPU draws the picture and the simplest working output shows it
 - [ ] A command line
@@ -248,6 +260,7 @@ We found no GPU or desktop processor on sale with CHERI. The OS follows the same
 | Risk | What we do |
 |---|---|
 | The OS answers too slowly from the GPU | Measure in Phase 3, before building on it |
+| The file system is too slow on the GPU | Let many threads share the work. If it still loses to the processor, we [decide together](docs/best-of.md#bleeding-edge-on-trial) |
 | The card won't start without NVIDIA's driver, or can't keep programs apart | Test in Phase 3; AMD is the fallback |
 | The card freezes. [Some owners of this model report it](https://forums.developer.nvidia.com/t/deterministic-xid-120-gsp-kernel-panic-on-rtx-pro-6000-blackwell-under-sustained-cublas-workload-595-84/376750) | Keep saved state in RAM and on NVMe; recover as in Phase 7 |
 | A bug damages your files | Never test on the two existing drives; disconnect them for early real boots |

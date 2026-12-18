@@ -48,6 +48,7 @@ begin usb bash tools/check-usb.sh
 begin net bash tools/check-net.sh
 finish
 begin sound bash tools/check-sound.sh
+begin disk bash tools/check-disk.sh
 finish
 
 # These share one graphics card and measure speed, so they run alone.
@@ -59,6 +60,8 @@ begin kernel-gpu bash tools/check-kernel.sh gpu
 finish
 begin net-gpu bash tools/check-net.sh gpu
 finish
+begin disk-gpu bash tools/check-disk.sh gpu
+finish
 
 if [ "${1:-}" = full ]; then
     begin kernel-planted bash tools/check-kernel.sh planted
@@ -68,6 +71,10 @@ if [ "${1:-}" = full ]; then
     begin net-long bash tools/check-net.sh long
     finish
     begin net-planted bash tools/check-net.sh planted
+    finish
+    begin disk-planted bash tools/check-disk.sh planted
+    finish
+    begin disk-long bash tools/check-disk.sh long 60
     finish
 fi
 [ $failed -eq 0 ] && echo "everything passed"
