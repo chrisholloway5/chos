@@ -6,7 +6,7 @@ mod common;
 use chos_desktop::apps::App;
 use chos_desktop::event::key;
 use chos_desktop::jobs;
-use common::{Desk, script};
+use common::{Desk, script, tell};
 
 /// A desktop whose services have started, with a large Terminal.
 fn desk() -> Desk {
@@ -73,6 +73,37 @@ fn search_works_only_while_its_service_runs() {
     ask(&mut d, "net start search", &[]);
     d.enter("clear");
     find(&mut d, true);
+}
+
+#[test]
+fn alarms_are_the_work_of_a_service() {
+    let mut d = desk();
+    d.open_app(App::Clock);
+    d.press("Alarms");
+    for _ in 0..2 {
+        d.press("New alarm");
+        d.press("Save");
+    }
+    d.minutes_later(50);
+    assert_eq!(d.notes.count, 2);
+    let terminal = (0..).find(|&w| d.window(w).app == App::Terminal).unwrap();
+    d.focus(terminal);
+    ask(&mut d, "journalctl -u reminders", &["Clock: Alarm, 07:00"]);
+    assert!(log(&d).contains("Clock: Alarm, 07:00"));
+    ask(&mut d, "systemctl stop reminders", &[]);
+
+    d.open_app(App::Clock);
+    assert!(d.sees("the service reminders is stopped"));
+    d.press("New alarm");
+    d.press("Save");
+    d.minutes_later(70);
+    assert_eq!(d.notes.count, 2, "nothing goes off while it is stopped");
+    // It did not go off, so it is still there for tomorrow.
+    assert!(tell(&d).contains("switch: Use the alarm at 08:00, on"));
+    d.focus(terminal);
+    ask(&mut d, "systemctl start reminders", &[]);
+    d.minutes_later(24 * 60);
+    assert_eq!(d.notes.count, 3);
 }
 
 #[test]

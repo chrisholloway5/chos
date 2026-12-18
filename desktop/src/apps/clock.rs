@@ -14,6 +14,7 @@ use crate::field::Field;
 use crate::font::Face;
 use crate::geom::{Rect, Scale, limit, max, min};
 use crate::icon::Icon;
+use crate::jobs::{self, REMINDERS};
 use crate::state::{SHIFT, Spot, State as Desktop, Target, WINDOWS};
 use crate::theme::Role;
 use crate::tile;
@@ -232,6 +233,8 @@ impl Program for This {
 
 // ---- What goes on without a window ----
 
+const STOPPED: &[u8] = b"You will not be told, because the service reminders is stopped.";
+
 /// Some time went by: `before` is what the clock said at the last tick, in milliseconds.
 pub fn tick(state: &mut Desktop, before: u32) {
     let (ms, minutes) = (state.ms, state.minutes);
@@ -242,7 +245,7 @@ pub fn tick(state: &mut Desktop, before: u32) {
         text.add(b"Time is up: ");
         say_length(me.length(), &mut text);
         text.push(b'.');
-        state.notify(App::Clock, b"Timer", text.bytes());
+        jobs::remind(state, App::Clock, text.bytes(), b"Timer", text.bytes());
     }
     if minutes != state.apps.clock.looked {
         ring(state);
@@ -279,7 +282,7 @@ fn ring(state: &mut Desktop) {
     let from = state.apps.clock.looked;
     state.apps.clock.looked = now;
     // At first, and after the clock was put back, there is nothing to catch up with.
-    if from == 0 || now < from {
+    if from == 0 || now < from || !state.apps.jobs.is_on(REMINDERS) {
         return;
     }
     let mut i = 0;
@@ -294,7 +297,7 @@ fn ring(state: &mut Desktop) {
             dates::time(alarm.at, state.habits.half_days != 0, &mut title);
             let name = alarm.name.bytes();
             let text = if name.is_empty() { b"It is time." } else { name };
-            state.notify(App::Clock, title.bytes(), text);
+            jobs::remind(state, App::Clock, title.bytes(), title.bytes(), text);
         }
         i += 1;
     }
@@ -845,7 +848,11 @@ fn texts(state: &Desktop, page: Rect, each: &mut impl FnMut(u32, Rect, Look, &[u
                 }
                 y = TOP + 260;
             }
-            let text: &[u8] = b"A notification says when it is over. chos has no sound yet.";
+            let text: &[u8] = if state.apps.jobs.is_on(REMINDERS) {
+                b"A notification says when it is over. chos has no sound yet."
+            } else {
+                STOPPED
+            };
             let quiet = look(Face::Caption, Align::Middle, Role::Quiet);
             each(1, strip(scale, page, y, 20), quiet, text);
         }
@@ -942,7 +949,9 @@ fn world_texts(state: &Desktop, page: Rect, each: &mut impl FnMut(u32, Rect, Loo
 fn alarm_texts(state: &Desktop, page: Rect, each: &mut impl FnMut(u32, Rect, Look, &[u8])) {
     let (scale, me) = (state.scale(), &state.apps.clock);
     let row = strip(scale, page, TOP, 20);
-    let text: &[u8] = if state.habits.quiet != 0 {
+    let text: &[u8] = if !state.apps.jobs.is_on(REMINDERS) {
+        STOPPED
+    } else if state.habits.quiet != 0 {
         b"Do not disturb is on, so alarms only go to the list behind the clock."
     } else {
         b"An alarm shows a notification, also while this window is closed."
