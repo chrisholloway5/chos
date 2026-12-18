@@ -1,0 +1,86 @@
+# Screenshot: an area, a window and the whole screen, to the clipboard, a file and Paint.
+screen 1600 900
+wait 1000
+open calculator
+type 12*34=
+open screenshot
+see Nothing taken yet
+shot 01-empty
+click New
+captured
+see Drag over an area
+shot 02-area
+move 420 260
+down
+move 900 610
+shot 03-dragging
+up
+see 481 × 351
+see Copied, but not in a file yet.
+shot 04-taken
+click Save in Pictures
+see Screen 1.png saved in Pictures
+wait 200
+
+# A window, with the keyboard alone.
+key Right
+key Super+Shift+S
+captured
+key Tab
+key Right
+see Click a window
+shot 05-window
+key Enter
+captured
+see Screenshot copied
+shot 06-copied
+open screenshot
+
+# After a delay, with a menu open.
+click Whole screen
+click No delay
+click 3 seconds
+click New
+see Taking a picture in 3 seconds
+shot 07-counting
+right 200 700
+wait 1001
+wait 1001
+wait 1001
+captured
+see 1600 × 900
+shot 08-with-a-menu
+click Edit in Paint
+wait 200
+see 1600 × 900
+shot 09-in-paint
+key Alt+Print
+captured
+key Super+Print
+captured
+wait 300
+see Screen 2.png saved in Pictures
+
+# Large letters in the dark.
+open settings
+click Personalise
+key Tab
+key Right
+key Tab
+key Tab
+key Right
+key Right
+key Alt+F4
+open screenshot
+shot 10-large-dark
+click Area
+key Super+Shift+S
+captured
+key Enter
+key Shift+Right 4
+key Shift+Down 3
+shot 11-large-keyboard
+key Enter
+screen 640 480
+open screenshot
+shot 12-small

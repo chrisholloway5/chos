@@ -14,11 +14,21 @@ use chos_desktop::shade::shade;
 use chos_desktop::state::{Hold, NONE, State, WINDOWS};
 use chos_desktop::storm::Storm;
 use chos_shell::files::Id;
-use common::screen::event;
 use common::{built, zeroed};
 
 const SEEDS: u64 = 10;
 const EVENTS: u32 = 300_000;
+
+/// As on the GPU, but a picture of the screen is always grey. Working it out takes long here,
+/// and what becomes of it does not depend on its colours.
+fn event(state: &mut State, list: &mut List, event: &Event) {
+    let asked = event.kind == Kind::Captured && state.pictures.wants_screen != 0;
+    if asked {
+        layout(state, &Font::new(font::file()), list);
+    }
+    let size = if asked { state.screen_w * state.screen_h } else { 0 };
+    common::screen::event_with(state, event, &vec![0x80_8080; size as usize]);
+}
 
 /// Draws the state and checks that everything fits and makes sense.
 fn check_list(state: &State, list: &mut List) {
@@ -109,7 +119,7 @@ fn millions_of_random_events_leave_the_desktop_in_order() {
     let seen: HashSet<_> = runs.iter().flat_map(|r| r.0.iter().cloned()).collect();
     // A storm that never gets anywhere would prove nothing.
     let mut expected: Vec<String> = Vec::new();
-    let popups = ["Start", "Menu", "Switcher", "List", "Notes", "Bar"];
+    let popups = ["Start", "Menu", "Switcher", "List", "Notes", "Bar", "Snip"];
     expected.extend(popups.map(String::from));
     for name in ["Move", "Resize", "Scroll", "App", "scrolled"] {
         expected.push(name.into());

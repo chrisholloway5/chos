@@ -210,6 +210,12 @@ impl Desk {
         &mut self.list
     }
 
+    /// The colours on the screen, without the pointer if a picture of it was asked for.
+    pub fn colours_shown(&mut self) -> Vec<u32> {
+        self.look_at();
+        screen::colour(&self.list, &self.state.pixels)
+    }
+
     /// True if these words are somewhere on the screen.
     pub fn sees(&mut self, words: &str) -> bool {
         script::sees(self.look_at(), words)
