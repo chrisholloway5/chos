@@ -51,7 +51,7 @@ pub struct State {
     tried: u32,
     outcome: Outcome,
     ask: Ask,
-    /// The question that the owner did not want to answer.
+    /// The newest question that the owner did not want to answer. Older ones wait no more.
     put_off: u32,
     /// What is wrong with what was typed.
     problem: Label,
@@ -216,7 +216,7 @@ impl Program for This {
     fn wake(state: &mut Desktop, _slot: u32) {
         update(state);
         // Only time that is left can have changed.
-        let counts = guard::question(state).is_some() || guard::has_timed(state);
+        let counts = guard::question(state, 0).is_some() || guard::has_timed(state);
         state.changed |= counts as u32;
     }
 
@@ -230,12 +230,9 @@ impl Program for This {
     }
 
     fn closed(state: &mut Desktop, _slot: u32) {
-        let me = &mut state.apps.security;
-        if me.ask.is_open() {
-            // Closing the window is a way of saying no.
-            me.put_off = me.ask.about;
-            me.ask.close();
-        }
+        // Closing the window is a way of saying no.
+        put_off(state);
+        state.apps.security.ask.close();
         state.guard.asked.what = NOTHING;
     }
 
@@ -261,12 +258,16 @@ pub fn show(state: &mut Desktop) {
 
 /// Opens the right question, or closes one that is over.
 fn update(state: &mut Desktop) {
-    let about = if state.guard.asked.what != NOTHING {
+    let open = state.apps.security.ask.about;
+    // One that is on the screen stays there, so that no click lands on another one.
+    let about = if open != WANTED && guard::question_with(state, open).is_some() {
+        open
+    } else if state.guard.asked.what != NOTHING {
         WANTED
     } else {
-        match guard::question(state) {
-            Some(question) if question.id != state.apps.security.put_off => question.id,
-            _ => 0,
+        match guard::question(state, state.apps.security.put_off) {
+            Some(question) => question.id,
+            None => 0,
         }
     };
     let me = &mut state.apps.security;
@@ -297,6 +298,14 @@ fn button_count(state: &Desktop) -> u32 {
     if state.apps.security.ask.about == WANTED { 2 } else { 3 }
 }
 
+/// Puts the question of a program off. The firewall blocks what nobody answers.
+fn put_off(state: &mut Desktop) {
+    let me = &mut state.apps.security;
+    if me.ask.is_open() && me.ask.about != WANTED {
+        me.put_off = me.ask.about;
+    }
+}
+
 /// The first button always means no.
 fn answered(state: &mut Desktop, choice: u32) {
     let about = state.apps.security.ask.about;
@@ -304,15 +313,30 @@ fn answered(state: &mut Desktop, choice: u32) {
         let change = state.guard.asked;
         state.guard.asked.what = NOTHING;
         if choice == 1 {
-            let result = guard::apply(state, &change);
-            report(state, result);
+            make(state, &change);
         }
+    } else if !guard::may_change(state) {
+        // Every answer makes a rule.
+        put_off(state);
+        state.notice(ONLY_ADMINS.bytes());
+        state.apps.security.ask.close();
     } else {
         let lasts = if choice == 1 { HOUR } else { 0 };
         let result = guard::answer(state, about, choice != 0, lasts);
         report(state, result);
     }
     update(state);
+}
+
+const ONLY_ADMINS: Words = words!("Only an administrator can change the firewall.");
+
+/// Makes a change that the owner chose here, or says why not.
+fn make(state: &mut Desktop, change: &Change) {
+    if !guard::may_change(state) {
+        return state.notice(ONLY_ADMINS.bytes());
+    }
+    let result = guard::apply(state, change);
+    report(state, result);
 }
 
 fn report(state: &mut Desktop, result: Result<(), Status>) {
@@ -344,8 +368,7 @@ fn press(state: &mut Desktop, slot: u32, id: u32) {
         EDIT => change_chosen(state, slot),
         DROP => {
             let change = Change::new(REMOVE, me.chosen);
-            let result = guard::apply(state, &change);
-            report(state, result);
+            make(state, &change);
         }
         BLOCK | ALLOW => me.draft.allow = id - BLOCK,
         GOES_OUT | COMES_IN => me.draft.out = (id == GOES_OUT) as u32,
@@ -376,8 +399,7 @@ fn set(state: &mut Desktop, id: u32, value: u32) {
         _ => Change::new(NOTHING, 0),
     };
     if change.what != NOTHING {
-        let result = guard::apply(state, &change);
-        return report(state, result);
+        return make(state, &change);
     }
     let me = &mut state.apps.security;
     match id {
@@ -496,6 +518,9 @@ fn save(state: &mut Desktop, slot: u32) {
         return;
     }
     let change = Change { what: me.editing, number: me.old, draft: me.draft };
+    if !guard::may_change(state) {
+        return state.apps.security.problem.set(ONLY_ADMINS.bytes());
+    }
     match guard::apply(state, &change) {
         Ok(()) => {
             // The new one has the highest number.
@@ -516,9 +541,14 @@ fn save(state: &mut Desktop, slot: u32) {
 }
 
 fn try_it(state: &mut Desktop, how: u32) {
+    let may = guard::may_change(state);
     let me = &mut state.apps.security;
     me.tried = 0;
     me.problem.clear();
+    if how == PRACTISE && !may {
+        // It leaves something behind, in the log and perhaps as a rule.
+        return me.problem.set(b"Only an administrator can practise. Check is for everyone.");
+    }
     let Some(address) = address::parse(me.to.bytes()) else {
         me.problem.set(b"That is not an address. Such as 203.0.113.80.");
         return;
@@ -597,10 +627,12 @@ fn pressed(state: &mut Desktop, slot: u32, input: &Input) {
 
 fn ask_key(state: &mut Desktop, code: u32) {
     if code == key::ESCAPE {
-        // Not now. The firewall blocks what nobody answers.
-        let me = &mut state.apps.security;
-        me.put_off = me.ask.about;
-        state.guard.asked.what = NOTHING;
+        // Not now.
+        if state.apps.security.ask.about == WANTED {
+            state.guard.asked.what = NOTHING;
+        }
+        put_off(state);
+        state.apps.security.ask.close();
         update(state);
         return;
     }

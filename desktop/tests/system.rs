@@ -8,7 +8,7 @@ use chos_desktop::control::Widget;
 use chos_desktop::event::key;
 use chos_desktop::jobs::{self, ROOT};
 use chos_desktop::state::NONE;
-use chos_shell::files::Id;
+use chos_shell::files::{FILE, FOLDER, Id};
 use common::{Desk, script};
 
 fn desk(app: App) -> Desk {
@@ -98,6 +98,25 @@ fn stopping_what_others_need_asks_first() {
     d.press("Start");
     second(&mut d);
     assert!(d.apps.jobs.is_on(jobs::NOTIFICATIONS) && d.apps.jobs.is_on(jobs::ALERTS));
+    // It names what needs those in turn, too.
+    let lines = [
+        "echo \"[service]\" > look.service",
+        "echo \"name = look\" >> look.service",
+        "echo \"program = /system/run\" >> look.service",
+        "echo \"options = journalctl -f\" >> look.service",
+        "echo \"account = me\" >> look.service",
+        "echo \"needs = alerts\" >> look.service",
+        "systemctl link look.service",
+        "systemctl start look",
+    ];
+    commands(&mut d, &lines);
+    d.press("Shows messages from programs, and keeps a list");
+    d.press("Stop");
+    sees(&mut d, "This stops too: ");
+    sees(&mut d, "look");
+    let words = script::read_out(d.look_at());
+    let named = words.split("This stops too: ").nth(1).unwrap();
+    assert!(named.contains("look") && named.contains("alerts"), "{words}");
 }
 
 #[test]
@@ -244,11 +263,37 @@ fn a_reminder_is_made_with_the_keyboard_and_comes_in_time() {
         d.later(1);
         seconds += 1;
     }
-    assert_eq!(d.notice.bytes(), b"Drink some 'good' tea");
+    assert_eq!(d.notice.bytes(), b"Drink some \"good\" tea");
     assert_eq!(d.notes.get(0).unwrap().title.bytes(), b"tea-break");
     assert!((67..72).contains(&seconds), "{seconds}");
     sees(&mut d, "2026-12-19 06:12");
     sees(&mut d, "1 time");
+}
+
+/// The command line has a meaning for some signs, but somebody who writes a reminder does not.
+#[test]
+fn a_reminder_says_exactly_what_was_typed() {
+    let mut d = desk(App::Schedule);
+    let words = "Pay $20 to %USERNAME% & `ls` > *.txt; it\\'s \"due\" $(now)";
+    d.press("New");
+    d.type_text("bill");
+    d.press("Run a command");
+    d.press("Remind me");
+    d.tab_to(Widget::Field, "");
+    d.type_text(words);
+    d.press("Save");
+    let shown = words.replace('\'', "’");
+    for _ in 0..2 {
+        d.press("Run now");
+        second(&mut d);
+        assert_eq!(std::str::from_utf8(d.notice.bytes()).unwrap(), shown);
+        d.notice.clear();
+        // The form opens it as a reminder again.
+        d.press("Edit");
+        sees(&mut d, "Remind me");
+        sees(&mut d, &shown);
+        d.press("Save");
+    }
 }
 
 #[test]
@@ -648,4 +693,26 @@ fn a_file_is_chosen_from_a_list() {
     // Gone is gone, and the page says so.
     commands(&mut d, &["rm first.txt"]);
     sees(&mut d, "Choose a file or folder first.");
+}
+
+/// Somebody else's home may be closed while a folder in it is not. No path leads there, so this
+/// list must not either.
+#[test]
+fn the_largest_files_are_only_those_that_can_be_reached() {
+    let mut d = desk(App::Storage);
+    commands(&mut d, &["useradd anna"]);
+    let files = &mut d.apps.files;
+    let anna = files.accounts.who(files.accounts.user(b"anna").unwrap());
+    let home = files.find(ROOT, Id::TOP, b"/home/anna").unwrap();
+    let open = files.create(anna, home, b"open", FOLDER).unwrap();
+    let diary = files.create(anna, open, b"diary.txt", FILE).unwrap();
+    files.write(anna, diary, 0, &[b'x'; 60_000]).unwrap();
+    files.set_mode(anna, diary, 0o644).unwrap();
+    files.set_mode(anna, open, 0o755).unwrap();
+    d.press("Largest files");
+    for (mode, seen) in [(0o755, true), (0o700, false), (0o755, true)] {
+        d.apps.files.set_mode(anna, home, mode).unwrap();
+        d.wait(10);
+        assert_eq!(d.sees("diary.txt"), seen, "{mode:o}");
+    }
 }

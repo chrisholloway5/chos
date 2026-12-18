@@ -654,6 +654,19 @@ fn the_start_menu_finds_files_and_opens_them() {
     assert!(d.sees("Nothing found. Try another word."));
 }
 
+/// A folder that is closed to us hides what is in it, and nothing else.
+#[test]
+fn a_closed_folder_does_not_stop_the_search() {
+    let mut d = Desk::new(1600, 900);
+    d.start_services();
+    d.open_app(App::Terminal);
+    d.enter("mkdir /tmp/closed; echo 1 > /tmp/closed/plan-a.txt; chmod 000 /tmp/closed");
+    d.enter("echo 1 > /tmp/plan-b.txt; clear");
+    d.key(key::SUPER);
+    d.type_text("plan-");
+    assert!(d.sees("plan-b.txt") && !d.sees("plan-a.txt"));
+}
+
 #[test]
 fn the_recycle_bin_is_on_the_desktop() {
     let mut d = with_files(&["old.txt"]);

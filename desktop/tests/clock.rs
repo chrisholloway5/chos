@@ -190,8 +190,12 @@ fn the_stopwatch_counts_while_nobody_looks() {
     assert!(d.sees("Lap 2: 1:00.00, in all 1:01.23"));
     d.wait(5000);
     assert!(d.sees("1:01.23"));
-    // Only so many laps fit.
+    // It goes on from there.
     d.type_text(" ");
+    d.wait(1000);
+    d.type_text("l");
+    assert!(d.sees("Lap 3: 0:01.00, in all 1:02.23"));
+    // Only so many laps fit.
     d.type_text(&"l".repeat(60));
     assert!(d.sees("Lap 50: ") && !d.sees("Lap 51: "));
     assert!(tell(&d).contains("button: Lap, not available now"));

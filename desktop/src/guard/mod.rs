@@ -24,7 +24,7 @@ use chos_firewall::{
 };
 use chos_shell::text::{Text, same_word};
 
-use crate::apps::{App, COUNT};
+use crate::apps::{App, COUNT, ME};
 use crate::dates;
 use crate::guard::packet::{BITS_V4, BITS_V6, EXAMPLE_V4, EXAMPLE_V6, MOST};
 use crate::state::State;
@@ -397,16 +397,28 @@ pub fn rule_with(state: &State, number: u32) -> Option<Draft> {
     None
 }
 
-/// The first program that waits for an answer.
-pub fn question(state: &State) -> Option<Question> {
-    let mut at = 0;
+/// The program that has waited longest for an answer. Those up to the number `after` do not
+/// count. The numbers only ever go up.
+pub fn question(state: &State, after: u32) -> Option<Question> {
+    let (mut first, mut at) = (None, 0);
     while at < QUESTIONS {
-        if let Some(question) = state.walls.real.question(state.guard.now, at) {
-            return Some(*question);
+        if let Some(question) = state.walls.real.question(state.guard.now, at)
+            && question.id > after
+            && !matches!(first, Some(Question { id, .. }) if id < question.id)
+        {
+            first = Some(*question);
         }
         at += 1;
     }
-    None
+    first
+}
+
+/// The question with this number, while it still waits.
+pub fn question_with(state: &State, id: u32) -> Option<Question> {
+    if id == 0 {
+        return None;
+    }
+    question(state, id - 1).filter(|question| question.id == id)
 }
 
 /// How many seconds are left to answer.
@@ -444,16 +456,37 @@ pub fn log_line(state: &State, out: bool, back: u32) -> Option<(chos_firewall::L
 
 // ---- Changing it ----
 
+/// True if the owner may change the firewall: only administrators may. Commands ask for the
+/// account that runs them instead.
+pub fn may_change(state: &State) -> bool {
+    state.apps.files.accounts.is_admin(ME.user)
+}
+
 /// True if more can get through after this change than before.
 pub fn loosens(state: &State, change: &Change) -> bool {
     match change.what {
         POWER => change.number == 0,
-        NETWORK | OUTGOING => change.number != 0,
+        OUTGOING => change.number != 0,
+        NETWORK => change.number != 0 || public_opens(state),
         ADD => change.draft.allow != 0,
         REMOVE => matches!(rule_with(state, change.number), Some(rule) if rule.allow == 0),
         REPLACE => true,
         _ => false,
     }
+}
+
+/// True if a public network lets something through that a private one does not: there can be a
+/// rule that allows it only there, or one that blocks it only at home.
+fn public_opens(state: &State) -> bool {
+    let mut place = 0;
+    while let Some((_, rule)) = rule_at(state, place) {
+        let only = if rule.allow != 0 { ONLY_PUBLIC } else { ONLY_PRIVATE };
+        if rule.networks == only {
+            return true;
+        }
+        place += 1;
+    }
+    false
 }
 
 /// Makes a change, or says why not.
@@ -871,7 +904,9 @@ pub fn check_all(state: &State) -> Result<(), &'static str> {
     if state.walls.real.rules().len() > RULES || me.off > 1 || me.asked.what > REPLACE {
         return Err("the firewall is in a state that does not exist");
     }
-    if me.asked.what != NOTHING && !loosens(state, &me.asked) && me.asked.what != REMOVE {
+    // A rule can end while the owner is still thinking about it.
+    let by_rules = me.asked.what == REMOVE || me.asked.what == NETWORK;
+    if me.asked.what != NOTHING && !by_rules && !loosens(state, &me.asked) {
         return Err("the owner is asked about a harmless change");
     }
     Ok(())

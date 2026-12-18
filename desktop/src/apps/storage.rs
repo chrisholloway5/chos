@@ -252,13 +252,13 @@ fn count(state: &mut Desktop) {
     }
 }
 
-/// True for a file that is not in the bin, in a folder whose names we may read.
+/// True for a file that is not in the bin, in a folder that we can get to and may read.
 fn is_open_file(files: &Files, id: Id) -> bool {
     if !files.is_there(id) || files.is_folder(id) {
         return false;
     }
     match files.parent(id) {
-        Ok(folder) => files.allowed(ME, folder, READ).is_ok(),
+        Ok(folder) => files.allowed(ME, folder, READ).is_ok() && files.can_reach(ME, id),
         Err(_) => false,
     }
 }

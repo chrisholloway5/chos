@@ -3,10 +3,12 @@
 
 mod common;
 
-use chos_desktop::apps::App;
+use chos_desktop::apps::{App, ME};
 use chos_desktop::event::key;
 use chos_desktop::guard;
 use chos_desktop::jobs;
+use chos_desktop::orders;
+use chos_shell::files::{FILE, Id};
 use common::{Desk, script, tell};
 
 /// A desktop whose services have started, with a large Terminal.
@@ -366,4 +368,45 @@ fn a_message_of_many_words_stays_whole() {
     d.enter("schtasks /run /tn long");
     assert_eq!(d.notes.count, 2);
     assert_eq!(d.notes.get(0).unwrap().text.bytes(), long.as_bytes());
+}
+
+/// The cleaner of /tmp looks at a few files at a time. If one of those goes to another folder
+/// before the next look, what is in that folder is none of its business.
+#[test]
+fn the_cleaner_of_temporary_files_stays_in_their_folder() {
+    let mut d = desk();
+    d.enter("mkdir keep");
+    d.enter("echo 1 > old.txt");
+    d.days_later(31);
+    for ticks in 0..8 {
+        let files = &mut d.apps.files;
+        let find = |files: &chos_shell::files::Files, path: &str| {
+            files.find(ME, Id::TOP, path.as_bytes()).unwrap()
+        };
+        let (keep, temporary) = (find(files, "/home/me/keep"), find(files, "/tmp"));
+        let mut names = Vec::new();
+        for i in 0..40 {
+            names.push((files.create(ME, temporary, format!("{i}").as_bytes(), FILE).unwrap(), i));
+        }
+        orders::run(&mut d, ME, Id::TOP, b"schtasks /run /tn temporary-files", 0);
+        for _ in 0..ticks {
+            d.wait(10);
+        }
+        let files = &mut d.apps.files;
+        for &(id, i) in &names {
+            files.move_to(ME, id, keep, format!("{i}").as_bytes(), false).unwrap();
+        }
+        let old = files.find(ME, Id::TOP, b"/home/me/old.txt").unwrap();
+        files.move_to(ME, old, keep, b"old.txt", false).unwrap();
+        for _ in 0..50 {
+            d.wait(10);
+        }
+        assert!(d.file("/home/me/keep/old.txt").is_some(), "deleted after {ticks} ticks");
+        let (files, home) = (&mut d.apps.files, Id::TOP);
+        let home = files.find(ME, home, b"/home/me").unwrap();
+        files.move_to(ME, old, home, b"old.txt", false).unwrap();
+        for (id, _) in names {
+            files.remove_tree(ME, id).unwrap();
+        }
+    }
 }

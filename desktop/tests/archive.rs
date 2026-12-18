@@ -5,7 +5,7 @@ mod common;
 use chos_desktop::apps::{self, App, ME};
 use chos_desktop::control::Widget;
 use chos_desktop::event::key;
-use chos_shell::files::{FILE, FOLDER, Id};
+use chos_shell::files::{BLOCK, FILE, FOLDER, Id};
 use chos_shell::pack::crc::crc;
 use common::{Desk, tell};
 
@@ -179,6 +179,26 @@ fn bad_files_are_refused() {
     assert!(d.sees("Nothing was unpacked. 1 left out. a.txt: "), "{}", tell(&d));
     assert!(!d.sees("Show folder"));
     assert!(d.apps.files.find(ME, Id::TOP, b"/Users/me/wrong").is_err());
+}
+
+#[test]
+fn a_full_disk_leaves_no_empty_folder() {
+    let mut d = desk();
+    let big = vec![7; 3 * BLOCK];
+    open(&mut d, &[("big", &big)]);
+    let rest = put(&mut d, "rest", b"");
+    let mut size = 1 << 27;
+    while size >= BLOCK {
+        let now = d.apps.files.info(rest).unwrap().size as usize;
+        if d.apps.files.set_size(ME, rest, now + size).is_err() {
+            size /= 2;
+        }
+    }
+    d.press("Unpack all");
+    finish(&mut d);
+    assert!(d.sees("The disk is full."), "{}", tell(&d));
+    assert!(!d.sees("Show folder"));
+    assert!(d.apps.files.find(ME, Id::TOP, b"/Users/me/box").is_err());
 }
 
 #[test]

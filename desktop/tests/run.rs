@@ -106,4 +106,14 @@ fn an_unknown_name_is_said_to_be_one_and_earlier_lines_come_back() {
     d.press("calculator");
     d.press("Run");
     assert_eq!(in_use(&d), App::Calculator);
+    // A line that was used again is there once, as the newest.
+    d.with(key::ALT, key::F4);
+    d.with(key::ALT, key::F2);
+    assert!(d.sees("calculator"));
+    d.key(key::UP);
+    d.key(key::UP);
+    assert!(d.sees("pwd"));
+    let arrow = common::centre(chos_desktop::apps::part(&d, d.active, 2).area);
+    d.click(arrow);
+    assert_eq!((d.popup, d.list_count()), (Popup::List, 3));
 }

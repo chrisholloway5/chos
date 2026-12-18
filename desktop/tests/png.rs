@@ -123,7 +123,9 @@ fn made(dice: &mut Dice, w: u32, h: u32, kind: ColorType, depth: BitDepth) -> Ve
         let colours: Vec<u8> = (0..3 << bits).map(|_| dice.roll(256) as u8).collect();
         encoder.set_palette(colours);
         if dice.roll(2) == 0 {
-            encoder.set_trns((0..1 << (bits - 1)).map(|i| i as u8 * 60).collect::<Vec<_>>());
+            encoder.set_trns(
+                (0..1 << (bits - 1)).map(|i| (i as u8).wrapping_mul(60)).collect::<Vec<_>>(),
+            );
         }
     } else if matches!(kind, ColorType::Grayscale | ColorType::Rgb) && dice.roll(2) == 0 {
         // The colour of the first pixel is clear.

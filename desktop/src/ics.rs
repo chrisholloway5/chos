@@ -475,8 +475,13 @@ impl Reader {
 
     /// Checks what was read, now that all of it is there.
     fn put_together(&mut self, here: Here, out: &mut Found) -> bool {
-        // Birthdays may lie before the time that counts begin here.
-        if self.start.year < 1970 && self.event.repeat == YEARLY && self.event.every == 1 {
+        // Birthdays may lie before the time that counts begin here. Without a start, the year is
+        // zero, and there is nothing to move.
+        if self.start.year != 0
+            && self.start.year < 1970
+            && self.event.repeat == YEARLY
+            && self.event.every == 1
+        {
             let leap = self.start.day == 29 && self.start.month == 2;
             self.start.year = if leap { 1972 } else { 1970 };
             self.unclear |= (self.count != 0) as u32;

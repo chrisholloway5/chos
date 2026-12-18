@@ -172,6 +172,8 @@ struct Runner {
 #[repr(C)]
 struct Cleaning {
     at: Id,
+    /// Where they are, unless it is about the bin.
+    folder: Id,
     deleted: u32,
     days: u32,
 }
@@ -417,9 +419,15 @@ fn start(state: &mut State, job: u64) {
         ALERTS => jobs.alerted = newest,
         START_UP => jobs.opening = 0,
         CLEAN_BIN | CLEAN_TEMPORARY => {
-            let at = first_to_clean(&state.apps.files, part);
+            let files = &state.apps.files;
+            let folder = files.find(ROOT, Id::TOP, b"/tmp").unwrap_or(Id::NONE);
+            let at = if part == CLEAN_BIN {
+                files.first_in_bin(ROOT)
+            } else {
+                files.first(ROOT, folder).unwrap_or(Id::NONE)
+            };
             let place = (part - CLEAN_BIN) as usize;
-            state.apps.jobs.cleaning[place] = Cleaning { at, deleted: 0, days };
+            state.apps.jobs.cleaning[place] = Cleaning { at, folder, deleted: 0, days };
         }
         SEARCH => search_again(state),
         LOG_FILE => write_log(state),
@@ -576,16 +584,6 @@ fn log_lines(jobs: &mut Jobs, job: u64) {
 
 // ---- Old files ----
 
-fn first_to_clean(files: &Files, part: u32) -> Id {
-    if part == CLEAN_BIN {
-        return files.first_in_bin(ROOT);
-    }
-    match files.find(ROOT, Id::TOP, b"/tmp") {
-        Ok(folder) => files.first(ROOT, folder).unwrap_or(Id::NONE),
-        Err(_) => Id::NONE,
-    }
-}
-
 /// Looks at a few more files, and deletes those that are too old.
 fn clean(state: &mut State, part: u32) {
     const AT_ONCE: u32 = 16;
@@ -601,6 +599,11 @@ fn clean(state: &mut State, part: u32) {
     while me.at.exists() && looks < AT_ONCE {
         looks += 1;
         let at = me.at;
+        if part == CLEAN_TEMPORARY && files.parent(at).unwrap_or(Id::NONE) != me.folder {
+            // Somebody moved it since the last look, and what comes after it there is not ours.
+            me.at = files.first(ROOT, me.folder).unwrap_or(Id::NONE);
+            continue;
+        }
         let next = if part == CLEAN_BIN { files.next_in_bin(ROOT, at) } else { next(files, at) };
         let (since, kind) = match files.info(at) {
             Ok(info) if part == CLEAN_BIN => (info.deleted_at, FILE),
