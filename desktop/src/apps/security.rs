@@ -124,7 +124,7 @@ impl Program for This {
     const WORDS: Words = words!("firewall safety permissions block allow protect network ufw");
     const GROUP: Group = Group::System;
     const ICON: Icon = Icon::Security;
-    const SIZE: [i32; 2] = [760, 580];
+    const SIZE: [i32; 2] = [760, 600];
     const SMALLEST: [i32; 2] = [560, 320];
     const MEMORY: usize = size_of::<State>();
     const SINGLE: bool = true;
