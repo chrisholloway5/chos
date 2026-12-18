@@ -23,8 +23,9 @@ use crate::icon::{Icon, WEIGHT};
 use crate::ics::{self, Found, Here, ROOM, Reader};
 use crate::jobs;
 use crate::picker::{Outcome, Picker};
-use crate::state::{ALT, CTRL, NONE, SHIFT, State as Desktop, WINDOWS};
+use crate::state::{ALT, CTRL, NONE, SHIFT, State as Desktop};
 use crate::theme::{ACCENTS, Role, fade};
+use crate::toolbar;
 use crate::words;
 use crate::words::Words;
 
@@ -390,7 +391,7 @@ pub fn tick(state: &mut Desktop) {
         return;
     }
     state.apps.calendar.looked = now;
-    if is_seen(state) {
+    if state.shows_app(App::Calendar) {
         state.changed = 1;
     }
     // At first, and after the clock was put back, there is nothing to catch up with. After a
@@ -427,18 +428,6 @@ fn remind(state: &mut Desktop, number: usize, start: u32) {
     }
     let title = event.title;
     jobs::remind(state, App::Calendar, b"A reminder", name_or(&title), text.bytes());
-}
-
-/// True if a window of it is not minimised.
-fn is_seen(state: &Desktop) -> bool {
-    let mut slot = 0;
-    while slot < WINDOWS as u32 {
-        if state.shows(slot) && state.window(slot).app.same(App::Calendar) {
-            return true;
-        }
-        slot += 1;
-    }
-    false
 }
 
 fn name_or(title: &Text<64>) -> &[u8] {
@@ -1744,13 +1733,8 @@ fn controls(state: &Desktop, body: Rect, ui: &mut Ui) {
     ui.add(new, words!("New event"));
 
     let second = row(scale, body, 1);
-    let mut i = 0;
-    while i < VIEWS {
-        let part = Part::new(Widget::Tab, i + 1, at_left(scale, second, i as i32 * 76, 76));
-        let here = me.view == i;
-        ui.add(part.when(here, CHOSEN).when(!here, PASS), view_name(i));
-        i += 1;
-    }
+    let tabs = at_left(scale, second, 0, 76);
+    toolbar::tabs(scale, tabs, 76, me.view, VIEWS, view_name, ui);
     let busy = me.job != IDLE;
     let import = Part::new(Widget::Button, IMPORT, at_right(scale, second, 112, 80));
     ui.add(import.when(busy, OFF), words!("Import"));

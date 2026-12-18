@@ -24,6 +24,13 @@ use crate::state::{NONE, State};
 use crate::words;
 use crate::words::Words;
 
+/// Adds a size, such as `640 × 480`.
+pub fn say_size<const N: usize>(w: i32, h: i32, out: &mut Text<N>) {
+    out.number(w as u64);
+    out.add(words!(" × ").bytes());
+    out.number(h as u64);
+}
+
 /// How many pictures there is room for, and how many of them one window can have.
 pub const PICTURES: usize = 16;
 pub const MOST_EACH: u32 = 4;

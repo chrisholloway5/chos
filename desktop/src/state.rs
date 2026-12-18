@@ -467,6 +467,15 @@ impl State {
         window.open != 0 && window.minimised == 0
     }
 
+    /// True if a window of this program is not minimised.
+    pub fn shows_app(&self, app: App) -> bool {
+        let mut slot = 0;
+        while slot < WINDOWS as u32 && !(self.shows(slot) && self.window(slot).app.same(app)) {
+            slot += 1;
+        }
+        slot < WINDOWS as u32
+    }
+
     /// The smallest size a window may have.
     pub fn smallest(&self, app: App) -> [i32; 2] {
         let work = self.work();

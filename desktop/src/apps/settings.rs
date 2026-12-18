@@ -16,6 +16,7 @@ use crate::draw::{Align, Painter};
 use crate::font::Face;
 use crate::geom::{Rect, SCALES, Scale, max};
 use crate::icon::{self, Icon};
+use crate::pictures;
 use crate::prefs::{self, Form, Pref};
 use crate::state::{NONE, State as Desktop};
 use crate::theme::{ACCENTS, Role, TINTS};
@@ -505,9 +506,7 @@ fn row_words(state: &Desktop, row: u32, about: &mut About) -> Words {
     }
     match row {
         PICTURE => {
-            about.number(state.screen_w as u64);
-            about.add(words!(" × ").bytes());
-            about.number(state.screen_h as u64);
+            pictures::say_size(state.screen_w, state.screen_h, about);
             about.add(b" points. It is as large as the window that shows chos.");
             words!("Picture")
         }

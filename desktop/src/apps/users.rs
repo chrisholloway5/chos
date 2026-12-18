@@ -9,7 +9,7 @@ use chos_shell::text::Text;
 use crate::apps::{Act, App, Apps, Group, Input, ME, Program, part_at};
 use crate::ask::Ask;
 use crate::clipboard::Clipboard;
-use crate::control::{CHOSEN, Label, OFF, ON, OWN, PASS, Part, Ui, Widget};
+use crate::control::{Label, OFF, ON, OWN, Part, Ui, Widget};
 use crate::draw::{Align, Painter};
 use crate::event::key;
 use crate::field::Field;
@@ -24,6 +24,7 @@ use crate::state::{NONE, State as Desktop};
 use crate::table::{self, Cell, Column, Table};
 use crate::theme::Role;
 use crate::tile;
+use crate::toolbar;
 use crate::words;
 use crate::words::Words;
 
@@ -636,11 +637,6 @@ fn plan(scale: Scale, body: Rect, tab: u32) -> Plan {
     }
 }
 
-fn tab_place(scale: Scale, body: Rect, tab: u32) -> Rect {
-    let w = scale.px(110);
-    Rect::new(body.x + scale.px(4) + tab as i32 * w, body.y + scale.px(8), w, scale.px(36))
-}
-
 fn member_place(scale: Scale, members: Rect, number: i32) -> Rect {
     let w = members.w / 4;
     let y = members.y + scale.px(36) + number / 4 * scale.px(MEMBER);
@@ -649,14 +645,11 @@ fn member_place(scale: Scale, members: Rect, number: i32) -> Rect {
 
 /// The places at the bottom: the box for a name, and from there the buttons.
 fn foot_place(scale: Scale, foot: Rect, id: u32) -> Rect {
-    let (pad, h) = (scale.px(16), scale.px(32));
-    let y = foot.y + (foot.h - h) / 2;
-    let (left, right) = (foot.x + pad, foot.right() - pad);
     match id {
-        NAME => Rect::new(left, y, scale.px(170), h),
-        ADD => Rect::new(left + scale.px(176), y, scale.px(70), h),
-        DELETE => Rect::new(right - scale.px(86), y, scale.px(86), h),
-        _ => Rect::new(right - scale.px(86 + 6 + 150), y, scale.px(150), h),
+        NAME => toolbar::from_left(scale, foot, 170, 0),
+        ADD => toolbar::from_left(scale, foot, 70, 0).moved(scale.px(170 + 8), 0),
+        DELETE => toolbar::from_right(scale, foot, 86, 0),
+        _ => toolbar::from_right(scale, foot, 150, 0).moved(-scale.px(86 + 8), 0),
     }
 }
 
@@ -666,13 +659,8 @@ fn foot_place(scale: Scale, foot: Rect, id: u32) -> Rect {
 fn controls(state: &Desktop, body: Rect, ui: &mut Ui) {
     let scale = state.scale();
     let me = &state.apps.users;
-    let mut i = 0;
-    while i < TABS {
-        let part = Part::new(Widget::Tab, i + 1, tab_place(scale, body, i));
-        // The Tab key stops at the open one, and the arrow keys change it.
-        ui.add(part.when(me.tab == i, CHOSEN).when(me.tab != i, PASS), tab_name(i));
-        i += 1;
-    }
+    let tabs = body.moved(scale.px(4), scale.px(8));
+    toolbar::tabs(scale, tabs, 110, me.tab, TABS, tab_name, ui);
     let plan = plan(scale, body, me.tab);
     if me.tab == FILES {
         return access::controls(state, plan.about, ui);

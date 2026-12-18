@@ -16,6 +16,7 @@ use crate::geom::{Rect, Scale, limit, max};
 use crate::icon::Icon;
 use crate::listing::Listing;
 use crate::picker::{Outcome, Picker};
+use crate::pictures;
 use crate::place::Action;
 use crate::state::{CTRL, NONE, SHIFT, State as Desktop, WINDOWS};
 use crate::theme::Role;
@@ -859,9 +860,7 @@ fn say_size(state: &Desktop, slot: u32, view: &Rect, out: &mut Text<120>) {
     let me = &state.apps.photos[slot as usize];
     let whole = state.picture(me.picture);
     if whole.w > 0 {
-        out.number(whole.w as u64);
-        out.add(words!(" × ").bytes());
-        out.number(whole.h as u64);
+        pictures::say_size(whole.w, whole.h, out);
         out.add(b"   ");
         out.number(percent(me, &whole, view) as u64);
         out.add(b"%   ");
