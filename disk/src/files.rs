@@ -309,6 +309,36 @@ impl Piece {
     pub const NONE: Piece = Piece { frame: NONE, from: 0, count: 0, fresh: 0 };
 }
 
+/// Where some blocks of a file are that follow each other.
+pub(crate) struct Near {
+    kind: u32,
+    /// The leaf that knows it, and the first word there.
+    frame: u32,
+    value: u32,
+    bytes: u32,
+    first: u64,
+    end: u64,
+    addr: u64,
+    /// 1 if some file has contents in memory that the tree does not know yet.
+    pages: u32,
+}
+
+impl Near {
+    const ZEROS: u32 = 0;
+    const INLINE: u32 = 1;
+    const BLOCKS: u32 = 2;
+    const NONE: Near = Near {
+        kind: Near::ZEROS,
+        frame: NONE,
+        value: 0,
+        bytes: 0,
+        first: 0,
+        end: 0,
+        addr: 0,
+        pages: 0,
+    };
+}
+
 /// In the top folder, `Users` means `home`.
 pub(crate) fn real_name(folder: u64, name: &[u8]) -> &[u8] {
     if folder == Id::TOP.number && same_name(name, b"users") { b"home" } else { name }
@@ -649,62 +679,68 @@ impl<const F: usize> Disk<F> {
 
     // ---- Contents ----
 
-    /// Where a block of a file is in memory. `ahead` more blocks are read on the way.
+    /// Where a block of a file is in memory. `near` is where the last one was, so that the
+    /// tree is only searched again when that does not help. Begin with [`Disk::nowhere`].
     pub(crate) fn find_contents(
         &mut self,
         root: &Pointer,
         id: Id,
         number: u64,
-        ahead: u32,
+        near: &mut Near,
     ) -> Result<Piece, Error> {
-        if id.when == 0 {
+        if id.when == 0 && near.pages != 0 {
             let frame = self.lookup(Kind::Page, id.number, number);
             if frame != NONE {
                 self.frames[frame as usize].used_at = self.step;
                 return Ok(Piece { frame, from: 0, count: BLOCK_BYTES as u32, fresh: 0 });
             }
         }
-        let zeros = Piece { count: BLOCK_BYTES as u32, ..Piece::NONE };
+        if number < near.first || number >= near.end {
+            *near = Near { pages: near.pages, ..self.look_near(root, id, number)? };
+        }
+        match near.kind {
+            Near::INLINE => {
+                Ok(Piece { frame: near.frame, from: 4 * near.value, count: near.bytes, fresh: 0 })
+            }
+            Near::BLOCKS => {
+                let skip = number - near.first;
+                let at = near.value as usize + 4 * skip as usize;
+                let words = &self.blocks[near.frame as usize].words;
+                let check = [words[at], words[at + 1], words[at + 2], words[at + 3]];
+                let frame = self.data(near.addr + skip, &check)?;
+                Ok(Piece { frame, from: 0, count: BLOCK_BYTES as u32, fresh: 0 })
+            }
+            _ => Ok(Piece { count: BLOCK_BYTES as u32, ..Piece::NONE }),
+        }
+    }
+
+    pub(crate) fn nowhere(&self) -> Near {
+        let pages = self.listed(list::PAGES) > 0 || self.active_runs() > 0;
+        Near { pages: pages as u32, ..Near::NONE }
+    }
+
+    fn look_near(&mut self, root: &Pointer, id: Id, number: u64) -> Result<Near, Error> {
+        let nothing = Near { first: number, end: number + 1, ..Near::NONE };
         let Some(found) = self.seek_back(root, &body_key(id.number, number + 1))? else {
-            return Ok(zeros);
+            return Ok(nothing);
         };
         let Found { frame, item } = found;
         if item.id != id.number || item.kind != kind::BODY {
-            return Ok(zeros);
+            return Ok(nothing);
         }
         let block = &self.blocks[frame as usize];
-        if block.words[item.value] & 0xff == 0 {
-            if item.at != number {
-                return Ok(zeros);
-            }
-            let count = block.words[item.value] >> 8;
-            return Ok(Piece { frame, from: 4 * (item.value as u32 + 1), count, fresh: 0 });
-        }
-        let body = Body::load(block, item.value);
-        let skip = number - item.at;
-        if skip >= body.count as u64 {
-            return Ok(zeros);
-        }
-        let mut result = Ok(zeros);
-        for i in 0..1 + ahead as u64 {
-            if skip + i >= body.count as u64 {
-                break;
-            }
-            let at = item.value + Body::WORDS + 4 * (skip + i) as usize;
-            let words = &self.blocks[frame as usize].words;
-            let check = [words[at], words[at + 1], words[at + 2], words[at + 3]];
-            let data = self.data(body.addr + skip + i, &check);
-            if i == 0 {
-                match data {
-                    Ok(frame) => {
-                        result = Ok(Piece { frame, from: 0, count: BLOCK_BYTES as u32, fresh: 0 });
-                        break; // It is here, so the others were asked for before.
-                    }
-                    Err(error) => result = Err(error),
-                }
-            }
-        }
-        result
+        let word = block.words[item.value];
+        let near = if word & 0xff == 0 {
+            let (value, bytes) = (item.value as u32 + 1, word >> 8);
+            let (first, end) = (item.at, item.at + 1);
+            Near { kind: Near::INLINE, frame, value, bytes, first, end, ..Near::NONE }
+        } else {
+            let body = Body::load(block, item.value);
+            let (value, addr) = ((item.value + Body::WORDS) as u32, body.addr);
+            let (first, end) = (item.at, item.at + body.count as u64);
+            Near { kind: Near::BLOCKS, frame, value, first, end, addr, ..Near::NONE }
+        };
+        Ok(if number < near.end { near } else { nothing })
     }
 
     /// The frame with a block of contents.
@@ -790,14 +826,13 @@ impl<const F: usize> Disk<F> {
         pieces: &mut [Piece],
     ) -> Result<usize, Error> {
         let (mut at, end) = (offset, offset + count as u64);
-        let mut used = 0;
+        let (mut used, mut near) = (0, self.nowhere());
         let mut waiting = Ok(0);
         while at < end {
             let (number, from) = (at / BLOCK_BYTES as u64, (at % BLOCK_BYTES as u64) as u32);
             let wanted = (end - at).min(BLOCK_BYTES as u64 - from as u64) as u32;
-            let more = ((end - 1) / BLOCK_BYTES as u64 - number) as u32;
             at += wanted as u64;
-            match self.find_contents(root, id, number, more) {
+            match self.find_contents(root, id, number, &mut near) {
                 Ok(found) => {
                     let there = found.count.saturating_sub(from).min(wanted);
                     for (frame, from, count) in
@@ -812,6 +847,8 @@ impl<const F: usize> Disk<F> {
                         }
                     }
                 }
+                // Without that part of the tree, nobody knows what to ask for next.
+                Err(Error::Later) if number >= near.end => return Err(Error::Later),
                 Err(Error::Later) => waiting = Err(Error::Later),
                 Err(error) => return Err(error),
             }
@@ -823,16 +860,15 @@ impl<const F: usize> Disk<F> {
     /// Asks for a part of a file that will be read soon.
     pub fn read_ahead(&mut self, id: Id, offset: u64, count: usize) {
         let Ok(root) = self.ask(id) else { return };
-        let mut number = offset / BLOCK_BYTES as u64;
-        let end = (offset + count as u64).div_ceil(BLOCK_BYTES as u64);
-        while number < end {
-            let step = (end - number).min(crate::node::RUN as u64);
-            if let Err(error) = self.find_contents(&root, id, number, step as u32 - 1) {
-                if error != Error::Later {
-                    return;
-                }
+        let first = offset / BLOCK_BYTES as u64;
+        let end = offset.saturating_add(count as u64).div_ceil(BLOCK_BYTES as u64);
+        let mut near = self.nowhere();
+        for number in first..end.min(first + crate::cache::OUTBOX as u64) {
+            match self.find_contents(&root, id, number, &mut near) {
+                Ok(_) => {}
+                Err(Error::Later) if number < near.end => {}
+                Err(_) => return,
             }
-            number += step;
         }
     }
 
@@ -952,7 +988,8 @@ impl<const F: usize> Disk<F> {
         let keeps = old > 0 && (from > 0 || to < old);
         if keeps {
             let root = self.head.roots[FILES];
-            source = self.find_contents(&root, id, number, 0)?;
+            let mut near = self.nowhere();
+            source = self.find_contents(&root, id, number, &mut near)?;
         }
         let frame = self.grab()?;
         self.frames[frame as usize].tree = !keeps as u32;
