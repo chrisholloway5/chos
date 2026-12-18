@@ -1,8 +1,8 @@
 # The GPU part is a separate workspace because NVIDIA's compiler builds it.
 [workspace]
 resolver = "3"
-members = ["abi", "desktop", "devices/*", "drivers", "firewall", "kernel", "loader", "pack", "services", "shell"]
-exclude = ["gpu"]
+members = ["abi", "desktop", "devices/*", "disk", "drivers", "firewall", "kernel", "loader", "pack", "services", "shell"]
+exclude = ["gpu", "disk/gpu"]
 
 [profile.dev]
 panic = "abort"

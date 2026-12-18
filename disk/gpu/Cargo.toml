@@ -1,0 +1,15 @@
+# Built with NVIDIA's `cargo oxide`, so it is a workspace of its own.
+[workspace]
+
+[package]
+name = "chos-disk-gpu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chos-disk = { path = ".." }
+# Pinned: cuda-oxide is alpha software. Change all three together.
+cuda-core = { git = "https://github.com/NVIDIA/cuda-rust", tag = "cuda-oxide/v0.5.0" }
+cuda-device = { git = "https://github.com/NVIDIA/cuda-rust", tag = "cuda-oxide/v0.5.0" }
+cuda-host = { git = "https://github.com/NVIDIA/cuda-rust", tag = "cuda-oxide/v0.5.0" }
