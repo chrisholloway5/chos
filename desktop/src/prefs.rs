@@ -461,11 +461,13 @@ pub fn sync(state: &mut State) {
     if !matches!(state.drag.hold, Hold::None) {
         return;
     }
+    let mut taken = false;
     if state.prefs.looked != state.apps.files.changes {
-        read(state);
+        taken = read(state);
         state.prefs.looked = state.apps.files.changes;
     }
-    if note_changes(state) {
+    // What somebody just wrote stays as it is, so that a mistake in it can be found.
+    if note_changes(state) && !taken {
         write(state);
         state.prefs.looked = state.apps.files.changes;
     }
@@ -620,20 +622,20 @@ fn load(state: &mut State) -> bool {
     files.read(ME, prefs.file, 0, prefs.old_text.bytes_mut()).is_ok()
 }
 
-/// Takes over what somebody else wrote in the file.
-fn read(state: &mut State) {
+/// Takes over what somebody else wrote in the file. Returns false if there is nothing new.
+fn read(state: &mut State) -> bool {
     let file = find_file(&state.apps.files, state.apps.home);
     let version = match state.apps.files.info(file) {
         Ok(info) => info.version,
         Err(_) => 0,
     };
     if file == state.prefs.file && version == state.prefs.version {
-        return;
+        return false;
     }
     state.prefs.version = version;
     state.prefs.bad_line = 0;
     if !load(state) {
-        return;
+        return false;
     }
     let (mut at, mut number) = (0, 0);
     while at < state.prefs.old_text.len() {
@@ -645,6 +647,24 @@ fn read(state: &mut State) {
         at = end + 1;
     }
     state.changed = 1;
+    true
+}
+
+/// The first line that is about no setting at all, counted from 1, or zero. Every other line
+/// is right after [`write`].
+fn first_unknown(text: &[u8]) -> u32 {
+    let (mut at, mut number) = (0, 0);
+    while at < text.len() {
+        number += 1;
+        let end = line_end(text, at);
+        if let Some((key, _)) = split(&text[at..end])
+            && Pref::with_key(key).is_none()
+        {
+            return number;
+        }
+        at = end + 1;
+    }
+    0
 }
 
 /// Does what one line says. Returns false if it makes no sense.
@@ -701,6 +721,7 @@ fn write(state: &mut State) {
     let saved = save(files, state.apps.home, prefs);
     prefs.trouble = if saved { FINE } else { NOT_SAVED };
     if saved {
+        prefs.bad_line = first_unknown(prefs.new_text.bytes());
         // What made no sense is still there, but the rest of the file is as it should be.
         prefs.version = match files.info(prefs.file) {
             Ok(info) => info.version,

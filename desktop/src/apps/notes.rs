@@ -458,12 +458,13 @@ fn show(state: &mut Desktop, slot: u32, number: u32) {
 }
 
 fn remove(state: &mut Desktop, slot: u32) {
-    let apps = &mut state.apps;
-    let me = &mut apps.notes[slot as usize];
-    let file = me.file;
+    // The bin gets the note as it is now, also if it was too new to have a file.
+    let saved = save(state, slot);
+    let file = state.apps.notes[slot as usize].file;
+    if !saved && !file.exists() {
+        return; // Nothing would be left of it.
+    }
     if file.exists() {
-        // The bin gets the note as it is now.
-        save(state, slot);
         if let Err(error) = state.apps.files.recycle(ME, file) {
             return state.notice(error.text());
         }

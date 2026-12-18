@@ -187,7 +187,9 @@ impl Action {
             Action::Up => Icon::Up,
             Action::NewFolder => Icon::NewFolder,
             Action::NewFile | Action::New => Icon::NewPage,
-            Action::Rename | Action::SaveAs => Icon::Rename,
+            Action::Rename => Icon::Rename,
+            // The same as in Paint.
+            Action::SaveAs => Icon::Download,
             Action::CopyPath => Icon::Link,
             Action::TerminalHere => Icon::Prompt,
             Action::Save => Icon::Save,

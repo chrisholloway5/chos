@@ -168,6 +168,11 @@ fn programs_work_together() {
 }
 
 #[test]
+fn the_details_are_right() {
+    play("details");
+}
+
+#[test]
 fn no_script_is_forgotten() {
     let folder = format!("{}/scripts", env!("CARGO_MANIFEST_DIR"));
     for file in std::fs::read_dir(folder).unwrap() {

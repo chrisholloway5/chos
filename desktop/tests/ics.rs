@@ -6,10 +6,11 @@ use chos_desktop::agenda::{
 use chos_desktop::dates::{date, days};
 use chos_desktop::ics::{Found, Here, ROOM, Reader, write_end, write_event, write_head};
 use chos_desktop::storm::Storm;
+use chos_desktop::zones::CITIES;
 use chos_shell::text::Text;
 
 /// 18 December 2026, 09:41 in Amsterdam.
-const HERE: Here = Here { now: (20_805 * 24 * 60 + 8 * 60 + 41) * 60, zone: 60 };
+const HERE: Here = Here { now: (20_805 * 24 * 60 + 8 * 60 + 41) * 60, zone: 60, choice: 0 };
 
 struct Read {
     events: Vec<(Event, u32)>,
@@ -23,7 +24,7 @@ fn read(bytes: &[u8]) -> Read {
     // SAFETY: zero bytes are a valid reader.
     let mut reader: Box<Reader> = unsafe { Box::new_zeroed().assume_init() };
     reader.start();
-    let mut found = Found { event: Event::new(), instead: 0 };
+    let mut found = Found::NONE;
     let mut events = Vec::new();
     for &byte in bytes {
         if reader.push(byte, HERE, &mut found) {
@@ -111,6 +112,39 @@ fn time_zones_count() {
     let read = read(wrap("DTSTART;TZID=Mars/Base:20261218T090000").as_bytes());
     assert_eq!(read.events[0].0.start, at(18, 12, 2026, 9, 0));
     assert_eq!((read.strange, read.partly, read.lost), (1, 0, 0));
+}
+
+/// The same file on a PC where Amsterdam was chosen in Settings.
+#[test]
+fn summer_time_counts_for_the_day_of_the_event() {
+    // The choice before the cities is the time zone of the PC.
+    let city = CITIES.iter().position(|c| c.name.bytes() == b"Amsterdam").unwrap() as u32 + 1;
+    let start = |line: &str, here: Here| {
+        let text = wrap(&format!("DTSTART{line}"));
+        // SAFETY: zero bytes are a valid reader.
+        let mut reader: Box<Reader> = unsafe { Box::new_zeroed().assume_init() };
+        reader.start();
+        let mut found = Found::NONE;
+        let count = text.bytes().filter(|&b| reader.push(b, here, &mut found)).count();
+        assert_eq!(count, 1);
+        (found.event.start, reader.unsure)
+    };
+    let here = Here { choice: city, ..HERE };
+    // It is winter now, and the file is about a day in summer.
+    assert_eq!(start(":20270701T100000Z", here), (at(1, 7, 2027, 12, 0), 0));
+    assert_eq!(start(":20261218T100000Z", here), (at(18, 12, 2026, 11, 0), 0));
+    let york = ";TZID=America/New_York:20270701T060000";
+    assert_eq!(start(york, here), (at(1, 7, 2027, 12, 0), 0));
+    // The clocks of New York change two weeks earlier.
+    let york = ";TZID=America/New_York:20270320T060000";
+    assert_eq!(start(york, here), (at(20, 3, 2027, 11, 0), 0));
+    // Lagos has the same time in winter only.
+    let lagos = ";TZID=Africa/Lagos:20270701T110000";
+    assert_eq!(start(lagos, here), (at(1, 7, 2027, 12, 0), 0));
+    // A PC that only says how late it is today cannot know, and that is counted.
+    assert_eq!(start(":20270701T100000Z", HERE), (at(1, 7, 2027, 11, 0), 1));
+    assert_eq!(start(":20270701T100000", HERE).1, 0);
+    assert_eq!(start(";TZID=Europe/Amsterdam:20270701T100000", HERE).1, 0);
 }
 
 #[test]

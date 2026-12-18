@@ -19,6 +19,7 @@ use crate::state::{
     BOTTOM, Hold, LEFT, NONE, Popup, RIGHT, Snap, Spot, State, TOP, Target, WINDOWS,
 };
 use crate::theme::{CLOSE, Role, WHITE, fade};
+use crate::tile;
 use crate::words;
 
 /// How far a picture has got. One picture can be more work than fits in one start of the
@@ -692,14 +693,19 @@ fn note(app: App, title: &[u8], text: &[u8], time: &[u8], area: Rect, p: &mut Pa
     apps::icon(p, app, Rect::new(area.x + pad, area.y + (area.h - size) / 2, size, size));
     let x = area.x + pad + size + p.px(12);
     let w = area.right() - x - pad;
-    let half = p.px(22);
-    let top = Rect::new(x, area.y + (area.h - 2 * half) / 2, w, half);
+    let (head, line) = (p.px(22), p.px(19));
+    let lines = max(tile::lines(p, Face::Body, w, LINES, text), 1);
+    let top = Rect::new(x, area.y + (area.h - head - lines * line) / 2, w, head);
     let (ink, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));
     let side = if time.is_empty() { 0 } else { p.width(Face::Caption, time) + p.px(10) };
     p.text(Face::Strong, Rect { w: w - side, ..top }, Align::Left, title, ink);
     p.text(Face::Caption, top, Align::Right, time, quiet);
-    p.text(Face::Body, top.moved(0, half), Align::Left, text, quiet);
+    let first = Rect { y: top.bottom(), h: line, ..top };
+    tile::wrapped(p, Face::Body, first, LINES, text, quiet);
 }
+
+/// The most lines for the text of a notification.
+const LINES: i32 = 3;
 
 fn notes(state: &State, on: &Target, p: &mut Painter) {
     let (text, quiet) = (p.colour(Role::Text), p.colour(Role::Quiet));

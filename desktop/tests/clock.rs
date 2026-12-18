@@ -217,3 +217,13 @@ fn a_clock_that_nobody_sees_costs_nothing() {
     d.wait(1000);
     assert!(quiet(&mut d));
 }
+
+#[test]
+fn the_large_time_follows_am_and_pm() {
+    let mut d = Desk::new(1600, 900);
+    at(&mut d, 7 * 3600 - 47, 60);
+    d.open_app(App::Clock);
+    assert!(d.sees("13:10:05"));
+    d.habits.half_days = 1;
+    assert!(d.sees("1:10:05 pm") && !d.sees("13:10"));
+}

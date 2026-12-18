@@ -4,8 +4,9 @@ mod common;
 
 use chos_desktop::apps::{self, App, ME};
 use chos_desktop::event::{Event, Kind, key};
+use chos_desktop::zones::CITIES;
 use chos_shell::files::{FILE, Id};
-use common::script::Hand;
+use common::script::{self, Hand};
 use common::{Desk, NOW, tell};
 
 const FILE_PATH: &str = "/Users/me/Documents/Calendar.ics";
@@ -287,6 +288,79 @@ fn one_day_of_a_series_can_be_moved() {
     assert!(all.contains("Thursday 24 December 2026, 1 event"));
     assert!(!all.contains("Friday 25 December 2026, 1 event"));
     assert!(all.contains("Friday 1 January 2027, 1 event"));
+}
+
+/// Files are free to say first which day is different, and then what repeats.
+#[test]
+fn the_moved_day_may_come_first_in_the_file() {
+    let mut d = calendar();
+    let moved =
+        "UID:a\r\nSUMMARY:Moved\r\nRECURRENCE-ID:20261225T100000\r\nDTSTART:20261224T100000";
+    let off = "UID:a\r\nSTATUS:CANCELLED\r\nRECURRENCE-ID:20270101T100000\r\n\
+               DTSTART:20270101T100000";
+    let weekly = "UID:a\r\nSUMMARY:Class\r\nDTSTART:20261218T100000\r\nRRULE:FREQ=WEEKLY";
+    let first = event(moved) + &event(off) + &event(weekly);
+    import(&mut d, "a.ics", &file(&first));
+    assert!(d.sees("Added 2 events") && d.sees("Everything in the file is there."));
+    let right = |d: &Desk| {
+        let all = tell(d);
+        assert!(all.contains("Thursday 24 December 2026, 1 event"), "{all}");
+        assert!(!all.contains("Friday 25 December 2026, 1 event"), "{all}");
+        assert!(!all.contains("Friday 1 January 2027, 1 event"), "{all}");
+        assert!(all.contains("Friday 8 January 2027, 1 event"), "{all}");
+    };
+    right(&d);
+    // The other way round it comes to the same.
+    let mut other = calendar();
+    let last = event(weekly) + &event(off) + &event(moved);
+    import(&mut other, "a.ics", &file(&last));
+    assert!(other.sees("Added 2 events"));
+    right(&other);
+    import(&mut other, "b.ics", &file(&first));
+    assert!(other.sees("Added 0 events"));
+    right(&other);
+}
+
+#[test]
+fn an_unknown_time_zone_of_the_pc_is_said() {
+    let summer = file(&event("SUMMARY:Call\r\nDTSTART:20270701T100000Z"));
+    let mut d = calendar();
+    import(&mut d, "a.ics", &summer);
+    // It takes more than one line, and all of them can be read.
+    let all = script::read_out(d.look_at()).replace(" | ", " ");
+    assert!(all.contains("Times may be an hour off: choose your city in Settings."), "{all}");
+    let mut d = calendar();
+    let city = CITIES.iter().position(|c| c.name.bytes() == b"Amsterdam").unwrap();
+    d.habits.zone = city as u32 + 1;
+    import(&mut d, "a.ics", &summer);
+    assert!(d.sees("Everything in the file is there.") && !d.sees("an hour off"));
+    d.press("Today");
+    for _ in 0..7 {
+        d.key(key::PAGE_DOWN);
+    }
+    assert!(d.sees("12:00 Call"), "ten o'clock in UTC is noon there in summer");
+}
+
+/// In the smallest window a day has no room for words, but it must not look empty.
+#[test]
+fn a_small_month_still_shows_where_the_events_are() {
+    let mut d = calendar();
+    let slot = d.active;
+    let area = d.area(slot);
+    d.drag((area.right() - 2, area.bottom() - 2), (area.x + 5, area.y + 5));
+    let marks = |d: &mut Desk| {
+        let colour = d.look.accent();
+        let list = d.look_at();
+        let shapes = &list.shapes[..list.count as usize];
+        let is_dot = |a: [f32; 4]| a[2] - a[0] == 6.0 && a[3] - a[1] == 6.0;
+        shapes.iter().filter(|s| s.colour == colour && is_dot(s.area)).count()
+    };
+    assert_eq!(marks(&mut d), 0);
+    for (title, dots) in [("One", 1), ("Two", 2), ("Three", 3), ("Four", 3)] {
+        add(&mut d, title);
+        assert!(!d.sees("07:00"), "there is no room for it");
+        assert_eq!(marks(&mut d), dots);
+    }
 }
 
 #[test]

@@ -147,9 +147,14 @@ fn bad_files_are_refused() {
     ];
     open(&mut d, &files);
     assert!(d.sees("3 left out. ../out.txt: "), "{}", tell(&d));
+    // It starts at the left, and the reason can be read to its end.
+    assert!(tell(&d).contains("note: 3 left out."), "{}", tell(&d));
+    let cut = |d: &mut Desk| common::script::read_out(d.look_at()).contains('\u{2026}');
+    assert!(!cut(&mut d));
     d.press("Unpack all");
     finish(&mut d);
     assert!(d.sees("Unpacked 1 file to the folder box. 3 left out."), "{}", tell(&d));
+    assert!(!cut(&mut d));
     for path in ["/Users/me/out.txt", "/Users/out.txt", "/tmp/out.txt", "/out.txt"] {
         assert!(d.file(path).is_none(), "{path}");
     }
@@ -171,7 +176,7 @@ fn bad_files_are_refused() {
     d.press("Unpack all");
     finish(&mut d);
     // Nothing came out, so there is no empty folder either.
-    assert!(d.sees("1 left out. a.txt: "), "{}", tell(&d));
+    assert!(d.sees("Nothing was unpacked. 1 left out. a.txt: "), "{}", tell(&d));
     assert!(!d.sees("Show folder"));
     assert!(d.apps.files.find(ME, Id::TOP, b"/Users/me/wrong").is_err());
 }

@@ -183,6 +183,18 @@ fn new_entries_do_not_move_the_choice() {
 }
 
 /// Far more entries than the log keeps, while somebody looks at it.
+/// In the smallest window too.
+#[test]
+fn an_entry_can_be_read_in_a_low_window() {
+    let mut d = desk(App::Log);
+    let area = d.area(d.active);
+    d.drag((area.right() - 2, area.bottom() - 2), (area.x + 5, area.y + 5));
+    assert!(d.area(d.active).h < 330 && !d.sees("Copy"));
+    d.key(key::DOWN);
+    sees(&mut d, "Copy");
+    assert!(common::tell(&d).contains("Information: "), "{}", common::tell(&d));
+}
+
 #[test]
 fn a_full_log_drops_the_oldest() {
     let mut d = desk(App::Log);
@@ -483,6 +495,39 @@ fn an_account_is_added_promoted_and_deleted() {
     assert_eq!(says(&d), "You cannot remove the account that you are using.");
     d.press("Make ordinary");
     assert_eq!(says(&d), "At least one person has to stay an administrator.");
+}
+
+/// Nobody can sign in as the other administrator, so this cannot be undone.
+#[test]
+fn giving_up_the_own_rights_asks_first() {
+    let mut d = desk(App::Users);
+    commands(&mut d, &["useradd anna", "gpasswd -a anna admins"]);
+    let admin = |d: &Desk| d.apps.files.accounts.is_admin(apps::ME.user);
+    d.press("me");
+    d.press("Make ordinary");
+    sees(&mut d, "Make yourself an ordinary account?");
+    d.key(key::ESCAPE);
+    assert!(admin(&d));
+    // The box in the list of groups does the same.
+    d.press("Groups");
+    let place = apps::part(&d, d.active, 41).area;
+    d.click(common::centre(place));
+    sees(&mut d, "Make yourself an ordinary account?");
+    assert!(admin(&d));
+    d.press("Cancel");
+    assert!(admin(&d));
+    d.press("Accounts");
+    d.press("Make ordinary");
+    d.press("Make ordinary");
+    assert!(!admin(&d));
+    sees(&mut d, "You are an ordinary account");
+    sees(&mut d, "Ordinary account, you");
+    // Somebody else goes without a question.
+    let mut d = desk(App::Users);
+    commands(&mut d, &["useradd anna", "gpasswd -a anna admins"]);
+    d.press("anna");
+    d.press("Make ordinary");
+    sees(&mut d, "Ordinary account");
 }
 
 #[test]

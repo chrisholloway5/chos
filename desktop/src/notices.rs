@@ -62,6 +62,9 @@ impl Notes {
     }
 }
 
+/// The height of a notification at 100%: its title, and three lines that hold the longest text.
+const NOTE_H: i32 = 92;
+
 impl State {
     /// Shows a short message for a while.
     pub fn notice(&mut self, text: &[u8]) {
@@ -116,7 +119,7 @@ impl State {
         let pad = self.px(16);
         if self.notice_app != 0 {
             let w = min(self.px(340), work.w - 2 * pad);
-            let h = self.px(76);
+            let h = self.px(NOTE_H);
             return Rect::new(work.right() - pad - w, work.bottom() - pad - h, w, h);
         }
         let wide = self.metrics.width(self.scale(), self.notice.bytes()) + 2 * pad;
@@ -213,12 +216,12 @@ impl State {
     }
 
     fn notes_rows(&self) -> i32 {
-        max(self.notes_space().h / self.px(76), 1)
+        max(self.notes_space().h / self.px(NOTE_H), 1)
     }
 
     /// Empty if it has been scrolled out of sight.
     pub fn note_row(&self, number: u32) -> Rect {
-        let (space, h) = (self.notes_space(), self.px(76));
+        let (space, h) = (self.notes_space(), self.px(NOTE_H));
         let row = number as i32 - self.list_first as i32;
         if row < 0 || row >= self.notes_rows() {
             return Rect::default();

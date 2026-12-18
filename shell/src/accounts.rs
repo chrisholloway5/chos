@@ -308,7 +308,7 @@ impl Accounts {
 
     /// True if nobody else could manage the PC. `root` does not count, because nobody can
     /// sign in as that.
-    fn is_last_admin(&self, row: usize) -> bool {
+    pub fn is_last_admin(&self, row: usize) -> bool {
         if !self.is_admin(self.users[row].number) {
             return false;
         }

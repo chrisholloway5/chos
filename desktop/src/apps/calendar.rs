@@ -96,8 +96,16 @@ pub struct State {
     added: u32,
     again: u32,
     no_room: u32,
+    /// Days on which a repeating event does not happen, although the file did not come to that
+    /// event yet: its key, and the day.
+    early_keys: [u64; AHEAD],
+    early_days: [u32; AHEAD],
+    early_count: u32,
     reader: Reader,
 }
+
+/// The most of those days.
+const AHEAD: usize = 64;
 
 pub type Memory = State;
 
@@ -1400,12 +1408,14 @@ fn begin_to_read(state: &mut Desktop, file: Id) {
     me.added = 0;
     me.again = 0;
     me.no_room = 0;
+    me.early_count = 0;
     me.reader.start();
 }
 
 /// Reads the next piece of the file.
 fn read_on(state: &mut Desktop) {
-    let here = Here { now: state.apps.system.now, zone: state.apps.system.zone };
+    let system = &state.apps.system;
+    let here = Here { now: system.now, zone: system.zone, choice: state.habits.zone };
     let apps = &mut state.apps;
     let me = &mut apps.calendar;
     let mut piece = [0u8; PIECE];
@@ -1418,7 +1428,7 @@ fn read_on(state: &mut Desktop) {
             return state.notice(error.text());
         }
     };
-    let mut found = Found { event: Event::new(), instead: 0 };
+    let mut found = Found::NONE;
     let mut i = 0;
     while i < len {
         if me.reader.push(piece[i], here, &mut found) {
@@ -1449,15 +1459,19 @@ impl State {
         let mut event = found.event;
         if found.instead != 0 {
             // It takes the place of one day of another event, which has the same key.
-            let key = event.key;
+            self.leave_out(event.key, found.instead - 1);
+            event.key ^= ics::make_key(&[], found.instead as u64);
+        } else {
             let mut i = 0;
-            while i < self.count as usize {
-                if self.events[i].key == key {
-                    self.events[i].skip(found.instead - 1);
+            while i < self.early_count as usize {
+                if self.early_keys[i] == event.key && !event.skip(self.early_days[i]) {
+                    self.reader.partly += 1;
                 }
                 i += 1;
             }
-            event.key = key ^ ics::make_key(&[], found.instead as u64);
+        }
+        if found.gone != 0 {
+            return;
         }
         let mut i = 0;
         while i < self.count as usize {
@@ -1474,6 +1488,29 @@ impl State {
         self.events[self.count as usize] = event;
         self.count += 1;
         self.added += 1;
+    }
+
+    /// The event with this key does not happen on this day. It may still be further on in the
+    /// file, because nothing says which of them comes first.
+    fn leave_out(&mut self, key: u64, day: u32) {
+        let mut i = 0;
+        while i < self.count as usize {
+            if self.events[i].key == key {
+                if !self.events[i].skip(day) {
+                    self.reader.partly += 1;
+                }
+                return;
+            }
+            i += 1;
+        }
+        let at = self.early_count as usize;
+        if at == AHEAD {
+            self.reader.partly += 1;
+            return;
+        }
+        self.early_keys[at] = key;
+        self.early_days[at] = day;
+        self.early_count += 1;
     }
 }
 
@@ -1506,6 +1543,9 @@ fn report(state: &mut Desktop, first: &[u8]) {
         i += 1;
     }
     text.add(if any { b"." } else { b"Everything in the file is there." });
+    if me.reader.unsure > 0 {
+        text.add(b" Times may be an hour off: choose your city in Settings.");
+    }
     state.notify(App::Calendar, title.bytes(), text.bytes());
 }
 
@@ -1522,6 +1562,13 @@ const HOUR_H: i32 = 44;
 const CHIP_H: i32 = 20;
 /// The line with the number of a day.
 const NUMBER: i32 = 24;
+/// The most dots for events next to it, if there is no room for lines.
+const DOTS: i32 = 3;
+
+/// How many lines for events there are in a day of the month.
+fn lines_in(scale: Scale, cell: Rect) -> i32 {
+    max(cell.h - scale.px(NUMBER + 2), 0) / scale.px(CHIP_H + 2)
+}
 
 fn row(scale: Scale, body: Rect, number: i32) -> Rect {
     let y = body.y + scale.px(if number == 0 { 10 } else { 50 });
@@ -1636,7 +1683,7 @@ fn chips(state: &Desktop, slot: u32, body: Rect, each: &mut impl FnMut(u32, u32,
             let cell = cell(scale, body, me, d);
             let top = scale.px(NUMBER);
             let area = Rect { y: cell.y + top, h: cell.h - top - scale.px(2), ..cell };
-            (area, max(area.h / line, 0) as u32, shown, total)
+            (area, lines_in(scale, cell) as u32, shown, total)
         } else {
             let h = lines * line;
             let area = Rect { y: grid.y - h - scale.px(3), h, ..column(scale, grid, me, d) };
@@ -2349,7 +2396,26 @@ fn draw_month(state: &Desktop, body: Rect, p: &mut Painter) {
             let colour = if inside { ink } else { fade(quiet, 70) };
             p.text(Face::Body, place, Align::Left, text.bytes(), colour);
         }
+        draw_dots(me, area, d, count, p);
         d += 1;
+    }
+}
+
+/// In a small window there is no room for the words of an event, so a dot for each of them
+/// stands next to the number of the day. The day itself then shows what they are.
+fn draw_dots(me: &State, cell: Rect, d: u32, count: u32, p: &mut Painter) {
+    if lines_in(p.scale, cell) > 0 {
+        return;
+    }
+    let (dot, from) = (p.px(6), d * (SEEN as u32 / count));
+    let most = min(me.shown[d as usize] as i32, DOTS);
+    let mut i = 0;
+    while i < most {
+        let seen = &me.seen[(from + i as u32) as usize];
+        let colour = p.look.accent_number(me.events[seen.event as usize].colour);
+        let x = cell.right() - p.px(6) - (most - i) * (dot + p.px(2));
+        p.fill(Rect::new(x, cell.y + p.px(10), dot, dot), dot / 2, colour);
+        i += 1;
     }
 }
 

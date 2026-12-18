@@ -100,7 +100,7 @@ impl Program for This {
 
     fn parts(state: &Desktop, slot: u32, body: Rect, ui: &mut Ui) {
         let scale = state.scale();
-        let plan = plan(scale, body);
+        let plan = plan(state, body);
         controls(state, &plan, ui);
         let find = Part::new(Widget::Field, FIND, plan.find).with(OWN);
         ui.add_with(find, b"Search in the log", state.apps.log.find.bytes());
@@ -172,7 +172,7 @@ impl Program for This {
 
     fn view(state: &Desktop, _slot: u32, body: Rect) -> Rect {
         let scale = state.scale();
-        table::list(scale, plan(scale, body).table)
+        table::list(scale, plan(state, body).table)
     }
 
     fn height(state: &Desktop, _slot: u32) -> i32 {
@@ -180,7 +180,7 @@ impl Program for This {
     }
 
     fn is_text(state: &Desktop, slot: u32, x: i32, y: i32) -> bool {
-        plan(state.scale(), state.body(slot)).find.contains(x, y)
+        plan(state, state.body(slot)).find.contains(x, y)
     }
 
     fn is_busy(state: &Desktop, _slot: u32) -> bool {
@@ -539,16 +539,19 @@ struct Plan {
     source: Rect,
     find: Rect,
     table: Rect,
-    /// Empty in a low window.
+    /// Empty in a low window without a chosen entry.
     details: Rect,
 }
 
-fn plan(scale: Scale, body: Rect) -> Plan {
+/// In a low window there is only room to read an entry once one is chosen.
+fn plan(state: &Desktop, body: Rect) -> Plan {
+    let scale = state.scale();
     let (pad, gap) = (scale.px(16), scale.px(8));
     let top = scale.px(56);
     let row = Rect::new(body.x + pad, body.y + scale.px(12), body.w - 2 * pad, scale.px(32));
     let w = min(scale.px(190), (row.w - 2 * gap) / 3);
-    let details = if body.h >= scale.px(330) { scale.px(96) } else { 0 };
+    let roomy = body.h >= scale.px(330) || chosen(state).is_some();
+    let details = if roomy { scale.px(96) } else { 0 };
     let find = row.x + 2 * (w + gap);
     Plan {
         level: Rect { w, ..row },
@@ -589,7 +592,7 @@ fn controls(state: &Desktop, plan: &Plan, ui: &mut Ui) {
 
 fn draw(state: &Desktop, slot: u32, body: Rect, p: &mut Painter) {
     let me = &state.apps.log;
-    let plan = plan(p.scale, body);
+    let plan = plan(state, body);
     let pressed = state.pressed_in(slot);
     controls(state, &plan, &mut Ui::paint(p, pressed));
     form::draw(state, slot, FIND, &me.find, plan.find, words!("Search in the log"), p);

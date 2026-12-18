@@ -528,7 +528,9 @@ fn say_size(state: &Desktop, id: Id, out: &mut Line) {
     let me = &state.apps.storage;
     let inside = me.inside[id.number() as usize];
     if inside == 0 {
-        return out.add(b"Empty");
+        // A folder may still have folders in it.
+        let folder = state.apps.files.is_folder(id);
+        return out.add(if folder { b"No files".as_slice() } else { b"Empty" });
     }
     amount(me.bytes_in(id) as u64, out);
     if state.apps.files.is_folder(id) {

@@ -91,12 +91,31 @@ fn nonsense_in_the_file_is_passed_over_and_said_so() {
     }
     d.open_app(App::Options);
     assert!(d.sees(&format!("Line {} of the file makes no sense", lines + 1)));
+    // What was typed stays there to be put right, until a setting changes. Then the line that
+    // the message is about is another one, or none at all.
+    assert!(file(&d).contains("theme = sideways\n"));
+    let on = d.look.dark;
+    d.click(centre(d.theme_button()));
+    d.click(centre(d.theme_button()));
+    assert_eq!(d.look.dark, on);
+    let text = file(&d);
+    assert!(!text.contains("sideways") && text.contains("speed = 9\n"), "{text}");
+    let at = text.lines().position(|line| line == "speed = 9").unwrap() + 1;
+    assert!(d.sees(&format!("Line {at} of the file makes no sense")));
+    write(&mut d, "echo 'wheel-speed = 9000' > .config/settings.txt");
+    d.click(centre(d.theme_button()));
+    d.click(centre(d.theme_button()));
+    d.open_app(App::Options);
+    assert!(!d.sees("makes no sense"), "{}", file(&d));
     // A file that is too long to be ours is neither read nor written.
     write(&mut d, "echo 'theme = light' > .config/settings.txt");
     assert_eq!(d.look.dark, 0);
     for _ in 0..7 {
         write(&mut d, "cat .config/settings.txt .config/settings.txt > more.txt");
         write(&mut d, "cat more.txt more.txt > .config/settings.txt");
+    }
+    while chos_desktop::apps::is_busy(&d) {
+        d.wait(10);
     }
     let long = d.file(FILE).unwrap();
     assert!(long.len() > 4096);

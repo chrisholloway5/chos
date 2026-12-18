@@ -297,3 +297,30 @@ fn a_file_can_be_chosen_and_hung_on_the_wall() {
     assert_eq!((0..16).filter(|&i| d.picture(i).w > 0).count(), 2);
     d.go(centre(d.bar()));
 }
+
+#[test]
+fn with_one_picture_there_is_nowhere_to_go() {
+    let mut d = Desk::new(1600, 900);
+    d.wait(1);
+    add(&mut d, "a.png", &picture(40, 20, 1));
+    add(&mut d, "notes.txt", b"no picture");
+    d.open_app(App::Photos);
+    settle(&mut d);
+    assert!(d.sees("1 of 1"));
+    let off = |d: &Desk| {
+        let all = common::tell(d);
+        all.contains("button: Previous picture, not available now")
+            && all.contains("button: Next picture, not available now")
+    };
+    assert!(off(&d), "{}", common::tell(&d));
+    // The keyboard says why, and does not ask about the turned picture for nothing.
+    d.key(b'R' as u32);
+    settle(&mut d);
+    d.key(key::RIGHT);
+    settle(&mut d);
+    assert!(d.sees("There is no other picture in this folder."));
+    assert!(!d.sees("Don't save") && d.sees("*a.png - Photos"));
+    add(&mut d, "b.png", &picture(8, 8, 2));
+    d.wait(10);
+    assert!(!off(&d));
+}
