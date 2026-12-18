@@ -61,8 +61,7 @@ fn facts(library: Option<&Library>) -> Vec<Event> {
     let driver = library.and_then(Library::driver).unwrap_or_default();
     let threads = std::thread::available_parallelism().ok().map(|n| n.get() as u64);
     let memory = kib(&read("/proc/meminfo"), "MemTotal");
-    let mut events =
-        vec![number(machine::THREADS, threads), number(machine::MEMORY, memory)];
+    let mut events = vec![number(machine::THREADS, threads), number(machine::MEMORY, memory)];
     for (which, text) in [
         (machine::PROCESSOR_NAME, processor),
         (machine::SYSTEM_NAME, system),
