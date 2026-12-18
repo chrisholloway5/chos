@@ -200,15 +200,15 @@ impl<const F: usize> Disk<F> {
         let mut waiting = 0;
         for i in 0..self.scrub.count as usize {
             let Probe { addr, check, level, mapped, .. } = self.scrub.list[i];
-            for copy in 0..copies(&addr) {
-                if self.probe(addr[copy], &check, level)? == NONE {
+            for &one in &addr[..copies(&addr)] {
+                if self.probe(one, &check, level)? == NONE {
                     waiting += 1;
                 }
             }
-            if mapped != 0 {
-                if let Err(Error::Later) = self.map_frame(0, addr[0] / REGION) {
-                    waiting += 1;
-                }
+            if mapped != 0
+                && let Err(Error::Later) = self.map_frame(0, addr[0] / REGION)
+            {
+                waiting += 1;
             }
         }
         if waiting > 0 {

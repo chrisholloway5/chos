@@ -300,7 +300,7 @@ pub fn visit<const F: usize>(drive: Drive, random: &mut Random, harm: &mut Harm)
             2 => machine.call(|disk| disk.read_ahead(id, offset, 4 << 20)),
             3 | 4 => machine.call(|disk| disk.write(who, id, offset, &out[..size])),
             5 => machine.call(|disk| disk.cut_to(who, id, offset)),
-            6 => machine.call(|disk| disk.grow_to(who, id, offset + 1 << 20)),
+            6 => machine.call(|disk| disk.grow_to(who, id, (offset + 1) << 20)),
             7 => machine.call(|disk| disk.remove(who, id)),
             8 => machine.call(|disk| disk.remove_tree(who, id)),
             9 | 10 => machine.call(|disk| disk.copy_tree(who, id, other, new)).map(|_| ()),

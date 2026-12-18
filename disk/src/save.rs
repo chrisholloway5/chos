@@ -313,8 +313,8 @@ impl<const F: usize> Disk<F> {
             }
             Kind::Head => {
                 self.sealing -= 1;
-                for i in 0..4 {
-                    self.blocks[frame as usize].words[SUM_AT + i] = sum[i];
+                for (i, word) in sum.iter().enumerate() {
+                    self.blocks[frame as usize].words[SUM_AT + i] = *word;
                 }
             }
             _ => self.runs[this.tree as usize].left -= 1,

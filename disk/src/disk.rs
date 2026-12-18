@@ -267,12 +267,7 @@ impl<const F: usize> Disk<F> {
     /// Why it did not open, or why it stopped.
     pub fn trouble(&self) -> Option<Error> {
         let known = [Error::NoFileSystem, Error::TooNew, Error::Stopped, Error::Damaged];
-        for error in known {
-            if self.trouble == error as u32 {
-                return Some(error);
-            }
-        }
-        None
+        known.into_iter().find(|&error| self.trouble == error as u32)
     }
 
     /// The contents of a frame, for a request. Only the drive may use this.

@@ -398,15 +398,16 @@ impl<const F: usize> Disk<F> {
         let root = self.head.roots[BOOKS];
         let dead = self.seek(&root, &dead_key(number, 0))?;
         self.have_room(40)?;
-        if let Some(found) = dead {
-            if found.item.kind == kind::DEAD && found.item.id == number {
-                let serial = found.item.at;
-                self.look(BOOKS, &dead_key(number, serial))?;
-                self.enter();
-                self.take_out(BOOKS, &dead_key(number, serial))?;
-                self.leave();
-                return Ok(1);
-            }
+        if let Some(found) = dead
+            && found.item.kind == kind::DEAD
+            && found.item.id == number
+        {
+            let serial = found.item.at;
+            self.look(BOOKS, &dead_key(number, serial))?;
+            self.enter();
+            self.take_out(BOOKS, &dead_key(number, serial))?;
+            self.leave();
+            return Ok(1);
         }
         let Some(found) = self.get(BOOKS, &snap_key(number))? else { return Ok(0) };
         let root = Pointer::load(&self.blocks[found.frame as usize], found.item.value);

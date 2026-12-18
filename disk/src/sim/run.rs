@@ -237,10 +237,8 @@ impl<const F: usize> Runner<F> {
             return;
         }
         let changed = self.machine.disk.changes() != before;
-        if changed {
-            if let Some(model) = self.going_back.take() {
-                self.model = model;
-            }
+        if changed && let Some(model) = self.going_back.take() {
+            self.model = model;
         }
         let began = !saving && self.machine.disk.is_saving();
         self.tally.saves += began as u64;

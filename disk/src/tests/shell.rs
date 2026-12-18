@@ -174,13 +174,13 @@ impl Pair {
                 (disk.call(|disk| disk.cut_to(who, id, number)), expected)
             }
             7 | 8 => {
-                let replace = number % 2 == 0;
+                let replace = number.is_multiple_of(2);
                 let expected = tree.move_to(whom, its, there, name, replace);
                 (disk.call(|disk| disk.move_to(who, id, to, name, replace)), expected)
             }
             9 => {
                 let mode = self.random.below(0o1100) as u32;
-                let mode = if number % 3 == 0 { mode } else { mode | 0o700 };
+                let mode = if number.is_multiple_of(3) { mode } else { mode | 0o700 };
                 let expected = tree.set_mode(whom, its, mode);
                 (disk.call(|disk| disk.set_mode(who, id, mode)), expected)
             }
@@ -246,7 +246,7 @@ impl Pair {
                 assert_eq!(place.name(&path), expected.name(&path));
                 assert_eq!(place.slash, expected.slash);
                 for pair in [(place.folder, expected.folder), (place.found, expected.found)] {
-                    let found = self.ids.iter().any(|known| *known == pair);
+                    let found = self.ids.contains(&pair);
                     assert!(found, "{pair:?} in {:?}", String::from_utf8_lossy(&path));
                 }
             }
