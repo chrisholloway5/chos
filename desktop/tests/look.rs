@@ -373,7 +373,7 @@ fn the_head_of_a_column_is_right_above_its_words() {
         d.start_services();
         d.open_app(app);
         let list = d.look_at();
-        let (heads, words) = (begins(&list, head), begins(&list, word));
+        let (heads, words) = (begins(list, head), begins(list, word));
         assert!(!heads.is_empty() && !words.is_empty(), "{app:?}: {heads:?} {words:?}");
         assert_eq!(heads[0], words[0], "{app:?}");
     }
