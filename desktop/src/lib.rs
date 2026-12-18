@@ -32,6 +32,7 @@ pub mod layout;
 pub mod list;
 pub mod listing;
 pub mod lists;
+pub mod machine;
 pub mod metrics;
 pub mod notices;
 pub mod parts;

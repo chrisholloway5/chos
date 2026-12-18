@@ -86,6 +86,10 @@ kinds! {
     /// The picture of the screen that was asked for is ready. The processor sends this right
     /// after a frame that had `wants_screen` set.
     Captured = 15,
+    /// A number about the PC outside: `code` says which one, see [`crate::machine`].
+    Machine = 16,
+    /// Eight letters about it.
+    MachineText = 17,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,6 +2,7 @@
 //! fetches the finished picture. It knows nothing about windows or buttons.
 
 use std::error::Error;
+use std::ffi::CStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,7 @@ use chos_abi::ring::{Ring, SendError, Sender};
 use chos_desktop::event::{Event, Kind};
 use chos_desktop::font;
 use chos_desktop::list::{Bin, List, tiles};
+use chos_desktop::machine;
 use chos_desktop::state::{NAME, SCREEN_MAX, State};
 use cuda_core::{CudaContext, CudaStream, DeviceBuffer, LaunchConfig, PinnedHostBuffer, sys};
 
@@ -38,6 +40,10 @@ pub struct Card {
     pub last: Duration,
     pub name: String,
     pub memory_mib: u32,
+    /// Where the card is in the PC, such as `0000:01:00.0`. Empty if that is not known.
+    pub place: String,
+    /// How many groups of cores it has.
+    units: Option<u64>,
 }
 
 /// How long the parts of one frame took.
@@ -62,6 +68,18 @@ impl Card {
         let mut bytes = 0;
         // SAFETY: `bytes` is a valid place for the answer.
         let failed = unsafe { sys::cuDeviceTotalMem_v2(&mut bytes, context.cu_device()) };
+        let mut place = [0u8; 32];
+        // SAFETY: it is told how much room there is for the answer.
+        let no_place = unsafe {
+            let at = place.as_mut_ptr().cast();
+            sys::cuDeviceGetPCIBusId(at, place.len() as i32, context.cu_device())
+        };
+        let place = CStr::from_bytes_until_nul(&place).ok().filter(|_| no_place == 0);
+        let mut units = 0;
+        /// `CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT` in NVIDIA's `cuda.h`.
+        const UNITS: u32 = 16;
+        // SAFETY: `units` is a valid place for the answer.
+        let no_units = unsafe { sys::cuDeviceGetAttribute(&mut units, UNITS, context.cu_device()) };
         let mut card = Card {
             module,
             input: PinnedHostBuffer::zeroed(&context, size_of::<Ring>())?,
@@ -79,6 +97,8 @@ impl Card {
             last: Duration::ZERO,
             name: context.device_name()?,
             memory_mib: if failed == 0 { (bytes >> 20) as u32 } else { 0 },
+            place: place.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+            units: if no_units == 0 { Some(units as u64) } else { None },
         };
         assert!(card.input.as_ptr().cast::<Ring>().is_aligned());
         assert!(card.note.as_ptr().cast::<Note>().is_aligned());
@@ -103,6 +123,7 @@ impl Card {
         let mut events = vec![
             Event::new(Kind::CardMemory, self.memory_mib, 0, 0),
             Event::new(Kind::OurMemory, ours.div_ceil(1024) as u32, 0, 0),
+            machine::number_event(machine::UNITS, self.units.unwrap_or(machine::UNKNOWN)),
         ];
         let name = &self.name.as_bytes()[..self.name.len().min(NAME)];
         for (i, part) in name.chunks(8).enumerate() {

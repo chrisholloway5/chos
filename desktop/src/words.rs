@@ -47,13 +47,15 @@ pub fn amount<const N: usize>(bytes: u64, out: &mut Text<N>) {
         out.add(b" KB");
         return;
     }
-    let tenths = (bytes * 10 + MB / 2) / MB;
+    let large = bytes >= 1024 * MB;
+    let unit = if large { 1024 * MB } else { MB };
+    let tenths = (bytes * 10 + unit / 2) / unit;
     out.number(tenths / 10);
     if !tenths.is_multiple_of(10) {
         out.push(b'.');
         out.number(tenths % 10);
     }
-    out.add(b" MB");
+    out.add(if large { b" GB" } else { b" MB" });
 }
 
 #[cfg(test)]
@@ -73,5 +75,8 @@ mod tests {
         assert_eq!(say(1024 * 1024), "1 MB");
         assert_eq!(say(1024 * 1536), "1.5 MB");
         assert_eq!(say(128 * 1024 * 1024), "128 MB");
+        assert_eq!(say(1023 * 1024 * 1024), "1023 MB");
+        assert_eq!(say(1024 * 1024 * 1024), "1 GB");
+        assert_eq!(say(36_943_528 * 1024), "35.2 GB");
     }
 }
