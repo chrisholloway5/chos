@@ -1,6 +1,6 @@
 # Default programs
 
-What comes with chos, so it is useful from the first start. A program is ticked only once it works and has passed its tests.
+What comes with chos, so it is useful from the first start. A program is ticked only once it works and has passed its tests. What people still miss in them is in [what is still missing](missing.md).
 
 ![Calendar, Clock, a sticky note and Calculator](images/programs-everyday.png)
 

@@ -215,6 +215,7 @@ A frozen GPU can't restart itself, so the helper watches for a heartbeat.
 - [x] Taskbar, start menu, window snapping, Alt+Tab and settings, drawn by the GPU
 - [x] File manager, terminal, text editor, calculator and task manager
 - [x] The second set of [programs](docs/programs.md): 23 more, such as Paint, Photos, Calendar, Security and Services
+- [ ] What people still miss from Windows and Linux: 192 things that can be built now, in 21 parts ([missing.md](docs/missing.md))
 - [ ] The programs and tools that wait for real hardware
 - [x] A text description for everything on screen
 - [ ] A screen reader that reads it aloud

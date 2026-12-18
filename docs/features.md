@@ -13,6 +13,8 @@ Some things [can't be done at all](#what-cant-be-done), and many everyday featur
 
 The [roadmap](../roadmap.md#chos-roadmap) lists what is built and what is missing. In short: the desktop and its first programs run on the GPU in a window, and the other parts work in virtual PCs. They are not joined into one system yet. Everything else on this page is planned.
 
+What can be built next, and what has to wait for hardware, is in [what is still missing](missing.md).
+
 ## How to read the tables
 
 - **Built:** we write it.

@@ -352,6 +352,7 @@ The plan is for chos to have its own drive, so you can keep Windows beside it.
 | [Roadmap](roadmap.md) | Every phase, its tests and results, the risks |
 | [Feature list](docs/features.md) | What Windows and Linux can do, and how chos will |
 | [Programs](docs/programs.md) | The programs and tools that come with chos |
+| [What is still missing](docs/missing.md) | What people know from Windows and Linux and don't find in chos yet |
 | [Design rules](docs/design-rules.md) | How Windows and Linux habits become one system |
 | [Best of every system](docs/best-of.md) | Ideas taken from others, and new ones on trial |
 | [How chos starts](docs/boot.md) | The boot loader, signatures and keys |
