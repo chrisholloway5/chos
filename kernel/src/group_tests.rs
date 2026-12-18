@@ -315,6 +315,39 @@ fn a_request_to_another_group_gives_up_when_its_time_is_over() {
     panic!("no answer");
 }
 
+/// Found by the nightly test on GitHub: the answer came only at the next look, up to 1 ms
+/// later.
+#[test]
+fn a_handle_cancelled_while_another_group_is_asked_is_noticed_at_once() {
+    let mut town = Town::new(2);
+    let to_one = town.introduce((1, 0), 0);
+    town.call(0, Call::ChannelOpen, to_one, [3, 0, 0]).unwrap();
+    let far = town.gift(1, 0);
+    // A copy, because the channel itself has to stay open.
+    let copy = town.call(1, Call::HandleNarrow, far, [0, 0, 3]).unwrap().0;
+    let mut request = Message::new(1000, Call::ChannelReceive as u32, [0; 3]);
+    request.handle = copy;
+    assert_eq!(town.ask(1, 0, &request), None);
+    // The other group says "not yet", and that is still on its way.
+    town.turn(1);
+    town.turn(0);
+    let mut close = Message::new(1001, Call::HandleClose as u32, [0; 3]);
+    close.handle = copy;
+    assert_eq!(town.ask(1, 0, &close).unwrap().code, Status::Ok as u32);
+    let mut replies = [Sealed::EMPTY];
+    let mut look = |town: &mut Town| {
+        let (kernel, run) = (&mut town.kernels[1], &mut town.runs[1]);
+        (kernel.answer(run, 0, 4, &[], &mut replies).replies == 1).then(|| replies[0].message)
+    };
+    assert_eq!(look(&mut town), None, "the question is still out");
+    assert_eq!(town.kernels[1].due(0), 0);
+    town.turns(1);
+    // The clock stands still, so nothing else would make the kernel look.
+    assert_eq!(town.kernels[1].due(0), 1, "nobody looks at it");
+    let reply = look(&mut town).unwrap();
+    assert_eq!((reply.id, reply.code), (1000, Status::StaleHandle as u32));
+}
+
 #[test]
 fn a_letter_is_taken_whole_or_not_at_all() {
     let mut town = Town::new(2);

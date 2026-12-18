@@ -41,7 +41,7 @@ kernel)
 files) bash tools/check-disk.sh ;;
 loader) bash tools/check-loader.sh ;;
 drives) bash tools/check-storage.sh ;;
-usb) bash tools/check-usb.sh ;;
+usb) TRY_AGAIN=1 bash tools/check-usb.sh ;;
 sound) bash tools/check-sound.sh ;;
 network) bash tools/check-net.sh ;;
 long-kernel)

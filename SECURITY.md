@@ -32,7 +32,7 @@ Gaps that [trust.md](docs/trust.md) already lists are known. A way to close one 
 
 ## How we look ourselves
 
-- **On GitHub:** secret scanning is on. Set up, but not run yet on 18 December 2026: code scanning with each change and every week, and a search for known holes and mistakes in our scripts with each change and every night.
+- **On GitHub:** secret scanning is on. Code scanning runs with each change and every week. A search for known holes and mistakes in our scripts runs with each change and every night.
 - **In our tests:** a million random answers from each kind of device, a million damaged OS headers, harmful drives, and bugs put in on purpose to see that the tests notice.
 
 None of this replaces a review by outside experts. There hasn't been one.

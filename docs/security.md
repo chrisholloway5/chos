@@ -101,10 +101,10 @@ The keys of the queues and the numbers of network connections must be numbers no
 
 - **Fixed versions.** Every Rust package we use is written down with its exact version and hash, in the `Cargo.lock` files. The compilers, NVIDIA's tools and the virtual PCs are not: they come from their makers, and we trust those. The tools we download for checking must have the right hash.
 - **Few sources.** Only crates.io and NVIDIA's `cuda-rust`. Anything else fails the check. So does a licence nobody has looked at.
-- **Known holes** are looked up at every change and every night, once GitHub runs our checks. On 18 December 2026 none had run yet: see [github.md](github.md#when-a-check-fails).
+- **Known holes** are looked up at every change and every night. What to do when one is found is in [github.md](github.md#when-a-check-fails).
 - **Passwords and keys** are looked for in every version of every file, and GitHub refuses an upload that holds one it knows.
 - **Builds that can be repeated.** The loader and the signing tool come out the same in any folder at any time, so anyone can compare. We tested it on one PC only, and `tools/check-repeatable.sh` has to be started by hand. The desktop doesn't yet: see [boot.md](boot.md#testing-it).
-- **History can't be rewritten** on `main`.
+- **Only what passed the checks gets into `main`,** and its history can't be rewritten. Only the owner can switch those rules off.
 
 ## The signing keys
 

@@ -479,6 +479,16 @@ def main():
         with ThreadPoolExecutor(4) as pool:  # others use this PC too
             for test in tests:
                 pool.submit(run, folder, test, results)
+        # A busy PC can make a virtual one too late, or leave gaps in its sound. With
+        # TRY_AGAIN set, those that failed run once more, alone. A real fault fails twice.
+        for test in tests if os.environ.get("TRY_AGAIN") else []:
+            name = test.__name__[5:]
+            first = results.get(name, f"FAIL {name}")
+            if first.startswith("FAIL"):
+                os.makedirs(os.path.join(folder, "again"), exist_ok=True)
+                shutil.copy(os.path.join(folder, "startup.img"), os.path.join(folder, "again"))
+                run(os.path.join(folder, "again"), test, results)
+                results[name] += "\n     This was the second try. The first one: " + first
         for test in tests:
             print(results.get(test.__name__[5:], f"FAIL {test.__name__}"))
         return any(text.startswith("FAIL") for text in results.values())

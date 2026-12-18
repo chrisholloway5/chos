@@ -12,7 +12,7 @@
 
 1. Make a branch, and open a pull request to `main`.
 2. GitHub checks it. **It has no graphics card,** so also run `./check.sh` on a PC that has one, if the change can affect what runs there.
-3. When all checks pass, the owner decides whether to merge it. GitHub doesn't enforce the checks yet. Nobody can delete `main` or replace its history.
+3. When all checks pass, the owner decides whether to merge it. GitHub refuses a change to `main` that hasn't passed them. Nobody can delete `main` or replace its history while that rule is on.
 
 ## Rules for the code
 

@@ -819,7 +819,13 @@ impl Kernel {
             }
             if mail.code == NOT_YET {
                 wait.state = NEW;
-                self.rest(program, which);
+                let handle = wait.request.handle;
+                if self.lookup(program, handle).is_ok() {
+                    self.rest(program, which);
+                } else {
+                    // Cancelled while the question was out. Nobody will tell us that again.
+                    self.mark(program, which);
+                }
                 return;
             }
             wait.state = ANSWERED;

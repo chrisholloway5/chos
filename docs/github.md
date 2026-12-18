@@ -10,7 +10,7 @@ They are in [`.github/workflows`](../.github/workflows), and the results under [
 |---|---|---|
 | **Check** | Each change | Nine groups side by side: parts, desktop, kernel, files, loader, drives, usb, sound and network. "All checks" passes only if every one does |
 | **Long random tests** | Every night | The kernel, the file system and the network for longer, and 100 starts of the loader. **After 60 days without any activity here, GitHub switches off everything that runs by the clock.** Switch it on again under Actions |
-| **Security** | Each change, and every night | Passwords in the whole history, known holes and licences in code we use, mistakes in our scripts. The check fails if a pull request brings in code with a known hole. **No check stops a merge by itself:** look at the result first |
+| **Security** | Each change, and every night | Passwords in the whole history, known holes and licences in code we use, mistakes in our scripts. The check fails if a pull request brings in code with a known hole. |
 | **Scorecard** | Each change to `main`, and every week | Compares the project with the advice of the Open Source Security Foundation |
 | **CodeQL** | Each change, and every week | GitHub's own search for holes in the code |
 
@@ -20,7 +20,7 @@ Each group can be run on your own PC too: `tools/check-github.sh kernel`, for ex
 
 | What failed | What to do |
 |---|---|
-| **A group in Check, or a long test** | Open it and read the last lines. Most random tests print a number (seed) that repeats the failure. The 100 starts of the loader don't |
+| **A group in Check, or a long test** | Open it and read the last lines. The virtual PCs in the USB test get a second try, because GitHub's computers are sometimes too slow for sound without gaps. The log says when that happened. Most random tests print a number (seed) that repeats the failure. The 100 starts of the loader don't |
 | **Passwords and keys** | Make the password useless where it was issued. Then remove it |
 | **Known holes** | Change to a version without it. If there is none, read whether it touches us. An exception goes in [`deny.toml`](../deny.toml) with the reason |
 | **Licences** | Read the new one. Add it to `deny.toml` only if it lets us do what we need |
@@ -39,7 +39,7 @@ Each group can be run on your own PC too: `tools/check-github.sh kernel`, for ex
 | Dependabot version updates | On | Suggests newer versions once a month, when they are at least 14 days old. Leaves NVIDIA's `cuda-` packages alone |
 | Secret scanning | On | Looks for passwords and keys of known services |
 | Push protection | On | Refuses an upload that holds one |
-| Code scanning | **Set up, but CodeQL isn't running yet** | Shows what CodeQL and Scorecard find. CodeQL's first run didn't start, and it doesn't try again by itself. The owner has to set it up again under Settings, Advanced Security |
+| Code scanning | On | Shows what CodeQL and Scorecard find. What we judged to be harmless is closed, with the reason. Some of Scorecard's points stay open because we can't or won't change them yet: the project is new, has one owner and no licence, and the tool that made our font file uses a package (`ttf-parser`) that nobody maintains any more. That package is not part of chos |
 | Immutable releases | On | A published version can't be changed afterwards |
 
 **Not available to us:** checking whether a found password still works, and searching for passwords of unknown kinds. GitHub keeps both for paying organisations. Our own scan covers part of the second.
@@ -49,6 +49,7 @@ Each group can be run on your own PC too: `tools/check-github.sh kernel`, for ex
 | Rule | Why |
 |---|---|
 | Nobody can delete `main` or replace its history | What was published stays as it was |
+| A change reaches `main` only after "All checks" and the security scan have passed for it | Nothing broken or unsafe slips in. They can't test the graphics card, so `./check.sh` on our PC still comes first |
 | Version tags (`v…`) can't be moved or deleted | A version always means the same code |
 | Actions may only come from GitHub itself, plus Scorecard | Less code of others that could be tampered with |
 | Each action is named by its exact hash | A changed action is not used by accident. **One gap:** Scorecard's action fetches its program by version number, not by hash |
