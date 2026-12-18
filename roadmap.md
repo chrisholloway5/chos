@@ -234,6 +234,10 @@ The message and capability formats allow for more than one machine from Phase 0,
 
 **Done when:** two PCs finish a job faster than one, and the job still finishes if one is switched off.
 
+### Last step: the wiki
+
+- [ ] A wiki on GitHub, written once all features are done and the system works. Until then, everything is in [`docs`](docs)
+
 ### Side track: CHERI
 
 We found no GPU or desktop processor on sale with CHERI. The OS follows the same rules in software from Phase 2. Separately, we can run that code on [SIMTight](https://github.com/CTSRD-CHERI/SIMTight), a free simulated GPU with real CHERI. Nothing else waits for this.
