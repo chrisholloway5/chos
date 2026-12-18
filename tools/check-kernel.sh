@@ -293,7 +293,7 @@ proofs)
     cargo clippy -q -p chos-kernel --all-targets --features sim -- -D warnings
     timeout 100 cargo test -q -p chos-kernel -p chos-abi
     simulator "$CHOS_BUILD/sim"
-    "$CHOS_BUILD/sim/release/simulate" --seconds "${SECONDS_EACH:-20}"
+    "$CHOS_BUILD/sim/release/simulate" --seconds "${SECONDS_EACH:-20}" --from "${FIRST_SEED:-1}"
     echo PASS
     ;;
 *)

@@ -26,7 +26,7 @@ During Phases 2 to 4 we also trust Windows or Linux and NVIDIA's driver. Phase 5
 | Every message from a program | Copied once, then checked, then used |
 | Everything the GPU writes, as seen by the helper | The same. A hacked GPU must not be able to take over the PC |
 | Drivers and services outside the kernel | Limited to the handles they need, and restarted if they crash |
-| Drives, network and other machines | Contents are checked. Cluster messages are signed and encrypted |
+| Drives, network and other machines | Contents are checked. Cluster messages will be signed and encrypted, from Phase 10 |
 
 ## Known gaps today
 

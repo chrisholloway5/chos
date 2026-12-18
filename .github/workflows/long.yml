@@ -1,6 +1,7 @@
 name: Long random tests
-# The random numbers are new each time, so every night tries something never tried before.
-# A failure prints the number that repeats it.
+# The kernel, the file system and the loader get new random numbers each night. The network
+# always uses the same ones, but many more than the normal check. A failure prints the number
+# that repeats it, except in the loader.
 on:
   schedule:
     - cron: "17 3 * * *"
