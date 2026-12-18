@@ -2,7 +2,7 @@
 //! What each of them must see does not depend on who is quicker, so every reply is checked.
 
 use std::error::Error;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chos_abi::call::{Call, Status};
 use chos_abi::capability::Rights;
@@ -10,6 +10,7 @@ use chos_abi::message::Message;
 use chos_kernel::Limits;
 
 use crate::card::{Card, Setup};
+use crate::layout::Habit;
 use crate::live::{Live, Work};
 use crate::orders::group_of;
 use crate::show;
@@ -18,7 +19,8 @@ const MEMORY: u64 = 1;
 const CHANNEL: u64 = 3;
 const PROGRAM: u64 = 4;
 
-type Answer = Result<Message, Box<dyn Error>>;
+type Failure = Box<dyn Error>;
+type Answer = Result<Message, Failure>;
 
 struct Pair<'a> {
     live: &'a mut Live,
@@ -86,18 +88,80 @@ impl Pair<'_> {
         }
         Ok(())
     }
+
+    /// `a` lends memory to `b`, and takes it back while `b` keeps using it: `b` always has
+    /// eight requests open with that handle. Whatever `b` asks for after `a` has its answer
+    /// must be refused, and nothing may work again once something was refused. Returns how
+    /// many were done and refused.
+    fn race(&mut self, a: usize, b: usize, to_b: u64, label: u64) -> Result<[u64; 2], Failure> {
+        const OPEN: u64 = 8;
+        let read = Rights::READ.bits() as u64;
+        let memory = self.get(a, Call::PageAlloc, 0, [1, 0, 0])?.handle;
+        self.get(a, Call::HandleShare, memory, [to_b, read, label])?;
+        let lent = self.gift(b, label, MEMORY)?;
+        let (mut sent, mut heard, mut last_id) = (0, 0, 0);
+        let (mut asked, mut answered_at) = (0, None);
+        let (mut done, mut refused) = (0, 0);
+        let start = Instant::now();
+        // Not always at the same moment.
+        let patience = 4 + label % 29;
+        while answered_at.is_none_or(|at| heard < at + 2 * OPEN) {
+            while sent < heard + OPEN {
+                // It may have no room for one more handle. Cancelled ones count as well
+                // until they are cleaned up, and that answer comes only after the check.
+                last_id = self.live.post(b, Call::HandleNarrow, lent, [0, 8, read])?;
+                sent += 1;
+            }
+            if asked == 0 && heard >= patience {
+                asked = self.live.post(a, Call::HandleRevoke, memory, [0; 3])?;
+            }
+            if asked != 0
+                && answered_at.is_none()
+                && let Some(reply) = self.live.next_reply(a)?
+            {
+                if reply.id != asked || reply.code != Status::Ok as u32 {
+                    return Err(format!("cancelling was refused: {reply:?}").into());
+                }
+                answered_at = Some(sent);
+            }
+            if let Some(reply) = self.live.next_reply(b)? {
+                heard += 1;
+                let is_refused = reply.code == Status::StaleHandle as u32;
+                let is_late = answered_at.is_some_and(|at| heard > at);
+                let is_in_turn = reply.id == last_id - (sent - heard);
+                let is_sane = is_refused
+                    || reply.code == Status::Ok as u32
+                    || reply.code == Status::NoSpace as u32;
+                if !is_in_turn || !is_sane || !is_refused && (is_late || refused > 0) {
+                    return Err(format!("request {heard}, {answered_at:?}: {reply:?}").into());
+                }
+                refused += is_refused as u64;
+                done += (reply.code == Status::Ok as u32) as u64;
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                return Err("no reply for 5 seconds".into());
+            }
+        }
+        while heard < sent {
+            if self.live.next_reply(b)?.is_some() {
+                heard += 1;
+            }
+        }
+        Ok([done, refused])
+    }
 }
 
 /// Eight programs in four groups. Each deals with the next one, which is in another group.
 pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
     const PROGRAMS: usize = 8;
     const ROUNDS: u64 = 500;
+    const RACES: u64 = 500;
     let setup = Setup { groups: 4, pages: 256, callers: 8, events: false };
     let mut live = Live::new(Card::start(setup)?, 5);
     live.add(limits, PROGRAMS)?;
     live.introduce(true)?;
     // Others are busy at the same time.
-    live.card.add_callers(limits, &[(4, 0); 8])?;
+    live.card.add_callers(limits, &[Habit::asks(4); 8])?;
     let mut pair = Pair { live: &mut live, times: vec![] };
     let mut friends = vec![];
     for program in 0..PROGRAMS {
@@ -128,6 +192,25 @@ pub fn run(limits: &Limits) -> Result<(), Box<dyn Error>> {
     show(
         "one request, many of them to another group",
         times.iter().map(|t| t.as_nanos() as u64).collect(),
+    );
+    let mut pair = Pair { live: &mut live, times: vec![] };
+    let mut sum = [0; 2];
+    for round in 1..=RACES {
+        for (program, &friend) in friends.iter().enumerate() {
+            let next = (program + 1) % PROGRAMS;
+            let label = (ROUNDS + round) << 8 | (round % 29 + program as u64);
+            let [done, refused] = pair.race(program, next, friend, label)?;
+            sum = [sum[0] + done, sum[1] + refused];
+        }
+    }
+    let [done, refused] = sum;
+    if done == 0 || refused == 0 {
+        return Err("the race was no race".into());
+    }
+    println!(
+        "  memory was taken back {} times while another group was using it: {done} uses before, \
+         and all {refused} after it were refused",
+        RACES * PROGRAMS as u64
     );
     live.run(Work::Same(Call::Nop), 10_000, 8)?;
     live.end_all()?;

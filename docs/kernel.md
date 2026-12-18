@@ -40,14 +40,14 @@ A handle from another program arrives in the **inbox**. Kinds are 1 memory, 2 ta
 Requests and replies go through the [sealed queues](formats.md#queues). Each kernel runs on a block of 160 GPU threads, and **only one of them decides**. The others bring and fetch:
 
 1. **96 threads do nothing but look at the queues**, 64 of them at those in the PC's memory and 32 at those in GPU memory. What they find they put on a desk in the block's own memory.
-2. **The deciding thread serves one program per turn** from that desk, so it never waits for far memory there. It takes up to 8 requests from a program that is alone in its group, 2 if the others are quiet, and 1 if others wait.
+2. **The deciding thread serves one program per turn** from that desk, so it never waits for far memory there. It takes up to 8 requests from a program that is alone in its group, and otherwise one. Cleaning up waits while others ask, but for at most 8 turns.
 3. **32 threads write the replies**, whole, straight to where the program reads them.
 
 **Quiet programs go first.** A program that asks, and had nothing more to ask after its last turn, goes before the busy ones. After at most three such early turns comes a regular one, so nobody waits for more than 64 turns.
 
 **Waiting requests are not looked at in every turn.** Whoever changes something, such as sending a message, marks the requests that wait for it. Each waiting request also has a time for its next look, for time limits and for changes in other groups. A busy kernel may put that off for up to 16 microseconds.
 
-**The busy part of the kernel lives in the block's own memory while it runs.** Those 58 KB change all the time, and whatever was written in GPU memory takes 120 nanoseconds to read again, against 20 here. The big tables stay in GPU memory. At the end of every run, all of it is copied back. If the GPU dies in the middle of a run, what that kernel did in this run, 50 milliseconds at most, is lost.
+**The busy part of the kernel lives in the block's own memory while it runs.** Those 58 KB change all the time, and whatever was written in GPU memory takes 120 nanoseconds to read again, against 20 here. The big tables stay in GPU memory. At the end of every run, all of it is copied back. **If the GPU dies in the middle of a run, the state in GPU memory is useless**, because the big tables are newer than the rest. `saved_together` refuses it. The only way on is the last copy of all groups, and whatever was done since then is lost.
 
 ## Many kernels as one
 
@@ -56,7 +56,7 @@ Programs are divided into **groups** of up to 16, and each program's queues lead
 - **Boards.** Each group writes on its board which of the handles it gave away are still alive, and which of its programs are running. Anyone may read it. A handle from another group is checked against these boards at every use.
 - **Mail.** To change something in another group, a kernel sends a letter and the request waits for the answer. The other group checks the handle again before it does the work. A letter can be late or overtaken by another group's, but is never taken half written.
 
-**Where a new program goes:** to the least busy group that has room. The kernels decide this from how much each has worked lately, how many programs it has and how much memory is free. This and introductions happen between two runs of the GPU.
+**Where a new program goes:** to the least busy group that has room. The kernels decide this from how much each has worked lately, how many programs it has and how much memory is free. This and introductions happen between two runs of the GPU. So programs spread evenly, and waits are short as long as there are groups enough: see [Speed](#speed).
 
 **A program cannot move to another group later.** Its handles, channels, tasks and memory are in that group's tables, and copies of its handles in other groups say which group to ask. All of those would have to change at the same moment. So a group whose programs all become busy stays busy until one of them ends.
 
@@ -72,7 +72,7 @@ Programs are divided into **groups** of up to 16, and each program's queues lead
 - A task cannot sleep on a channel that belongs to another group. It is woken at once instead.
 - Each group has its own memory. A full group cannot use the free pages of another.
 - **Memory that was ever lent to another group** is freed only after every running group has finished its turn. A group that stops in the normal way says so, and nobody waits for it until it comes back. After a crash, whoever is certain that none of its threads still runs can say it instead. Until then that memory stays counted towards its owner's limit, so nothing unsafe happens.
-- **All groups must be saved and restored together.** Each kernel, board and mailbox notes the run after which it stopped, so a mixture of copies from different runs can be recognised (`saved_together`). Restoring only one group is not supported.
+- **All groups must be saved and restored together.** Each kernel, board and mailbox notes the run after which it stopped, so a mixture of copies from different runs can be recognised (`saved_together`). The test program checks this before it uses a copy. It can make one only straight after a whole run, not after starting or introducing programs. The pool and the queues carry no such number. Restoring only one group is not supported.
 - A letter that introduces a program names exactly that program. If it has ended and another has its number, the letter does nothing.
 
 ## Random numbers
@@ -94,28 +94,40 @@ One program sends empty requests, one at a time, and every reply is checked. Fro
 
 | Programs | Groups | The others | On the PC: median | 99% | On the GPU: median | 99% |
 |---|---|---|---|---|---|---|
-| 8 | 1 | silent | 3.6 | 4.9 | 3.4 | 4.9 |
-| 8 | 1 | waiting | 6.4 | 11.3 | 6.3 | 9.8 |
-| 8 | 1 | busy | 4.3 | 6.6 | 3.7 | 5.6 |
-| 8 | 4 | busy | 5.4 | 7.3 | 4.6 | 6.2 |
-| 16 | 1 | waiting | 6.5 | 12.8 | 5.9 | 10.3 |
-| 16 | 1 | busy | 4.2 | 6.6 | 3.7 | 5.8 |
-| 16 | 16 | busy | 3.6 | 5.0 | 3.4 | 4.8 |
-| 64 | 4 | waiting | 6.6 | 13 to 23 | 6.1 | 10.3 |
-| 64 | 4 | busy | 4.3 | 6.6 | 3.8 | 5.7 |
-| 64 | 16 | waiting | 3.9 | 11 to 38 | 3.7 | 9.3 |
-| 64 | 64 | busy | 3.6 | 5.0 | 3.4 | 4.5 |
-| 128 | 16 | busy | 4.3 | 6.5 | 3.7 | 5.6 |
-| 128 | 64 | waiting | 3.7 | 10.5 | 3.4 | 8.9 |
-| 128 | 128 | silent | 3.7 | 5.2 | 3.3 | 4.7 |
-| 128 | 128 | busy | 3.6 | 5.2 | 3.3 | 4.8 |
+| 8 | 1 | silent | 3.5 | 4.9 | 3.4 | 4.9 |
+| 8 | 1 | waiting | 5.3 | 12.3 | 4.7 | 9.4 |
+| 8 | 1 | busy | 4.2 | 6.4 | 3.7 | 5.6 |
+| 8 | 1 | memory | 5.8 | 12.5 | 5.1 | 10.4 |
+| 8 | 1 | **alike** | **19.7** | 24.6 | **17.5** | 18.6 |
+| 16 | 1 | **alike** | **40.2** | 45.2 | **36.2** | 38.1 |
+| 16 | 4 | alike | 9.2 | 13.3 | 8.1 | 9.7 |
+| 64 | 4 | waiting | 7.0 | 12.9 | 6.0 | 10.3 |
+| 64 | 4 | **alike** | **40.1** | 61.2 | **36.3** | 38.2 |
+| 64 | 64 | busy | 3.5 | 5.0 | 3.3 | 4.8 |
+| 128 | 16 | **alike** | **19.8** | 27.4 | **17.9** | 19.3 |
+| 128 | 64 | busy | 4.2 | 6.3 | 3.8 | 5.4 |
+| 128 | 64 | memory | 5.9 | 11.9 | 5.2 | 9.6 |
+| 128 | 64 | alike | 4.4 | 6.6 | 3.9 | 5.6 |
+| 128 | 128 | busy | 3.5 | 5.2 | 3.2 | 4.8 |
+| 128 | 128 | alike | 3.5 | 5.1 | 3.2 | 4.3 |
 
-Each row is the middle of at least three runs, with 20,000 times on the PC and 27,000 to 49,000 on the GPU in each run. *Waiting* means 8 requests each that wait 1 millisecond for something that never comes, then start again. *Busy* means 8 empty requests always open. One run in 20 or so had a much higher 99%, up to 46, probably because of other work on the PC.
+Each row is the middle of three runs, with 20,000 times on the PC and 5,000 to 50,000 on the GPU in each run. What the others do:
 
-- **The median is below 10 in all 54 cases we tried.** The highest is 6.7. Beside 7 busy programs it was 17.3 before. The 99% is also below 10 beside busy programs, but 10 to 13 beside programs of the same group that only wait. When something else used half of the card, every median was still below 7, but single 99% went over 10 beside busy programs too, up to 12.
-- **The target of 3 is not met.** Even on a quiet PC the median is 3.5 to 3.8 microseconds.
+- *Waiting:* 8 requests each that wait 1 millisecond for something that never comes, then start again.
+- *Busy:* 8 empty requests always open.
+- *Memory:* 8 requests always open that take a page of memory or give one back.
+- *Alike:* one empty request at a time without a pause, just like the program we look at.
+
+What this means:
+
+- **The limit of 10 holds only while a group has few programs that ask all the time.** In 81 of 85 cases the median is below 10. The other four are all *alike* with 8 or 16 programs in each group, with medians of 20 to 40. Every turn takes about 2.2 microseconds, and nobody can be preferred when all are the same. Four in each group give 9. So there must be enough groups: 128 programs need at least 32, and with 128 groups they wait 3.5.
+- **Against busy programs the short wait is a preference, not speed.** A program that asks one thing at a time goes first. Beside 7 busy programs it was 17.3 before.
+- **The target of 3 is not met.** Even on a quiet PC the median is about 3.5 microseconds.
+- **The 99% is 10 to 13** beside programs of the same group that wait or take memory. When something else uses the card or the PC, single runs are much worse.
+- **A running task makes everybody in its group wait.** The thread that decides runs the pretend pieces itself. Beside a task with pieces of 7 microseconds the median is 12.6. Real pieces, up to 20, must run on other threads.
+- **Every 50 milliseconds the GPU starts anew.** A request at that moment waits about 400 microseconds. That is one in 10,000, so neither column shows it.
 - **A quiet GPU program now waits longer than before:** 3.4 instead of 2.1, because its request first goes to the desk. One kernel also does fewer small requests in all. We chose this for the short waits on a busy PC, since more groups bring back the total.
-- **A request from one group to another** takes 11 microseconds (median of 88,000) and 60 for the 99%, with 8 busy programs beside it. While something else used the card, that 99% was over 500.
+- **A request from one group to another** takes 10 to 11 microseconds (median of 88,000) and 60 for the 99%, with 8 busy programs beside it. While something else used the card, that 99% was over 500.
 
 Where the time goes: deciding one empty request takes 1.7 microseconds from the start of the turn until its reply can be written, and four at once 3.6. For a program on the PC, the rest is the trip to the card and back: a bare 64-byte message needs about 1.3 to 1.4. A turn with nothing to do takes 0.4.
 
@@ -151,6 +163,7 @@ Requests a second, every reply checked:
 - **Starting and introducing programs waits for the end of a GPU run**, up to 50 milliseconds.
 - A request that waits for a channel in another group is looked at again after an eighth of the time it has waited, and at the latest after 1 millisecond. So it can notice late that the other end was closed.
 - The kernels never rest, even if nobody asks for anything.
-- Tasks do not run real program code, only pretend pieces.
+- Tasks do not run real program code, only pretend pieces, and those still run on the thread that decides.
+- No test notices if the fence before a reply is missing. Why it is there follows only from NVIDIA's rules for memory.
 - Nothing in the hardware stops a program from reading other memory. That needs separate address spaces.
 - The proofs accept only simplified copies of the queue and handle code. They catch wrong indexes and races, not wrong logic.

@@ -2,7 +2,8 @@
 //!
 //! chos-kernel-gpu test     a million mixed requests, every reply checked, also in groups
 //! chos-kernel-gpu speed    how long requests take, alone and beside other programs
-//! chos-kernel-gpu crowd    the same for more programs and groups
+//! chos-kernel-gpu crowd    the same for more programs and groups, or for so many:
+//!                          crowd <groups> <programs>
 //! chos-kernel-gpu many     many GPU threads, each with a kernel of its own
 //! chos-kernel-gpu groups   one kernel spread over many GPU blocks
 
@@ -24,10 +25,10 @@ mod wide;
 use std::error::Error;
 use std::time::Instant;
 
-use card::{Card, Setup};
+use card::{Card, DATED, Setup};
 use chos_abi::call::Call;
 use chos_kernel::Limits;
-use layout::{RUN_NS, StepTimes};
+use layout::{Habit, RUN_NS, StepTimes};
 use live::{Live, Work};
 
 /// Generous, but small enough that programs run into their limits now and then.
@@ -79,11 +80,24 @@ fn test_against_twin() -> Result<(), Box<dyn Error>> {
 fn test_copy() -> Result<(), Box<dyn Error>> {
     let limits = Limits { tasks: 4, channels: 4, ..LIMITS };
     let mut card = Card::start(Setup { groups: 8, pages: 64, callers: 32, events: false })?;
-    let kinds: Vec<_> =
-        (0..32).map(|i| if i % 4 == 3 { (8, 500) } else { (i % 4 + 1, 0) }).collect();
-    card.add_callers(&limits, &kinds)?;
-    card.run(3)?;
+    let habit = |i: u64| match i % 4 {
+        3 => Habit::waits(8, 500),
+        2 => Habit::takes_memory(4),
+        i => Habit::asks(i + 1),
+    };
+    card.add_callers(&limits, &(0..32).map(habit).collect::<Vec<_>>())?;
+    if card.save().is_ok() {
+        return Err("a copy was made although orders had changed single groups".into());
+    }
+    card.run(2)?;
+    let older = card.save()?;
+    card.run(1)?;
     let saved = card.save()?;
+    for part in 0..DATED {
+        if card.restore(&saved.mixed(&older, part, 3, 8)).is_ok() {
+            return Err(format!("a mixture of two copies was accepted: part {part}").into());
+        }
+    }
     let before = card.check_callers()?;
     card.run(3)?;
     let lost = card.check_callers()? - before;
@@ -107,7 +121,14 @@ fn test() -> Result<(), Box<dyn Error>> {
 fn show(name: &str, mut times: Vec<u64>) {
     times.sort();
     let at = |share: usize| times[(times.len() - 1) * share / 100] as f64 / 1000.0;
-    println!("  {name}: median {:.2} us, 99% {:.2} us, {} times", at(50), at(99), times.len());
+    // The longest had to wait for the next run of the GPU, or for something else on the PC.
+    println!(
+        "  {name}: median {:.2} us, 99% {:.2} us, longest {:.0} us, {} times",
+        at(50),
+        at(99),
+        at(100),
+        times.len()
+    );
 }
 
 pub fn middle<T>(of: &[T], part: impl Fn(&T) -> u32) -> u32 {
@@ -149,7 +170,7 @@ fn on_pc(groups: usize, programs: usize) -> Result<Live, Box<dyn Error>> {
 fn speed_from_pc() -> Result<(), Box<dyn Error>> {
     for (programs, on_gpu) in [(1, 0), (8, 0), (1, 7)] {
         let mut live = on_pc(1, programs)?;
-        live.card.add_callers(&SPEED_LIMITS, &vec![(8, 0); on_gpu])?;
+        live.card.add_callers(&SPEED_LIMITS, &vec![Habit::asks(8); on_gpu])?;
         println!("{programs} program(s) on the PC");
         if on_gpu > 0 {
             println!("  busy: {on_gpu} programs on the GPU keep 8 empty requests open each");
@@ -170,7 +191,7 @@ fn speed_from_pc() -> Result<(), Box<dyn Error>> {
         }
         if on_gpu == 0 {
             // This is why the kernel charges at least `LEAST_US` for every piece.
-            live.start_empty_task()?;
+            live.start_task(0, 0)?;
             println!("  a turn that runs an empty piece: {} ns", live.idle_turn()?);
         }
         live.finish()?;
@@ -194,13 +215,29 @@ fn speed_among_waiting() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// One program on the PC asks while a task of another one runs. The thread that decides runs
+/// the pretend pieces itself, so a request may have to wait for the end of one.
+fn speed_beside_task() -> Result<(), Box<dyn Error>> {
+    for piece_us in [0, 7] {
+        let mut live = on_pc(1, 2)?;
+        live.start_task(1, piece_us)?;
+        println!(
+            "2 programs on the PC, one with a task that always runs, in pieces of {piece_us} us"
+        );
+        let times = live.one_at_a_time(Work::Same(Call::Nop), 10_000)?;
+        show("empty, one at a time", times.iter().map(|time| time.as_nanos() as u64).collect());
+        live.finish()?;
+    }
+    Ok(())
+}
+
 /// Programs on the GPU ask for as much as they can.
 fn speed_from_gpu() -> Result<(), Box<dyn Error>> {
     let limits = Limits { tasks: 4, channels: 4, ..SPEED_LIMITS };
     for (programs, groups, window) in [(1, 1, 48), (8, 1, 48), (16, 1, 48), (64, 64, 48)] {
         let setup = Setup { groups, pages: 64, callers: programs, events: false };
         let mut card = Card::start(setup)?;
-        card.add_callers(&limits, &vec![(window, 0); programs])?;
+        card.add_callers(&limits, &vec![Habit::asks(window); programs])?;
         card.run(6)?;
         let replies = card.check_callers()?;
         println!(
@@ -213,18 +250,25 @@ fn speed_from_gpu() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// A number on the command line, if it is there.
+fn number(place: usize) -> Result<Option<usize>, Box<dyn Error>> {
+    Ok(std::env::args().nth(place).map(|text| text.parse()).transpose()?)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     match std::env::args().nth(1).as_deref() {
         Some("test") => test()?,
         Some("speed") => {
             speed_from_pc()?;
             speed_among_waiting()?;
+            speed_beside_task()?;
             speed_from_gpu()?;
             crowd::run(&SPEED_LIMITS, &[1, 8], &[8])?;
         }
-        Some("crowd") => {
-            crowd::run(&SPEED_LIMITS, &[1, 4, 16, 64, 128], &[8, 16, 64, 128])?;
-        }
+        Some("crowd") => match (number(2)?, number(3)?) {
+            (Some(groups), Some(programs)) => crowd::run(&SPEED_LIMITS, &[groups], &[programs])?,
+            _ => crowd::run(&SPEED_LIMITS, &[1, 4, 16, 64, 128], &[8, 16, 64, 128])?,
+        },
         Some("many") => many::run(&LIMITS)?,
         Some("groups") => town::run(&LIMITS)?,
         _ => return Err("say test, speed, crowd, many or groups".into()),

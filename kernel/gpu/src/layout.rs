@@ -154,16 +154,44 @@ pub struct Job {
     pub settled: AtomicU64,
 }
 
+/// What a program on the GPU does all the time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Habit {
+    /// How many requests it keeps open, at most 64.
+    pub window: u64,
+    /// If not zero, it only waits, for this many us each time, for what never comes.
+    pub waits_us: u64,
+    /// If not zero, it takes one page of memory and gives it back, again and again. Then it
+    /// keeps at most [`MOST_HELD`] requests open.
+    pub takes_memory: u64,
+}
+
+impl Habit {
+    /// Asks for nothing but an answer.
+    pub const fn asks(window: u64) -> Self {
+        Habit { window, waits_us: 0, takes_memory: 0 }
+    }
+
+    pub const fn waits(window: u64, waits_us: u64) -> Self {
+        Habit { window, waits_us, takes_memory: 0 }
+    }
+
+    pub const fn takes_memory(window: u64) -> Self {
+        Habit { window, waits_us: 0, takes_memory: 1 }
+    }
+}
+
+/// Handles to memory that such a program has at one time.
+pub const MOST_HELD: usize = 8;
+
 /// A program on the GPU that asks the kernel for things, and how far it got.
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub struct Caller {
     /// Its name plus one, or zero if there is none.
     pub name: u64,
-    /// How many requests it keeps open.
-    pub window: u64,
-    /// If not zero, it only waits, for this many us each time, for what never comes.
-    pub waits_us: u64,
+    pub habit: Habit,
     pub sent: u64,
     pub received: u64,
     pub wrong: u64,
@@ -173,6 +201,11 @@ pub struct Caller {
     pub open: u64,
     /// Runs at whose end it had waited far too long for something.
     pub stalled: u64,
+    /// One bit for each request that gives memory back, like `open`.
+    pub gives_back: u64,
+    /// The memory it has, and how many handles those are.
+    pub held: [u64; MOST_HELD],
+    pub holds: u64,
 }
 /// How many times a program on the GPU can write down.
 pub const MOST_TIMES: usize = 1 << 17;
