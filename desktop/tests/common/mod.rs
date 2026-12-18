@@ -249,6 +249,23 @@ impl Desk {
         self.wait(600);
     }
 
+    /// Goes on with the Tab key until the keyboard is on a part of this kind that shows these
+    /// words.
+    #[track_caller]
+    pub fn tab_to(&mut self, kind: Widget, words: &str) {
+        for _ in 0..40 {
+            self.key(key::TAB);
+            let part = apps::focused(&self.state, self.state.active);
+            if part.widget == kind {
+                let places = script::all(self.look_at(), words);
+                if words.is_empty() || places.iter().any(|&(x, y)| part.area.contains(x, y)) {
+                    return;
+                }
+            }
+        }
+        panic!("the Tab key does not come to {words:?}");
+    }
+
     pub fn press(&mut self, words: &str) {
         self.on(Hand::Click, words);
     }

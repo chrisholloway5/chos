@@ -13,9 +13,9 @@ use chos_services::commands::{self, Reply};
 use chos_services::text::Page;
 use chos_shell::files::{Id, Who};
 use chos_shell::request::{ANSWERED, ASKED, FREE, ORDER};
-use chos_shell::text::{Text, same_word};
+use chos_shell::text::{Text, find_byte, same_word, starts_with};
 
-use crate::apps::{App, COUNT};
+use crate::apps::{App, COUNT, ME};
 use crate::jobs;
 use crate::state::State;
 use crate::words;
@@ -162,6 +162,34 @@ pub fn run(state: &mut State, who: Who, folder: Id, text: &[u8], after: u64) -> 
     };
     jobs::settle(state);
     done
+}
+
+/// Runs a line for a program with a window. If that fails, a short message says why.
+pub fn act(state: &mut State, line: &[u8]) -> bool {
+    let done = run(state, ME, Id::TOP, line, 0);
+    state.changed = 1;
+    if done.code == 0 {
+        return true;
+    }
+    let mut short = Text::<120>::new();
+    let told = state.apps.jobs.page.bytes();
+    // Windows begins its messages with a number, which is of no use here.
+    let mut at = if starts_with(told, b"[SC]") { find_byte(told, b'\n') } else { 0 };
+    while at < told.len() {
+        let space = matches!(told[at], b'\n' | b' ');
+        if !space {
+            short.push(told[at]);
+        } else if !short.is_empty() && !ends_with_space(&short) {
+            short.push(b' ');
+        }
+        at += 1;
+    }
+    state.notice(short.bytes());
+    false
+}
+
+fn ends_with_space(text: &Text<120>) -> bool {
+    text.bytes()[text.len() - 1] == b' '
 }
 
 /// The commands that are done here. `None` for the others.

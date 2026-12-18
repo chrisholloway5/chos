@@ -283,7 +283,11 @@ fn names_appear_over_the_taskbar() {
         place.is_ok_and(|(_, y)| y > bar.y - 60 && y < bar.y)
     };
     // A program that is not pinned has a button while it is open.
-    d.open_app(App::About);
+    for app in built() {
+        if !d.is_pinned(app) {
+            d.open_app(app);
+        }
+    }
     for app in built() {
         let name = String::from_utf8(app.name().bytes().to_vec()).unwrap();
         d.go((800, 300));
