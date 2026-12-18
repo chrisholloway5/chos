@@ -21,6 +21,7 @@ use crate::font::Face;
 use crate::geom::{Rect, Scale, limit, max, min};
 use crate::icon::{Icon, WEIGHT};
 use crate::ics::{self, Found, Here, ROOM, Reader};
+use crate::jobs;
 use crate::picker::{Outcome, Picker};
 use crate::state::{ALT, CTRL, NONE, SHIFT, State as Desktop, WINDOWS};
 use crate::theme::{ACCENTS, Role, fade};
@@ -425,7 +426,7 @@ fn remind(state: &mut Desktop, number: usize, start: u32) {
         text.add(event.place.bytes());
     }
     let title = event.title;
-    state.notify(App::Calendar, name_or(&title), text.bytes());
+    jobs::remind(state, App::Calendar, b"A reminder", name_or(&title), text.bytes());
 }
 
 /// True if a window of it is not minimised.
@@ -2006,6 +2007,8 @@ fn note_text(state: &Desktop, row: u32) -> Words {
         words!("Shutting down the PC erases all events, like all files.")
     } else if state.minutes == 0 {
         words!("The time is not known, so no reminder can come.")
+    } else if !state.apps.jobs.is_on(jobs::REMINDERS) {
+        words!("No reminder comes, because the service reminders is stopped.")
     } else if state.habits.quiet != 0 {
         words!("Do not disturb is on, so reminders only go to the list behind the clock.")
     } else {

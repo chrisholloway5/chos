@@ -85,6 +85,12 @@ impl Desk {
         self.later(5);
     }
 
+    /// The clock jumps ahead, as after a short sleep.
+    pub fn minutes_later(&mut self, minutes: i32) {
+        self.ahead += minutes * 60;
+        self.later(2);
+    }
+
     /// Lets the services start, which takes a few moments after the power goes on.
     pub fn start_services(&mut self) {
         for _ in 0..200 {

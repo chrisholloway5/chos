@@ -42,9 +42,10 @@ pub const LOG_FILE: u32 = 3;
 pub const START_UP: u32 = 4;
 pub const CLEAN_BIN: u32 = 5;
 pub const CLEAN_TEMPORARY: u32 = 6;
-const PARTS: usize = 7;
+pub const REMINDERS: u32 = 7;
+const PARTS: usize = 8;
 /// Not one of those: a command line.
-const COMMAND: u32 = 7;
+const COMMAND: u32 = 8;
 
 /// The path of the program that runs a command line.
 pub const RUN: Words = words!("/system/run");
@@ -58,11 +59,12 @@ const fn path(part: u32) -> Words {
         START_UP => words!("/system/start-up"),
         CLEAN_BIN => words!("/system/clean-bin"),
         CLEAN_TEMPORARY => words!("/system/clean-temporary"),
+        REMINDERS => words!("/system/reminders"),
         _ => RUN,
     }
 }
 
-const OWN_FILES: u32 = 7;
+const OWN_FILES: u32 = 8;
 
 const COPYING: u32 = 1;
 /// The copy did not work. Start with only our own services, rather than half of the others.
@@ -116,6 +118,15 @@ const fn own_file(number: u32) -> Words {
              restart = no\n"
         ),
         5 => words!(
+            "[service]\n\
+             name = reminders\n\
+             description = Lets alarms, the timer and reminders from Calendar go off\n\
+             program = /system/reminders\n\
+             account = root\n\
+             start = startup\n\
+             needs = notifications\n"
+        ),
+        6 => words!(
             "[task]\n\
              name = recycle-bin\n\
              description = Deletes what has been in the Recycle Bin for 30 days\n\
@@ -634,6 +645,24 @@ fn open_next(state: &mut State) {
         }
         None => jobs.ended(job, 0),
     }
+}
+
+// ---- Reminders ----
+
+/// Something in Clock or Calendar goes off. The log gets `what`, which is nothing private,
+/// because everybody who uses the PC can read it.
+pub fn remind(state: &mut State, app: App, what: &[u8], title: &[u8], text: &[u8]) {
+    if !state.apps.jobs.is_on(REMINDERS) {
+        return;
+    }
+    let mut line = Text::<96>::new();
+    line.add(app.name().bytes());
+    line.add(b": ");
+    line.add(what);
+    let jobs = &mut state.apps.jobs;
+    let job = jobs.parts[REMINDERS as usize];
+    jobs.engine_mut().say(job, Level::Info, line.bytes());
+    state.notify(app, title, text);
 }
 
 // ---- Alerts ----
