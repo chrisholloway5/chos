@@ -54,7 +54,7 @@ fn plan(kind: &str, seed: u64) -> Plan {
                 lost_writes: 3,
                 astray: 1,
             },
-            snapshots: seed % 2 == 0,
+            snapshots: seed.is_multiple_of(2),
             ..plan
         },
         // A drive that lies about flushing. This has to fail.

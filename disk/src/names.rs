@@ -69,7 +69,7 @@ pub fn decode(text: &[u8], at: usize) -> Letter {
         code = code << 6 | (next & 0x3f);
         i += 1;
     }
-    let surrogate = code >= 0xd800 && code < 0xe000;
+    let surrogate = (0xd800..0xe000).contains(&code);
     if code < smallest || code > 0x10_ffff || surrogate {
         return bad;
     }

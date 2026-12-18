@@ -64,9 +64,9 @@ pub fn run(turns: u64, seed: u64) -> Result<(), Box<dyn Error>> {
             }
         }
         // On the processor: the same steps, one after the other.
-        for i in 0..mail.request_count as usize {
-            if mail.requests[i].act == Act::Read {
-                disk.block_mut(mail.requests[i].frame).words = data[i].words;
+        for (block, request) in data.iter().zip(&mail.requests[..mail.request_count as usize]) {
+            if request.act == Act::Read {
+                disk.block_mut(request.frame).words = block.words;
             }
         }
         let answers = mail.answers;
@@ -74,9 +74,9 @@ pub fn run(turns: u64, seed: u64) -> Result<(), Box<dyn Error>> {
         for job in 0..mail.hash_count as usize {
             disk.do_job(job);
         }
-        for i in 0..mail.request_count as usize {
-            if mail.requests[i].act == Act::Write {
-                data[i].words = disk.block(mail.requests[i].frame).words;
+        for (block, request) in data.iter_mut().zip(&mail.requests[..mail.request_count as usize]) {
+            if request.act == Act::Write {
+                block.words = disk.block(request.frame).words;
             }
         }
         card.turn(kind::MIXED)?;

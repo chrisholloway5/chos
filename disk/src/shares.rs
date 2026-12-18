@@ -90,13 +90,13 @@ impl<const F: usize> Disk<F> {
             self.put_share(Share { addr: end, blocks: left, extra: whole.extra })?;
         }
         let mut new = Share { extra, ..part };
-        if let Some(before) = before {
-            if before.extra == extra {
-                // One item is enough for both.
-                self.take_out(BOOKS, &share_key(before.addr))?;
-                new.addr = before.addr;
-                new.blocks += before.blocks;
-            }
+        if let Some(before) = before
+            && before.extra == extra
+        {
+            // One item is enough for both.
+            self.take_out(BOOKS, &share_key(before.addr))?;
+            new.addr = before.addr;
+            new.blocks += before.blocks;
         }
         self.put_share(new)?;
         self.leave();

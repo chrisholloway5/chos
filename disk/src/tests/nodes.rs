@@ -7,6 +7,9 @@ use crate::sim::Random;
 
 const LAST: u64 = 1 << 30;
 
+/// The id, the name as it is compared, and `at`. Then the name as it is, and a value.
+type Model = BTreeMap<(u64, Vec<u32>, u64), (Vec<u8>, u32)>;
+
 fn folded(name: &[u8]) -> Vec<u32> {
     std::str::from_utf8(name).unwrap().chars().map(|letter| fold(letter as u32)).collect()
 }
@@ -18,7 +21,7 @@ fn a_node_keeps_items_in_order() {
         let mut random = Random::new(seed);
         let (mut node, mut spare) = (Block::empty(), Block::empty());
         node.start_node(0);
-        let mut model: BTreeMap<(u64, Vec<u32>, u64), (Vec<u8>, u32)> = BTreeMap::new();
+        let mut model = Model::new();
         for turn in 0..600u32 {
             let mut name = Vec::new();
             let longest = [2, 40, 255][seed as usize % 3];

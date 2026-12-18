@@ -1671,11 +1671,12 @@ impl<const F: usize> Disk<F> {
         let few = 4 + count as usize;
         // The first block may be in the middle of an item.
         let mut empty = true;
-        if let Some(found) = self.seek_back(&root, &body_key(file, first + 1))? {
-            if found.item.id == file && found.item.kind == kind::BODY {
-                empty = found.item.at + crate::node::RUN as u64 <= first;
-                self.look_wide(FILES, &body_key(file, found.item.at), few)?;
-            }
+        if let Some(found) = self.seek_back(&root, &body_key(file, first + 1))?
+            && found.item.id == file
+            && found.item.kind == kind::BODY
+        {
+            empty = found.item.at + crate::node::RUN as u64 <= first;
+            self.look_wide(FILES, &body_key(file, found.item.at), few)?;
         }
         if empty {
             // Most often there is nothing yet, and nothing has to be removed.

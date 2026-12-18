@@ -276,13 +276,12 @@ impl<const F: usize> Disk<F> {
     /// A place for a new node. There is one, because the call began with enough.
     fn new_pointer(&mut self, level: u32) -> Result<Pointer, Error> {
         let mut addr = [0; 2];
-        for copy in 0..2 {
-            let stock = &mut self.stock[copy];
+        for (stock, addr) in self.stock.iter_mut().zip(&mut addr) {
             if stock.count == 0 {
                 return Err(Error::Stopped);
             }
             stock.count -= 1;
-            addr[copy] = stock.addr[stock.count as usize];
+            *addr = stock.addr[stock.count as usize];
         }
         let unique = self.unique();
         Ok(Pointer { addr, birth: self.epoch, unique, salt: self.salt, level, ..Pointer::NONE })

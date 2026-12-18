@@ -181,13 +181,13 @@ impl<const F: usize> Disk<F> {
         self.look(FILES, &entry_key(Id::DOOMED, b"", child))?;
         self.enter();
         self.take_out(FILES, &entry_key(id, name.bytes(), place))?;
-        if let Some(record) = record {
-            if record.parent == id {
-                self.add_entry(Id::DOOMED, b"", child, child, REMOVE)?;
-                let gone = Record { parent: Id::DOOMED, place: child, ..record };
-                self.put_record(child, &gone, b"")?;
-                self.doomed_from = self.doomed_from.min(child);
-            }
+        if let Some(record) = record
+            && record.parent == id
+        {
+            self.add_entry(Id::DOOMED, b"", child, child, REMOVE)?;
+            let gone = Record { parent: Id::DOOMED, place: child, ..record };
+            self.put_record(child, &gone, b"")?;
+            self.doomed_from = self.doomed_from.min(child);
         }
         self.leave();
         Ok(1)

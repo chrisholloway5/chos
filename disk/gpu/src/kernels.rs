@@ -51,8 +51,7 @@ impl Mail {
     /// because reading from the PC's memory one by one takes long.
     pub fn turn(&mut self, disk: &mut Files, player: &mut Player, answers: &[[u32; 2]; OUTBOX]) {
         disk.now = self.now;
-        for i in 0..self.answer_count as usize {
-            let [tag, ok] = answers[i];
+        for &[tag, ok] in answers.iter().take(self.answer_count as usize) {
             disk.finished(tag, ok);
         }
         disk.turn();
