@@ -58,6 +58,9 @@ pub const FALSE: u32 = 39;
 pub const OPEN: u32 = 40;
 pub const DESCRIBE: u32 = 41;
 pub const NOTIFY: u32 = 42;
+pub const ZIP: u32 = 43;
+pub const UNZIP: u32 = 44;
+pub const TAR: u32 = 45;
 
 /// A name that can be typed.
 #[derive(Clone, Copy)]
@@ -77,7 +80,7 @@ const fn windows(name: &[u8], command: u32) -> Name {
     Name { packed: pack(name), command, windows: 1 }
 }
 
-pub const NAMES: usize = 61;
+pub const NAMES: usize = 64;
 
 /// Every name, in alphabetical order for Tab completion.
 static TABLE: [Name; NAMES] = [
@@ -128,6 +131,7 @@ static TABLE: [Name; NAMES] = [
     linux(b"sort", SORT),
     windows(b"start", OPEN),
     linux(b"tail", TAIL),
+    linux(b"tar", TAR),
     windows(b"taskkill", KILL),
     windows(b"tasklist", PS),
     linux(b"touch", TOUCH),
@@ -136,9 +140,11 @@ static TABLE: [Name; NAMES] = [
     windows(b"type", CAT),
     linux(b"uname", UNAME),
     linux(b"unset", UNSET),
+    linux(b"unzip", UNZIP),
     windows(b"ver", VER),
     linux(b"wc", WC),
     linux(b"whoami", WHOAMI),
+    linux(b"zip", ZIP),
     // Not in the list above because Tab has better things to offer.
     linux(b"logout", EXIT),
     linux(b"quit", EXIT),
@@ -214,8 +220,16 @@ pub fn dash_options(command: u32) -> Options {
         DF => options(b"hk", b"", b""),
         HISTORY => options(b"c", b"", b""),
         TRASH => options(b"e", b"", b""),
+        ZIP => options(b"qrv", b"", b""),
+        UNZIP => options(b"lnoqv", b"", b""),
+        TAR => options(b"ckptvxz", b"", b""),
         _ => options(b"", b"", b""),
     }
+}
+
+/// True for options that are followed by a name, such as `tar -f work.tar`.
+pub fn takes_name(command: u32, letter: u8) -> bool {
+    command == TAR && (letter == b'f' || letter == b'C') || command == UNZIP && letter == b'd'
 }
 
 /// What an option such as `/s` means for a command, as the letters of the matching `-`
@@ -265,14 +279,14 @@ pub fn slash_option(command: u32, windows: bool, text: &[u8]) -> u32 {
 /// How many names a command needs at least.
 pub fn least_names(command: u32) -> u32 {
     match command {
-        MKDIR | RM | RMDIR | TOUCH | GREP | KILL | UNSET | RESTORE | NOTIFY => 1,
-        CP | MV | REN | CHMOD => 2,
+        MKDIR | RM | RMDIR | TOUCH | GREP | KILL | UNSET | RESTORE | NOTIFY | UNZIP => 1,
+        CP | MV | REN | CHMOD | ZIP => 2,
         _ => 0,
     }
 }
 
 /// The lines that `help` shows.
-pub const LIST_LINES: usize = 33;
+pub const LIST_LINES: usize = 34;
 
 pub fn list_line(line: usize) -> &'static [u8] {
     match line {
@@ -288,26 +302,27 @@ pub fn list_line(line: usize) -> &'static [u8] {
         9 => b"  rm, del, rmdir, rd   Delete for good\n",
         10 => b"  trash, restore       Use the Recycle Bin\n",
         11 => b"  open, start          Open a file or folder in a window\n",
-        12 => b"  describe, notify     Put the screen in words, show a notification\n",
-        13 => b"  find                 Find files by name\n",
-        14 => b"  grep, findstr        Find text in files\n",
-        15 => b"  head, tail           Show the first or last lines\n",
-        16 => b"  sort, wc             Sort lines, count lines and words\n",
-        17 => b"  chmod                Change permissions\n",
-        18 => b"  ps, tasklist         List running programs\n",
-        19 => b"  kill, taskkill       End a program\n",
-        20 => b"  free, df             Show free memory and free disk space\n",
-        21 => b"  date, whoami         Show the date, show your name\n",
-        22 => b"  uname, ver           Show the version of the system\n",
-        23 => b"  set, export, unset   Change variables\n",
-        24 => b"  history              List the commands you typed\n",
-        25 => b"  clear, cls           Clear the screen\n",
-        26 => b"  exit                 Close the command line\n",
-        27 => b"\nJoining commands:\n",
-        28 => b"  a | b        give the output of a to b\n",
-        29 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
-        30 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
-        31 => b"  *.txt        all names that fit (? is one letter)\n",
+        12 => b"  zip, unzip, tar      Pack files together, unpack them\n",
+        13 => b"  describe, notify     Put the screen in words, show a notification\n",
+        14 => b"  find                 Find files by name\n",
+        15 => b"  grep, findstr        Find text in files\n",
+        16 => b"  head, tail           Show the first or last lines\n",
+        17 => b"  sort, wc             Sort lines, count lines and words\n",
+        18 => b"  chmod                Change permissions\n",
+        19 => b"  ps, tasklist         List running programs\n",
+        20 => b"  kill, taskkill       End a program\n",
+        21 => b"  free, df             Show free memory and free disk space\n",
+        22 => b"  date, whoami         Show the date, show your name\n",
+        23 => b"  uname, ver           Show the version of the system\n",
+        24 => b"  set, export, unset   Change variables\n",
+        25 => b"  history              List the commands you typed\n",
+        26 => b"  clear, cls           Clear the screen\n",
+        27 => b"  exit                 Close the command line\n",
+        28 => b"\nJoining commands:\n",
+        29 => b"  a | b        give the output of a to b\n",
+        30 => b"  a > file     write the output to a file (>> adds to the end, < reads)\n",
+        31 => b"  a && b       run b if a worked (|| if it did not, ; always)\n",
+        32 => b"  *.txt        all names that fit (? is one letter)\n",
         _ => b"  $HOME        the value of a variable (%HOME% is the same)\n",
     }
 }
@@ -431,6 +446,27 @@ Show everything on the screen in words: what it is, its name and how it is set.\
         SET | ASSIGN => {
             b"set NAME=value    export NAME=value    NAME=value\n\
 Change a variable. Use it as $NAME or %NAME%. Without a name, list them all.\n"
+        }
+        ZIP => {
+            b"zip [-q] file.zip name ...\n\
+Pack files and folders into a new ZIP file. Folders go in with everything in them.\n\
+  -q  do not show the names    -r  allowed, but folders are always packed whole\n"
+        }
+        UNZIP => {
+            b"unzip [-l] [-o] [-q] file.zip [name ...] [-d folder]\n\
+Unpack a ZIP file, or only some names from it. It can open tar files too.\n\
+  -l  only list what is in it    -o  replace files that are there\n\
+  -d  the folder to unpack to    -q  do not show the names\n"
+        }
+        TAR => {
+            b"tar -c [-z] [-v] -f file.tar [-C folder] name ...\n\
+tar -x [-k] [-v] -f file.tar [-C folder] [name ...]\n\
+tar -t [-v] -f file.tar [name ...]\n\
+Pack files into a new tar file (-c), unpack one (-x) or list what is in it (-t).\n\
+  -f  the tar file    -C  the folder to work in    -v  show each name\n\
+  -z  pack it with gzip. Names that end in .gz or .tgz do that by themselves.\n\
+  -k  keep files that are there. Without it they are replaced.\n\
+tar xf file.tar works as well, and so do ZIP files.\n"
         }
         UNSET => b"unset NAME ...\nRemove variables.\n",
         TRASH => {

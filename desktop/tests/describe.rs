@@ -78,6 +78,25 @@ fn sights(scale: u32) -> Vec<(String, Desk)> {
         all.push((format!("calendar, {view}"), d));
     }
     let mut d = desk();
+    d.open_app(App::Files);
+    d.with(key::CTRL, b'A' as u32);
+    d.key(key::MENU);
+    d.press("Pack into a ZIP file");
+    all.push(("packing".into(), d));
+    let mut d = desk();
+    d.open_app(App::Files);
+    d.with(key::CTRL, b'A' as u32);
+    d.key(key::MENU);
+    d.press("Pack into a ZIP file");
+    while apps::is_busy(&d) {
+        d.wait(10);
+    }
+    d.press("Unpack all");
+    while apps::is_busy(&d) {
+        d.wait(10);
+    }
+    all.push(("a ZIP file".into(), d));
+    let mut d = desk();
     d.open_app(App::Notes);
     d.type_text("Milk and tea");
     d.wait(700);

@@ -555,7 +555,7 @@ fn say_message(me: &State, out: &mut Text<96>) {
             out.add(if me.record != 0 { b". That is your best time." } else { b"." });
         }
         LOST => out.add(b"That was a mine."),
-        _ => out.add(b"Right-click sets a flag."),
+        _ => out.add(b"Right-click or F sets a flag."),
     }
     let best = me.best[me.size as usize];
     if best != 0 && me.record == 0 {

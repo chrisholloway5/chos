@@ -3,6 +3,7 @@
 mod commands;
 mod console;
 mod files;
+mod pack;
 mod random;
 mod reuse;
 mod text;

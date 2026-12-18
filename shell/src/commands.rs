@@ -5,6 +5,7 @@
 
 mod changing;
 mod listing;
+mod packing;
 mod reading;
 
 use crate::clock;
@@ -104,6 +105,7 @@ impl Shell {
             help::OPEN => self.open(s, w),
             help::DESCRIBE => self.describe(s, w),
             help::NOTIFY => self.notify(s, w),
+            help::ZIP | help::UNZIP | help::TAR => self.packing(s, w),
             help::EXIT => {
                 self.closing = 1;
                 self.finish(s, w, 0);

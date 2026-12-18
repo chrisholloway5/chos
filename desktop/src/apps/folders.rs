@@ -6,7 +6,7 @@ use chos_shell::files::{
 };
 use chos_shell::text::{Text, is_middle, is_separator, lower, same, same_word};
 
-use crate::apps::{self, Act, App, Group, Input, ME, Program, Title, terminal};
+use crate::apps::{self, Act, App, Group, Input, ME, Program, Title, archive, terminal};
 use crate::ask::Ask;
 use crate::clipboard::{COPIED_FILES, CUT_FILES};
 use crate::control::{CHOSEN, OFF, OWN, PASS, Part, Ui, Widget};
@@ -465,6 +465,8 @@ pub fn menu(state: &Desktop, slot: u32) -> &'static [Action] {
             Action::DeleteForGood,
             Action::CopyPath,
             Action::HangPicture,
+            Action::Pack,
+            Action::Unpack,
         ]
     } else {
         &[
@@ -488,6 +490,11 @@ pub fn can(state: &Desktop, slot: u32, action: Action) -> bool {
         Action::HangPicture => {
             let (count, one) = me.chosen();
             !bin && count == 1 && state.is_picture(one)
+        }
+        Action::Pack => !bin && me.chosen().0 > 0,
+        Action::Unpack => {
+            let (count, one) = me.chosen();
+            !bin && count == 1 && is_archive(state, one)
         }
         Action::Paste => !bin && state.apps.clipboard.file_count() > 0,
         Action::NewFolder | Action::NewFile | Action::TerminalHere => !bin,
@@ -544,6 +551,8 @@ pub fn perform(state: &mut Desktop, slot: u32, action: Action) {
         Action::Rename => rename(state, slot, one),
         Action::Delete | Action::PutBack => each(state, slot, action),
         Action::HangPicture => state.hang_picture(one),
+        Action::Pack => pack(state, slot),
+        Action::Unpack => archive::show(state, one, true),
         Action::DeleteForGood => me.ask.open(DELETE),
         Action::EmptyBin => me.ask.open(EMPTY),
         Action::SelectAll => me.select_all(),
@@ -556,6 +565,30 @@ pub fn perform(state: &mut Desktop, slot: u32, action: Action) {
         }
         _ => {}
     }
+}
+
+/// True if ZIP Files can open it.
+fn is_archive(state: &Desktop, id: Id) -> bool {
+    let files = &state.apps.files;
+    !files.is_folder(id) && matches!(apps::opener(files.name(id)), App::Archive)
+}
+
+/// Puts everything that is selected into a new ZIP file here.
+fn pack(state: &mut Desktop, slot: u32) {
+    if !archive::start_packing(state) {
+        return;
+    }
+    let mut i = 0;
+    while i < state.apps.folders[slot as usize].list.count {
+        let me = &state.apps.folders[slot as usize];
+        let id = me.list.row(i);
+        if me.is_selected(id) {
+            archive::add_source(state, id);
+        }
+        i += 1;
+    }
+    let folder = state.apps.folders[slot as usize].list.folder;
+    archive::make(state, folder);
 }
 
 fn go_up(state: &mut Desktop, slot: u32) {
@@ -610,7 +643,7 @@ fn each(state: &mut Desktop, slot: u32, action: Action) {
 const TRIES: u64 = 99;
 
 /// Where the part after the last dot of a name starts, or the end if there is none.
-fn ending(name: &[u8], is_folder: bool) -> usize {
+pub fn ending(name: &[u8], is_folder: bool) -> usize {
     let mut i = name.len();
     while i > 1 && !is_folder {
         i -= 1;
@@ -623,7 +656,7 @@ fn ending(name: &[u8], is_folder: bool) -> usize {
 
 /// Finds a name that is free in a folder: `a.txt` itself, or else `a (2).txt`. A copy
 /// next to the original is called `a - Copy.txt`.
-fn free_name(
+pub fn free_name(
     files: &Files,
     folder: Id,
     name: &[u8],
@@ -1356,6 +1389,8 @@ fn draw_rows(state: &Desktop, slot: u32, me: &State, list: Rect, p: &mut Painter
         let picture = Rect::new(name.x, name.y + (h - p.px(16)) / 2, p.px(16), p.px(16));
         if info.kind == FOLDER {
             icon::picture(p, Icon::YellowFolder, picture);
+        } else if is_archive(state, id) {
+            icon::picture(p, Icon::Zip, picture);
         } else {
             icon::picture(p, Icon::Paper, picture);
         }

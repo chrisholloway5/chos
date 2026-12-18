@@ -89,6 +89,15 @@ const COMMANDS: &[&str] = &[
     "describe",
     "notify",
     "A=b",
+    "zip -r a.zip",
+    "zip big",
+    "unzip -l",
+    "unzip -o a.zip -d",
+    "tar cf b.tar",
+    "tar -czf c.tgz",
+    "tar xvf",
+    "tar -xkf b.tar -C",
+    "tar tf",
 ];
 
 const WORDS: &[&str] = &[
@@ -103,6 +112,10 @@ const WORDS: &[&str] = &[
     "a\\b",
     "c.txt",
     "notes.txt",
+    "a.zip",
+    "big.zip",
+    "b.tar",
+    "c.tgz",
     "Documents",
     "Music/a",
     ".",

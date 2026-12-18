@@ -111,3 +111,8 @@ fn sticky_notes_work() {
 fn the_calendar_works() {
     play("calendar");
 }
+
+#[test]
+fn zip_files_work() {
+    play("zip");
+}

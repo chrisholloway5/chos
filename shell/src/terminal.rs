@@ -165,6 +165,13 @@ impl Terminal {
         self.shell.run(self.word.bytes(), &mut world);
     }
 
+    /// Ends the running command, because the window closes.
+    pub fn stop(&mut self, files: &mut Files, system: &mut System) {
+        let mut world = World { files, system, console: &mut self.console };
+        self.shell.stop(&mut world);
+        self.running = 0;
+    }
+
     fn interrupt(&mut self, files: &mut Files, system: &mut System) {
         if self.running != 0 {
             let mut world = World { files, system, console: &mut self.console };

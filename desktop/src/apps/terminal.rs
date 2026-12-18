@@ -101,6 +101,11 @@ impl Program for This {
         work(state, slot);
     }
 
+    fn closed(state: &mut Desktop, slot: u32) {
+        let apps = &mut state.apps;
+        apps.terminals[slot as usize].stop(&mut apps.files, &mut apps.system);
+    }
+
     fn menu(_state: &Desktop, _slot: u32) -> &'static [Action] {
         &MENU
     }

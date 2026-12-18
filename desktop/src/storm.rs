@@ -9,7 +9,7 @@ use crate::state::{Popup, State};
 
 /// Longer things to do, which would never happen by pure chance. They are typed in
 /// the start menu to open an app, or anywhere else.
-const APPS: [&[u8]; 13] = [
+const APPS: [&[u8]; 14] = [
     b"files",
     b"terminal",
     b"editor",
@@ -23,8 +23,9 @@ const APPS: [&[u8]; 13] = [
     b"clock",
     b"sticky",
     b"calendar",
+    b"zip files",
 ];
-const LINES: [&[u8]; 27] = [
+const LINES: [&[u8]; 32] = [
     b"ls -la /",
     b"echo one two three > note.txt",
     b"cat note.txt",
@@ -50,6 +51,11 @@ const LINES: [&[u8]; 27] = [
     b"describe",
     b"notify Tea is ready",
     b"notify '' ; notify A much longer message, which needs more than one line of a small box",
+    b"zip box Documents Pictures",
+    b"unzip box.zip",
+    b"tar czf box.tgz /home",
+    b"start box.zip",
+    b"start Pictures",
     b"12.5*4=",
     "Grüße, 東京 – ok".as_bytes(),
 ];
