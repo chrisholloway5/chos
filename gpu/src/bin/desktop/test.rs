@@ -146,11 +146,16 @@ impl Pair {
     }
 }
 
-pub fn run(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
+pub fn scripts(scripts: &[&str]) -> Result<(), Box<dyn Error>> {
     println!("\"time\" is the longest GPU run for what a script did in that part.");
     for script in scripts {
         play(script).map_err(|e| format!("{script}: {e}"))?;
     }
+    Ok(())
+}
+
+/// Everything that needs no script.
+pub fn stress() -> Result<(), Box<dyn Error>> {
     clicks::check()?;
     pictures()?;
     storm()?;

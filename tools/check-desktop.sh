@@ -13,3 +13,4 @@ CARGO_TARGET_DIR="$CHOS_BUILD/host" cargo clippy -q -p chos-desktop -p chos-shel
 CARGO_TARGET_DIR="$CHOS_BUILD/host" timeout 120 cargo test -q -p chos-desktop -p chos-shell --release
 bash tools/build-desktop.sh
 timeout 60 "$CHOS_BUILD/gpu/release/desktop" test desktop/scripts/*.txt
+timeout 60 "$CHOS_BUILD/gpu/release/desktop" test
