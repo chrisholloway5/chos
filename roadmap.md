@@ -1,0 +1,213 @@
+# chos roadmap
+
+Built from the owner's plan. Facts were checked on 18 December 2026.
+
+**Goal:** a new operating system that lives and runs on the GPU. A boot loader reads it from an NVMe partition, puts it in video memory (VRAM) and starts it. It feels like Windows, is built like Linux, runs programs from both, and can grow into a cluster.
+
+**Who does what:** Claude writes the OS. The owner makes the decisions and does anything that needs hands on the PC.
+
+**Status:** nothing is built yet. Next is Phase 0.
+
+## How it fits together
+
+```
+NVMe partition --> RAM --> VRAM --> OS running on the GPU
+      (the boot loader does this)
+```
+
+| Part | Runs on | Job |
+|---|---|---|
+| **Boot loader** | Processor | Starts the card, copies the OS from NVMe through RAM into VRAM, starts it |
+| **The OS** | GPU | Everything that makes it an OS: security, memory, scheduling, system calls, files, driver logic, desktop |
+| **Helper** | Processor | A small piece the loader leaves behind. It carries out hardware requests for the OS and makes no OS decisions, apart from restarting it after a freeze |
+| **Program runner** | Processor | Runs Windows and Linux programs, under the control of the OS |
+
+### Limits we have to design around
+
+1. **The processor must start the card.** The card waits for a signed start-up message from it ([Linux docs](https://www.kernel.org/doc/html/v7.4-rc2/gpu/nova/core/fsp.html)). NVIDIA's signed firmware also stays active underneath our OS and [cannot be replaced](https://docs.kernel.org/gpu/nova/core/fsp.html).
+2. **A helper stays behind after boot.** NVIDIA documents no way for ordinary GPU code to receive hardware interrupts or finish a change to its own memory map. [NVIDIA's open driver code](https://github.com/NVIDIA/open-gpu-kernel-modules) suggests our own loader could open up some of this, though nobody has shown it working. We move work from the helper to the GPU wherever tests show it can be done. For example, [GPU code can already issue its own NVMe reads](https://github.com/tinygrad/tinygrad/blob/master/tinygrad/runtime/ops_nvme.py) once the processor has set the drive up.
+3. **Windows and Linux programs run on the processor.** They are x86 code, which a GPU cannot run directly. Emulation is far too slow: one demo took [minutes just to boot Linux](https://dmitryduka.github.io/linux-on-gpu-presentation).
+4. **One GPU thread is slow; thousands together are fast.** In one test, a simple serial loop ran [about 1,000 times slower](https://arxiv.org/abs/2609.16182) on one GPU thread than on a processor core. The OS must handle work in batches.
+
+We found no published example of a complete OS kernel running natively on a GPU, so this is research. The encouraging part is that a [program that never exits and accepts its own work](https://arxiv.org/abs/2611.08720) has already run on this model of card.
+
+## The PC we are building on
+
+| Part | What it means for us |
+|---|---|
+| NVIDIA RTX PRO 6000 Blackwell, 96 GB | The OS lives here |
+| AMD graphics built into the Ryzen | Keeps a screen working while the NVIDIA card is under test |
+| Ryzen 9 9950X, 192 GB RAM | Loader, helper, programs, and saved copies of OS state |
+| Two 2 TB NVMe drives | **Both are fully allocated (Windows and D:). We never test on them** |
+| Ubuntu under WSL | Enough for Phases 0 to 2 |
+
+## Phases
+
+Each phase ends with a test. We don't move on until it passes. The target numbers are our own and can change. There are no dates, because the hardware unknowns in Phases 3 and 5 decide the pace.
+
+### Phase 0: Set up
+
+- [ ] Install Rust, Clang, QEMU and the CUDA toolkit inside WSL
+- [ ] Set up folders for the loader, the OS and the tests
+- [ ] Write a one-page trust statement: what we trust and what we don't
+- [ ] Fix the formats everything depends on: messages, capability handles and a first list of system calls
+- [ ] Agree what "built like Linux" means. Our working answer: open source, small replaceable parts, a command line, and a name for every resource
+
+**Done when:** one command builds everything and runs an empty test.
+
+### Phase 1: Boot loader in a virtual PC
+
+No risk to the real machine.
+
+- [ ] Start from UEFI, using [Limine](https://github.com/limine-bootloader/limine) first and our own loader later
+- [ ] Read the OS image from an NVMe partition on a virtual disk
+- [ ] Copy it through RAM into a stand-in for VRAM and check it arrived intact
+- [ ] Refuse any drive that is not on an approved list
+
+**Done when:** it loads a correct image 100 times in a row and refuses the wrong drive.
+
+### Phase 2: First OS core on the GPU
+
+Short runs only, because Windows [resets a GPU that looks frozen for two seconds](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/timeout-detection-and-recovery).
+
+- [ ] Message queues in and out of the GPU
+- [ ] A memory allocator for VRAM
+- [ ] A simple scheduler that works in small, batched steps
+- [ ] Capabilities: unforgeable handles that say exactly what a program may touch
+- [ ] A first rough speed measurement, with the PC idle and busy
+- [ ] A simulator that tests the message and capability rules under crashes and lost messages
+
+**Done when:** one million requests complete with none lost, and made-up or expired handles are all refused.
+
+### Phase 3: Prove it on the real card
+
+**This is the make-or-break phase.** It uses Linux on a separate drive as a temporary test bench, which Phase 5 removes.
+
+- [ ] Run the OS core without stopping, using NVIDIA's driver
+- [ ] Measure how quickly it answers a request
+- [ ] Separately, start the card with no NVIDIA driver, using open code such as [tinygrad](https://github.com/tinygrad/tinygrad)
+- [ ] Run two programs side by side and check that neither can read the other's memory, with and without NVIDIA's driver. We found nobody who has shown this without the driver
+- [ ] Turn on the card's memory error correction before measuring
+- [ ] Practise clean shutdowns and restarts
+
+**Done when:**
+- an empty request takes 3 microseconds or less (a [server card manages 2.2](https://github.com/NVIDIA/gdrcopy))
+- the core runs for 24 hours without a fault
+- the card computes correctly without NVIDIA's driver after 10 cold starts
+- two programs stay separated while the core keeps answering
+
+**If it fails:** between 3 and 10 microseconds, the OS handles requests only in batches. Above 10, we stop and decide together before building more. If the card won't start without NVIDIA's driver, or programs can't be kept apart, we consider an AMD card. Driver-free computing has worked on [the server version of this card](https://github.com/nvdriver/nvdriver/pull/1104), but we found no report of it on yours.
+
+### Phase 4: The full kernel
+
+- [ ] Memory management with limits for each program
+- [ ] Process scheduling with priorities. Running GPU work can't be interrupted quickly, so long jobs are cut into [pieces of 20 microseconds or less](https://arxiv.org/abs/2611.08720)
+- [ ] System calls, with Linux-style files, processes and permissions
+- [ ] Microkernel layout: drivers and services sit outside the kernel and can be restarted
+- [ ] Saved copies of kernel state in RAM
+
+**Done when:** several GPU programs run together, each stays within its limits, and a crashed service restarts without stopping the rest.
+
+### Phase 5: First real boot
+
+**The milestone that matches the plan:** power on, load from NVMe, and the OS runs from VRAM with no Linux and no NVIDIA driver.
+
+- [ ] Our own loader starts the card, first in a virtual machine, then on the bare PC
+- [ ] The helper fences the GPU with the IOMMU, the hardware that limits which memory a device can reach
+- [ ] Each program gets its own GPU address space, using what Phase 3 proved
+- [ ] Move to newer NVIDIA firmware before running anyone else's code. The open start-up code we would learn from uses an older version
+
+**Done when:** 20 cold boots in a row reach the OS, and your two existing drives are unchanged.
+
+### Phase 6: Devices and files
+
+- [ ] NVMe: the GPU issues its own reads and writes
+- [ ] File system, running on the GPU
+- [ ] Keyboard, mouse, wired network and sound, with the driver logic on the GPU where possible
+- [ ] Screen: the GPU draws the picture and the simplest working output shows it
+- [ ] A command line
+
+**Done when:** you can boot, log in, edit and save a file, restart, and find it still there.
+
+### Phase 7: Self-healing and safe updates
+
+A frozen GPU can't restart itself, so the helper watches for a heartbeat.
+
+- [ ] Recover in order: restart the service, restart the OS from saved state, reload the firmware cleanly, reboot, cut the power
+- [ ] Avoid the normal PCI reset, because a [known firmware bug](https://lkml.iu.edu/2605.3/09508.html) can leave this generation of card dead until a reboot
+- [ ] Keep two full copies of the OS, so a failed update boots the old one
+
+**Done when:** at least 95 of 100 forced crashes recover without a reboot, no saved data is lost, a broken update never stops the PC booting, and the OS runs for 7 days without a hang.
+
+### Phase 8: Windows and Linux programs
+
+- [ ] The program runner: a small Linux virtual machine on the processor, started, limited and stopped by the OS. Microsoft [took the same route with WSL 2](https://learn.microsoft.com/en-us/windows/wsl/compare-versions)
+- [ ] Windows programs through Wine and Proton inside it
+- [ ] Their files, windows and clipboard connected to our desktop
+
+**Done when:** your 10 chosen Linux programs work, and at least 7 of your 10 Windows programs do.
+
+**Won't work:** games with kernel-level anti-cheat and programs that need their own Windows driver. Programs also won't get NVIDIA 3D at first, because that needs a very large driver. Keep Windows for those.
+
+### Phase 9: The Windows feel
+
+- [ ] Taskbar, start menu, window snapping, Alt+Tab, tray and settings, drawn by the GPU
+- [ ] File manager, terminal, text editor and image viewer
+- [ ] Our own name, icons and artwork. We copy how Windows behaves, not its logos, icons or fonts
+
+**Done when:** a regular Windows user completes 12 everyday tasks without help, and you can use it for a full day.
+
+### Phase 10: Cluster
+
+The message and capability formats allow for more than one machine from Phase 0, so this doesn't need a rewrite.
+
+- [ ] Three virtual machines acting as one cluster
+- [ ] Two real PCs, sharing both GPU and processor work, plus a small third machine to settle disagreements
+- [ ] Every message between machines is signed and encrypted
+- [ ] Work moves to another machine when one fails
+
+**Done when:** two PCs finish a job faster than one, and the job still finishes if one is switched off.
+
+### Side track: CHERI
+
+We found no GPU or desktop processor on sale with CHERI. The OS follows the same rules in software from Phase 2. Separately, we can run that code on [SIMTight](https://github.com/CTSRD-CHERI/SIMTight), a free simulated GPU with real CHERI. Nothing else waits for this.
+
+## Where each part of the plan is covered
+
+| Plan | Phase |
+|---|---|
+| OS on the GPU, loaded from NVMe | 1, 3, 5 |
+| Windows feel, Linux-like construction | 9, 4 |
+| 1. Security and isolation | 0, 2, 3, 5 |
+| 2. Device and I/O control | 6 |
+| 3. Memory management | 2, 4 |
+| 4. Process scheduling | 2, 4 |
+| 5. Lean microkernel, faster and more secure | 4 |
+| 6. System calls | 0, 4 |
+| 7. CHERI | 2, side track |
+| 8. Security focused | Every phase |
+| 9. Windows and Linux programs | 8 |
+| 10. Hardware-based protection | 5 |
+| 11. Everything Windows and Linux have | 6, 8, 9. Daily-use features first, then we extend the list |
+| Breaking the cycle of old problems | 4 (no outside code in the kernel, crashes contained), 7 (safe updates) |
+| Cluster and supercomputing | 10 |
+| Reliable and self-healing | 4, 7 |
+
+## Biggest risks
+
+| Risk | What we do |
+|---|---|
+| The OS answers too slowly from the GPU | Measure in Phase 3, before building on it |
+| The card won't start without NVIDIA's driver, or can't keep programs apart | Test in Phase 3; AMD is the fallback |
+| The card freezes. [Some owners of this model report it](https://forums.developer.nvidia.com/t/deterministic-xid-120-gsp-kernel-panic-on-rtx-pro-6000-blackwell-under-sustained-cublas-workload-595-84/376750) | Keep saved state in RAM and on NVMe; recover as in Phase 7 |
+| A bug damages your files | Never test on the two existing drives; disconnect them for early real boots |
+| The card attacks the PC through its memory. [Researchers did this on an older card](https://gputhor.com) | IOMMU and memory error correction on; the helper checks every message from the GPU |
+
+## What we need from the owner
+
+| When | What |
+|---|---|
+| Before Phase 3 | An external SSD for the Linux test bench, a backup of both drives, and your second screen moved from the NVIDIA card to the motherboard. Your main screen is already there |
+| Before Phase 5 | A blank NVMe drive for the OS partition. A cheap second PC to record what happened after a crash would also help |
+| Before Phase 8 | The 10 Windows and 10 Linux programs that matter most |
+| Before sharing the OS with anyone | A licence choice. [NVIDIA's firmware licence](https://gitlab.com/kernel-firmware/linux-firmware/-/blob/main/LICENSES/LICENCE.nvidia) appears to allow passing on its firmware only with an open source OS. Check with a lawyer first |
