@@ -6,6 +6,7 @@ use chos_shell::text::Text;
 
 use crate::apps::App;
 use crate::geom::{Rect, limit, max, min};
+use crate::jobs;
 use crate::state::{NONE, Popup, Spot, State, Target};
 
 /// The most that are kept. The oldest goes first.
@@ -72,6 +73,10 @@ impl State {
 
     /// Adds a notification from a program, and shows it unless the owner wants quiet.
     pub fn notify(&mut self, app: App, title: &[u8], text: &[u8]) {
+        if !self.apps.jobs.is_on(jobs::NOTIFICATIONS) {
+            // Not in the list then, but nobody should miss it without knowing.
+            return self.notice(b"A message was not shown: the service notifications is stopped.");
+        }
         if self.notes.count as usize == NOTES {
             self.notes.remove(NOTES as u32 - 1);
         }

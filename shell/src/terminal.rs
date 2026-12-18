@@ -240,12 +240,8 @@ impl Terminal {
         let mut folder = Id::NONE;
         if first && from == 0 {
             for i in 0..help::NAMES {
-                let mut name = Text::<8>::new();
-                let mut packed = help::name(i).packed;
-                while packed != 0 {
-                    name.push(packed as u8);
-                    packed >>= 8;
-                }
+                let mut name = Text::new();
+                help::name(i).write(&mut name);
                 self.consider(name.bytes(), 0, b' ');
             }
         } else if let Some(id) = self.folder_to_complete(files, from) {
@@ -382,12 +378,8 @@ impl Terminal {
             }
         } else {
             for i in 0..help::NAMES {
-                let mut name = Text::<8>::new();
-                let mut packed = help::name(i).packed;
-                while packed != 0 {
-                    name.push(packed as u8);
-                    packed >>= 8;
-                }
+                let mut name = Text::new();
+                help::name(i).write(&mut name);
                 if self.fits(name.bytes(), from) {
                     self.list_one(name.bytes());
                     shown += 1;

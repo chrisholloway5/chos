@@ -28,6 +28,7 @@
 //! `t` bit, such as `/tmp`, people can only remove their own things. User 0 may do
 //! everything. Each function checks the permissions itself, so no caller can forget.
 
+use crate::accounts::Accounts;
 use crate::text::{Text, copy, decode, is_letter, is_separator, lower, order, same, same_word};
 
 /// How many files and folders there can be, counting the top folder and the bin.
@@ -250,6 +251,8 @@ pub enum Style {
 /// The whole file system. Zeroed memory, then [`Files::start`].
 #[repr(C)]
 pub struct Files {
+    /// Who can own files. Change it through [`Files::accounts_mut`].
+    pub accounts: Accounts,
     /// Seconds since 1970, UTC. Used for change times. The owner keeps it up to date.
     pub now: u64,
     /// Goes up whenever anything here changes, so that windows showing a folder know
@@ -318,6 +321,7 @@ impl Files {
     pub fn start(&mut self, now: u64) {
         self.now = now;
         self.changes += 1;
+        self.accounts.start();
         for i in 0..ENTRIES {
             let entry = &mut self.entries[i];
             // Generations carry on, so an `Id` from before is never valid again. The
@@ -357,6 +361,7 @@ impl Files {
         } else {
             self.id(found as usize)
         };
+        self.accounts.add_known(who, name);
         let home = self.create(admin, homes, name, FOLDER)?;
         self.set_owner(admin, home, who)?;
         self.set_mode(admin, home, 0o750)?;
@@ -509,12 +514,18 @@ impl Files {
         // As on Linux, only the first group of bits that applies counts.
         let bits = if who.user == entry.owner {
             entry.mode >> 6
-        } else if who.group == entry.group {
+        } else if who.group == entry.group || self.accounts.is_member(who.user, entry.group) {
             entry.mode >> 3
         } else {
             entry.mode
         };
         bits & want == want
+    }
+
+    /// For adding and removing accounts. Windows that show owners look again.
+    pub fn accounts_mut(&mut self) -> &mut Accounts {
+        self.changes += 1;
+        &mut self.accounts
     }
 
     /// Checks [`READ`], [`WRITE`] and [`PASS`] for one file or folder.

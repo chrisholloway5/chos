@@ -4,6 +4,7 @@ use chos_shell::files::{Files, Id};
 
 use crate::apps::{self, App, Group, ME};
 use crate::geom::{Rect, limit, max, min};
+use crate::jobs;
 use crate::place::{finds, starts_word};
 use crate::state::{NONE, Popup, Spot, State, Target};
 
@@ -110,7 +111,8 @@ impl State {
     /// changes and when the files do, so that drawing does not need to look again.
     pub fn search_files(&mut self) {
         self.found_count = 0;
-        if self.search_len == 0 || !matches!(self.popup, Popup::Start) {
+        let off = !self.apps.jobs.is_on(jobs::SEARCH);
+        if off || self.search_len == 0 || !matches!(self.popup, Popup::Start) {
             return;
         }
         let files: &Files = &self.apps.files;

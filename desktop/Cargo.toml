@@ -6,6 +6,8 @@ publish = false
 
 [dependencies]
 chos-abi = { path = "../abi" }
+# Decides when services and scheduled tasks run. See src/jobs.rs.
+chos-services = { path = "../services" }
 # The file tree and the command line.
 chos-shell = { path = "../shell" }
 # Square roots and sines that work without an operating system.
