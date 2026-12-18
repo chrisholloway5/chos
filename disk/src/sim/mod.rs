@@ -37,12 +37,17 @@ impl Random {
     }
 }
 
-/// Memory of zeros, which is an empty `Disk`. It is too large for the stack.
+/// Memory of zeros. It is for things that are too large for the stack.
 #[allow(unsafe_code)]
-pub fn new_disk<const F: usize>() -> Box<Disk<F>> {
-    let layout = std::alloc::Layout::new::<Disk<F>>();
-    // SAFETY: a `Disk` is made of plain numbers, and zero is valid for all of them.
+pub fn zeroed<T>() -> Box<T> {
+    let layout = std::alloc::Layout::new::<T>();
+    // SAFETY: only for types made of plain numbers, for which zero is valid.
     unsafe { Box::from_raw(std::alloc::alloc_zeroed(layout).cast()) }
+}
+
+/// An empty `Disk`.
+pub fn new_disk<const F: usize>() -> Box<Disk<F>> {
+    zeroed()
 }
 
 /// From now on, nodes are split when they have so many words. The trees get deeper.
