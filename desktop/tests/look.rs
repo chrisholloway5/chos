@@ -352,3 +352,29 @@ fn the_bin_shows_whether_it_is_empty() {
     d.key(key::DELETE);
     assert!(shows(&mut d, Icon::FullBin) && !shows(&mut d, Icon::EmptyBin));
 }
+
+/// Where this text begins, from back to front. Only plain letters.
+fn begins(list: &List, words: &str) -> Vec<i32> {
+    let codes: Vec<u8> = words.bytes().map(|b| b - b' ').collect();
+    list.shapes[..list.count as usize]
+        .iter()
+        .filter(|s| s.form == Form::Text && s.count as usize == codes.len())
+        .filter(|s| list.codes[s.first as usize..][..codes.len()] == codes)
+        .map(|s| s.area[0] as i32)
+        .collect()
+}
+
+#[test]
+fn the_head_of_a_column_is_right_above_its_words() {
+    for (app, head, word) in
+        [(App::Services, "Name", "notifications"), (App::Schedule, "Name", "recycle-bin")]
+    {
+        let mut d = Desk::new(1600, 900);
+        d.start_services();
+        d.open_app(app);
+        let list = d.look_at();
+        let (heads, words) = (begins(&list, head), begins(&list, word));
+        assert!(!heads.is_empty() && !words.is_empty(), "{app:?}: {heads:?} {words:?}");
+        assert_eq!(heads[0], words[0], "{app:?}");
+    }
+}
