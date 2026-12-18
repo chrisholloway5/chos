@@ -1,13 +1,16 @@
 //! Reads every table in the kernel and compares it with the model.
 
+use chos_abi::call::Call;
 use chos_abi::capability::Handle;
+use chos_abi::message::Message;
 
 use super::model::{Dying, Held, Model, State, Thing};
-use crate::kernel::Kernel;
+use crate::channel::Ready;
+use crate::kernel::{Kernel, LATE_US};
 use crate::pages::{DIRTY, OWNED, UNUSED};
-use crate::program::{ENDING, NONE};
-use crate::table::{DEAD, FREE, Kind, LIVE, RETIRED, index_of, object};
-use crate::{GIFTS, GUESTS, PROGRAMS, ROWS, TASKS, at, link, task};
+use crate::program::{ASKED, ENDING, NEW, NONE, Wait};
+use crate::table::{DEAD, FREE, Kind, LIVE, RETIRED, index_of, is_away, is_kind, object};
+use crate::{CHANNEL_DEPTH, GIFTS, GUESTS, PROGRAMS, ROWS, TASKS, at, link, task};
 
 macro_rules! check {
     ($right:expr, $($why:tt)+) => { if !$right { return Err(format!($($why)+)); } };
@@ -288,6 +291,88 @@ fn handles(kernel: &Kernel, model: &mut Model) -> Result<(), String> {
             let still = kernel.programs[program].unseen[row / 64] >> (row % 64) & 1 != 0;
             entries[entry].alive || (still && kernel.rows[program * ROWS + row].state == LIVE)
         });
+    }
+    Ok(())
+}
+
+/// Is there a request or a task that could go on, and the kernel does not know? Closing in
+/// another group is left out, because the kernel only looks for that now and then.
+pub fn nothing_forgotten(kernel: &Kernel, random: bool) -> Result<(), String> {
+    // Copies of something that was cancelled hear of it when they are cleaned up.
+    let settled = kernel.dead == 0 && kernel.ending_programs == 0;
+    let ready = |program: usize, request: &Message, end: Option<u64>| {
+        let object = match end {
+            _ if request.handle == 0 => {
+                let is_random = request.code == Call::Random as u32;
+                return if is_random { random } else { kernel.has_unseen(program) };
+            }
+            Some(object) => object,
+            None => return settled, // It was cancelled.
+        };
+        let index = index_of(object);
+        let calls = [Call::Wait as u32, Call::ChannelReceive as u32, Call::ChannelSend as u32];
+        if is_away(object) || !calls.contains(&request.code) {
+            false // Waits for another group, or for room in the mail to it.
+        } else if is_kind(object, Kind::Task) {
+            kernel.tasks[index].state == task::ENDED
+        } else if !settled || !is_kind(object, Kind::Channel) {
+            false
+        } else if request.code != Call::ChannelSend as u32 {
+            kernel.can_receive(index) != Ok(Ready::NotYet)
+        } else {
+            let channel = &kernel.channels[index / 2];
+            let is_full = channel.count[index % 2] as usize == CHANNEL_DEPTH;
+            !is_full
+                || index.is_multiple_of(2)
+                    && channel.far_away == 0
+                    && kernel.far_end_closed(index / 2)
+        }
+    };
+    for program in (0..PROGRAMS).filter(|&program| kernel.is_running(program)) {
+        let found = &kernel.programs[program];
+        let waits = &found.waits[..found.waiting as usize];
+        for (which, wait) in waits.iter().enumerate() {
+            let object =
+                |handle| kernel.lookup(program, handle).map(|row| kernel.rows[row].cap.object);
+            let same = |other: &Wait| {
+                (other.request.code, other.object) == (wait.request.code, wait.object)
+            };
+            let overtakes = wait.request.code != Call::Wait as u32
+                && wait.request.code != Call::Random as u32
+                && waits[..which].iter().any(same);
+            let can_go_on = match wait.state {
+                NEW => {
+                    kernel.clock >= wait.deadline
+                        || !overtakes
+                            && ready(program, &wait.request, object(wait.request.handle).ok())
+                }
+                ASKED => false,
+                _ => true,
+            };
+            let is_marked = found.due >> which & 1 != 0 && kernel.due_programs >> program & 1 != 0;
+            // Or its time has come, but that of others as well: one program in each turn.
+            let is_late = found.look_at <= kernel.clock && kernel.look_at <= kernel.clock;
+            let due = is_marked || is_late && wait.look_at <= kernel.clock;
+            check!(
+                due || !can_go_on,
+                "program {program}: nobody looks at {wait:?} at {}",
+                kernel.clock
+            );
+        }
+        check!(found.due >> found.waiting == 0, "program {program}: {:b} due", found.due);
+    }
+    let puts_off = kernel.clock.saturating_sub(kernel.look_at);
+    check!(puts_off < LATE_US, "nobody has looked who is late for {puts_off} us");
+    for (index, task) in kernel.tasks.iter().enumerate() {
+        if task.state == task::WAITING && kernel.is_running(task.program as usize) {
+            let can_go_on = kernel.clock >= task.deadline
+                || settled
+                    && kernel.can_wake(task.program as usize, task.wait_handle)
+                        != Ok(Ready::NotYet);
+            let is_late = kernel.clock >= task.deadline && kernel.look_at <= kernel.clock;
+            let due = kernel.due_tasks >> index & 1 != 0 || is_late;
+            check!(due || !can_go_on, "task {index} sleeps, and nobody looks at it");
+        }
     }
     Ok(())
 }

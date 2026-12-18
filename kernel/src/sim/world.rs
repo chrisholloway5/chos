@@ -1,7 +1,6 @@
 //! One simulated run: programs, a bad connection, a strange clock and many crashes.
 
 use std::collections::VecDeque;
-use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chos_abi::call::Status;
@@ -11,10 +10,13 @@ use chos_abi::ring::SLOTS;
 use chos_abi::ring::sealed::{Receiver, Sender};
 
 use super::model::{Model, State};
-use super::{Chance, Client, audit, empty_kernel, empty_pool, fresh};
+use super::{
+    Chance, Client, OwnKernel, audit, copy_kernel, empty_kernel, empty_pool, fresh, scramble,
+};
+use crate::kernel::HURRIES;
 use crate::{
-    BATCH, CLEAN_UNITS, ENOUGH, Fresh, Kernel, Limits, Outcome, PAGE_BYTES, PAGE_WORDS, PROGRAMS,
-    Port, Run, SOURCES, TASKS, WAITS,
+    BATCH, CLEAN_UNITS, ENOUGH, Fresh, Limits, Outcome, PAGE_BYTES, PAGE_WORDS, PROGRAMS, Port,
+    Run, SOURCES, TASKS, WAITS,
 };
 
 /// The longest piece a task runs here: far too long, to see what it does to others.
@@ -64,13 +66,15 @@ struct Side {
     /// How many replies the program has read, as far as the kernel can tell.
     read: u64,
     broken: bool,
-    /// Turns since it was last served.
+    /// Turns since it was last served, as long as there was something to do for it.
     unserved: u32,
+    /// There was nothing more to do for it after its last turn.
+    quiet: bool,
 }
 
 struct World {
     chance: Chance,
-    kernel: Box<Kernel>,
+    kernel: OwnKernel,
     run: Run<'static>,
     /// Which sources of randomness this run has heard from.
     heard: [bool; SOURCES],
@@ -82,6 +86,10 @@ struct World {
     now: u64,
     labels: u64,
     few: bool,
+    /// Only programs with something to do get a turn, as on the GPU.
+    picky: bool,
+    /// How many early turns there were since the last regular one.
+    early: u16,
     /// Mostly runs tasks, and many of them. In other runs none could ever starve.
     busy: bool,
     /// Programs that ended, with everything they knew.
@@ -98,7 +106,10 @@ struct World {
 pub fn run(seed: u64, steps: u64) -> Result<Tally, String> {
     let mut world = World::new(seed);
     for step in 0..steps {
-        let result = world.step().and_then(|()| audit::check(&world.kernel, &mut world.model));
+        let result = world.step().and_then(|()| {
+            audit::check(&world.kernel, &mut world.model)?;
+            audit::nothing_forgotten(&world.kernel, world.run.has_enough())
+        });
         if let Err(why) = result {
             return Err(format!("seed {seed}, step {step}: {why}"));
         }
@@ -130,6 +141,8 @@ impl World {
             now,
             labels: 1,
             few: chance.percent(70),
+            picky: chance.percent(50),
+            early: 0,
             busy: chance.percent(20),
             ghosts: VecDeque::new(),
             helpers: chance.percent(30),
@@ -256,16 +269,44 @@ impl World {
         self.now = self.now.wrapping_add(self.chance.below(30));
         self.kernel.set_clock(self.now);
         self.model.set_clock(self.now);
-        let program = self.kernel.next_to_serve();
+        let asks = |program: &usize| {
+            let side = self.sides[*program].as_ref();
+            side.is_some_and(|side| !self.picky || !side.arrived.is_empty() || side.broken)
+        };
+        let has_work = |program: &usize| asks(program) || self.kernel.due(*program) != 0;
+        let asked: Vec<_> = (0..PROGRAMS).filter(asks).collect();
+        let able: Vec<_> = (0..PROGRAMS).filter(has_work).collect();
+        let program = if self.picky {
+            self.kernel.next_to_serve_of(asked.iter().map(|program| 1 << program).sum())
+        } else {
+            self.kernel.next_to_serve()
+        };
+        if able.contains(&program) == able.is_empty() {
+            return Err(format!("a turn for {program}, but only {able:?} have something to do"));
+        }
+        let is_quiet =
+            |program: &usize| self.sides[*program].as_ref().is_some_and(|side| side.quiet);
+        let quiet = asked.iter().filter(|program| is_quiet(program)).count();
+        let is_early = self.early < HURRIES && quiet > 0 && quiet < able.len();
+        self.early = if is_early { self.early + 1 } else { 0 };
+        if is_early && !(is_quiet(&program) && asked.contains(&program)) {
+            return Err(format!("{program} goes before a quiet program"));
+        }
+        let most = if self.picky { (HURRIES as usize + 1) * PROGRAMS } else { PROGRAMS };
         for other in 0..PROGRAMS {
             let Some(side) = &mut self.sides[other] else { continue };
-            side.unserved = if other == program { 0 } else { side.unserved + 1 };
-            if side.unserved > PROGRAMS as u32 {
+            let waits = other != program && able.contains(&other);
+            side.unserved = if waits { side.unserved + 1 } else { 0 };
+            if side.unserved as usize > most {
                 return Err(format!("program {other} does not get its turn"));
             }
         }
         if program < PROGRAMS {
             self.serve(program)?;
+            if let Some(side) = self.sides[program].as_mut().filter(|_| self.picky) {
+                side.quiet = side.arrived.is_empty() && !side.broken;
+                self.kernel.served(program, !side.quiet);
+            }
         }
         self.clean_up(CLEAN_UNITS);
         Ok(())
@@ -280,6 +321,7 @@ impl World {
         // Now and then there is only time for a few of the waiting requests.
         let few = self.chance.percent(30);
         let polls = if few { self.chance.below(4) as u32 } else { WAITS as u32 };
+        let due = self.kernel.due(program).count_ones();
         let served = self.kernel.serve(&mut self.run, &mut ends, program, polls, BATCH);
         // The kernel looks at the far side of the queue once it has filled it.
         let ended = !self.kernel.is_running(program);
@@ -287,7 +329,14 @@ impl World {
             return Err(format!("program {program}: queue broken {}, ended {ended}", side.broken));
         }
         let enough = !side.broken && waiting + expected <= room;
-        if enough && (served.polled, served.taken) != (polls.min(waiting as u32), expected as u32) {
+        // All that wait, or some of those that are due.
+        let (least, most) = if polls >= waiting as u32 {
+            (waiting as u32, waiting as u32)
+        } else {
+            (polls.min(due), polls)
+        };
+        let right = (least..=most).contains(&served.polled) && served.taken == expected as u32;
+        if enough && !right {
             return Err(format!("program {program}: {waiting}, {expected} to do, did {served:?}"));
         }
 
@@ -305,7 +354,7 @@ impl World {
         set_taken(&side.port, if side.broken { u64::MAX } else { side.read });
         let taken: Vec<_> = side.arrived.drain(..served.taken as usize).collect();
         let told = actual.clone();
-        self.model.serve(&self.kernel, program, (polls, served.polled), &taken, &mut actual)?;
+        self.model.serve(&self.kernel, program, (polls, &served), &taken, &mut actual)?;
         self.look_at_new_memory()?;
         // Before clean-up: a gift may be cancelled in the batch that made it.
         audit::place_gifts(&self.kernel, &mut self.model)?;
@@ -604,6 +653,7 @@ impl World {
             read: 0,
             broken: false,
             unserved: 0,
+            quiet: false,
         });
         Ok(())
     }
@@ -644,14 +694,12 @@ impl World {
     fn resume(&mut self) {
         self.tally.resumes += 1;
         let mut copy = empty_kernel();
-        // SAFETY: both are whole kernels.
-        unsafe { ptr::copy_nonoverlapping(&raw const *self.kernel, &raw mut *copy, 1) };
+        copy_kernel(&self.kernel, &mut copy);
         for _ in 0..self.chance.below(3) {
             let numbers = self.kernel.draw(&mut self.run).into_iter().flatten();
             self.model.drawn.extend(numbers);
         }
-        // SAFETY: any bytes are valid numbers.
-        unsafe { ptr::write_bytes(&raw mut *self.kernel, 0xff, 1) };
+        scramble(&mut self.kernel);
         self.kernel = copy;
         if self.chance.percent(80) {
             let fresh = some_fresh(&mut self.chance);

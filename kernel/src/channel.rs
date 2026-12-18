@@ -96,12 +96,13 @@ impl Kernel {
         let opener = at(self.channels[index].opener);
         self.channels[index].opener = 0;
         self.free_channels |= 1 << index;
+        self.far_channels &= !(1 << index);
         self.programs[opener].channels_held -= 1;
     }
 
     /// Has the far end been given up? The near end cannot be, because everyone who
     /// gets this far holds a handle that depends on it.
-    fn far_end_closed(&self, index: usize) -> bool {
+    pub(crate) fn far_end_closed(&self, index: usize) -> bool {
         let channel = &self.channels[index];
         channel.far_away == 0 && !self.row_is_live(channel.far_row, channel.far_generation)
     }
@@ -119,6 +120,8 @@ impl Kernel {
         }
         channel.words[side][(channel.first[side] + count) as usize % CHANNEL_DEPTH] = *words;
         channel.count[side] = count + 1;
+        self.tell(object(Kind::Channel, end ^ 1));
+        self.look_at_tasks();
         Ok(Ready::Yes)
     }
 
@@ -143,6 +146,7 @@ impl Kernel {
         *words = channel.words[from][first];
         channel.first[from] = ((first + 1) % CHANNEL_DEPTH) as u32;
         channel.count[from] -= 1;
+        self.tell(object(Kind::Channel, end ^ 1)); // There is room again.
     }
 }
 

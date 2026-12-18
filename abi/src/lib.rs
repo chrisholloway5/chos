@@ -14,4 +14,5 @@ pub mod ring;
 /// separate files (Phase 1), each must check it before touching shared memory.
 ///
 /// 2: the kernel's queues are sealed, and there are `HandleClose` and `Random`.
-pub const ABI_VERSION: u32 = 2;
+/// 3: every sealed queue has a key, and the stamp is another sum.
+pub const ABI_VERSION: u32 = 3;

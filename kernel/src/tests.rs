@@ -6,13 +6,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use chos_abi::call::{Call, Status};
 use chos_abi::capability::{Issuer, Rights};
 use chos_abi::message::Message;
+use chos_abi::ring::SLOTS;
 use chos_abi::ring::sealed::{Receiver, Sealed, Sender};
 
 use crate::random::block;
-use crate::sim::{Chance, bytes, check_tables, empty_kernel, empty_pool, fresh, run};
+use crate::sim::{
+    Chance, OwnKernel, bytes, check_tables, copy_kernel, empty_kernel, empty_pool, fresh, run,
+};
+use crate::table::{Kind, object};
 use crate::{
-    Fresh, GIFTS, Kernel, LEAST_US, Limits, MAX_DEPTH, Outcome, PAGE_BYTES, PAGE_WORDS, PERIOD_US,
-    Port, Run, SOURCES, STOPPED,
+    Fresh, GIFTS, LEAST_US, Limits, MAX_DEPTH, Outcome, PAGE_BYTES, PAGE_WORDS, PERIOD_US, Port,
+    Run, SOURCES, STOPPED,
 };
 
 const LIMITS: Limits = Limits {
@@ -28,7 +32,7 @@ const ALL: u64 = 31;
 
 /// A kernel with two programs, 0 and 1, that know each other.
 struct Os {
-    kernel: Box<Kernel>,
+    kernel: OwnKernel,
     run: Run<'static>,
     pool: Vec<AtomicU64>,
     now: u64,
@@ -450,8 +454,7 @@ fn a_stopped_kernel_carries_on_from_its_bytes() {
     let mut replies = Receiver::new(&port.replies, 0);
     while answers.len() < 20 {
         let mut copy = empty_kernel();
-        // SAFETY: both are whole kernels, which hold only plain numbers.
-        unsafe { std::ptr::copy_nonoverlapping(&raw const *os.kernel, &raw mut *copy, 1) };
+        copy_kernel(&os.kernel, &mut copy);
         assert!(bytes(&copy) == bytes(&os.kernel));
         os.kernel = copy;
         os.now += 5;
@@ -549,7 +552,7 @@ fn cancelling_without_end_does_not_keep_others_waiting() {
 }
 
 #[test]
-fn a_look_at_some_waiting_requests_goes_on_with_the_others_next_time() {
+fn only_those_that_something_happened_for_are_looked_at() {
     let mut os = Os::new(16);
     let limits = Limits { waits: 8, ..LIMITS };
     let program = os.begin(&limits);
@@ -561,11 +564,13 @@ fn a_look_at_some_waiting_requests_goes_on_with_the_others_next_time() {
     }
     os.kernel.set_clock(10);
     let mut replies = [Sealed::EMPTY; 2];
-    for round in 1..=4 {
-        let done = os.kernel.answer(&mut os.run, program, 2, &[], &mut replies);
-        assert_eq!((done.polled, done.replies), (2, (round == 4) as u32));
-    }
+    assert_eq!(os.kernel.due(program), 1 << 7);
+    let done = os.kernel.answer(&mut os.run, program, 2, &[], &mut replies);
+    assert_eq!((done.polled, done.answered, done.replies), (1, 1, 1));
     assert_eq!(replies[0].message.id, 1007);
+    let done = os.kernel.answer(&mut os.run, program, 2, &[], &mut replies);
+    assert_eq!((done.polled, done.replies), (0, 0));
+    assert!(os.kernel.is_idle(11) && !os.kernel.is_idle(5000), "a look now and then");
     // Once something comes, every one of them hears of it.
     os.kernel.introduce(0, program, 5).unwrap();
     let mut heard = 0;
@@ -573,6 +578,33 @@ fn a_look_at_some_waiting_requests_goes_on_with_the_others_next_time() {
         heard += os.kernel.answer(&mut os.run, program, 2, &[], &mut replies).replies;
     }
     assert_eq!((heard, os.kernel.waiting(program)), (7, 0));
+}
+
+#[test]
+fn requests_that_are_due_again_and_again_do_not_hold_up_the_others() {
+    let mut os = Os::new(16);
+    let program = os.begin(&Limits { waits: 8, ..LIMITS });
+    os.kernel.introduce(1, program, 5).unwrap();
+    let one = os.gift(program);
+    let near = os.call(program, Call::ChannelOpen, one, [0; 3]).unwrap().0;
+    // Four that want to read, then one for the inbox.
+    for id in 1000..1005 {
+        let mut request = Message::new(id, Call::ChannelReceive as u32, [0; 3]);
+        request.handle = if id < 1004 { near } else { 0 };
+        assert_eq!(os.send(program, &request), None);
+    }
+    os.kernel.introduce(0, program, 5).unwrap();
+    let mut replies = [Sealed::EMPTY; 1];
+    for round in 0.. {
+        assert!(round < 5, "the last one is not looked at");
+        // Nothing to read, but somebody says so each time.
+        os.kernel.tell(object(Kind::Channel, 0));
+        let done = os.kernel.answer(&mut os.run, program, 1, &[], &mut replies);
+        if done.replies == 1 {
+            assert_eq!(replies[0].message.id, 1004);
+            break;
+        }
+    }
 }
 
 #[test]
@@ -757,11 +789,7 @@ fn no_random_numbers_before_two_sources_have_spoken() {
 fn a_restored_kernel_does_not_repeat_its_random_numbers() {
     let mut os = Os::new(16);
     let mut saved = empty_kernel();
-    let copy = |from: &Kernel, to: &mut Kernel| {
-        // SAFETY: both are whole kernels, which hold only plain numbers.
-        unsafe { std::ptr::copy_nonoverlapping(from, to, 1) };
-    };
-    copy(&os.kernel, &mut saved);
+    copy_kernel(&os.kernel, &mut saved);
     let mut chance = Chance::new(9);
     let same = fresh(&mut chance);
     let mut seen = std::collections::HashSet::new();
@@ -781,12 +809,12 @@ fn a_restored_kernel_does_not_repeat_its_random_numbers() {
         Fresh { seeds: fresh(&mut chance).seeds, ..same },
     ];
     for start in starts {
-        copy(&saved, &mut os.kernel);
+        copy_kernel(&saved, &mut os.kernel);
         os.run = os.kernel.begin(&start);
         draw(&mut os);
     }
     // Even if someone goes back to the copy and forgets to begin a new run.
-    copy(&saved, &mut os.kernel);
+    copy_kernel(&saved, &mut os.kernel);
     draw(&mut os);
 }
 
@@ -825,4 +853,119 @@ fn short_simulated_disasters() {
     for seed in 0..20 {
         run(seed, 3000).unwrap();
     }
+}
+
+#[test]
+fn a_quiet_program_goes_before_the_busy_ones() {
+    let mut os = Os::new(16);
+    for _ in 0..6 {
+        os.begin(&Limits { tasks: 0, channels: 0, ..LIMITS });
+    }
+    let (all, busy) = (0xff, 0xfe);
+    let mut turns = [0; 8];
+    let turn = |kernel: &mut crate::Kernel, asked: u32| {
+        let next = kernel.next_to_serve_of(asked);
+        kernel.served(next, next != 0);
+        next
+    };
+    assert_eq!(turn(&mut os.kernel, all), 0);
+    for _ in 0..700 {
+        // Program 0 asks for one thing at a time, and the others never stop.
+        turns[turn(&mut os.kernel, busy)] += 1;
+        let next = turn(&mut os.kernel, all);
+        if next != 0 {
+            turns[next] += 1;
+            assert_eq!(turn(&mut os.kernel, all), 0, "at most one goes before it");
+        }
+    }
+    let (most, least) = (turns[1..].iter().max().unwrap(), turns[1..].iter().min().unwrap());
+    assert!(turns[0] == 0 && *least > 0 && most - least <= 1, "{turns:?}");
+    // If it never stops either, they all simply take turns.
+    let mut turns = [0; 8];
+    for _ in 0..800 {
+        let next = os.kernel.next_to_serve_of(all);
+        os.kernel.served(next, true);
+        turns[next] += 1;
+    }
+    assert!(turns.iter().all(|&count| (99..=101).contains(&count)), "{turns:?}");
+}
+
+/// Quiet programs that ask again at once must not keep another quiet one waiting.
+#[test]
+fn quiet_programs_do_not_overtake_each_other() {
+    let mut os = Os::new(16);
+    for _ in 0..6 {
+        os.begin(&Limits { tasks: 0, channels: 0, ..LIMITS });
+    }
+    for program in 0..8 {
+        os.kernel.served(program, program == 0);
+    }
+    for round in 0..100 {
+        // Programs 1 to 3 always ask for one more thing, and 0 for many.
+        for _ in 0..round % 5 {
+            let next = os.kernel.next_to_serve_of(0b0000_1111);
+            os.kernel.served(next, next == 0);
+        }
+        // Now 7 asks as well.
+        let mut turns = 1;
+        while os.kernel.next_to_serve_of(0b1000_1111) != 7 {
+            turns += 1;
+        }
+        // At most two that were there before, three newcomers, and two regular turns.
+        assert!(turns <= 8, "it waited for {turns} turns");
+        os.kernel.served(7, false);
+    }
+}
+
+/// Quiet programs that always ask for one more thing must not keep a busy one waiting.
+#[test]
+fn a_busy_program_is_not_starved_by_quiet_ones() {
+    let mut os = Os::new(16);
+    for _ in 0..6 {
+        os.begin(&Limits { tasks: 0, channels: 0, ..LIMITS });
+    }
+    let mut since = 0;
+    for _ in 0..1000 {
+        let next = os.kernel.next_to_serve_of(0b111);
+        os.kernel.served(next, next == 0);
+        since = if next == 0 { 0 } else { since + 1 };
+        // Three regular turns, with three early ones before each.
+        assert!(since <= 12, "it waited for {since} turns");
+    }
+}
+
+/// The queue of a new program must hold nothing of the program that had it before, and
+/// nobody else may know its key.
+#[test]
+fn a_new_program_gets_empty_queues_with_a_key_of_their_own() {
+    let mut os = Os::new(16);
+    let ports = [Port::default(), Port::default()];
+    let letter = Message::new(1, Call::Nop as u32, [1, 2, 3]);
+    let mut keys = vec![];
+    for program in [0, 1, 0] {
+        let port = &ports[program];
+        assert!(os.kernel.open(&mut os.run, program, port));
+        let key = os.kernel.key_of(program);
+        assert_eq!(port.requests.key_word().load(Ordering::Relaxed), key);
+        assert_eq!(port.replies.key_word().load(Ordering::Relaxed), key);
+        assert!(key != 0 && !keys.contains(&key), "{keys:x?} and {key:x}");
+        keys.push(key);
+        for ring in [&port.requests, &port.replies] {
+            assert_eq!(ring.taken_word().load(Ordering::Relaxed), 0);
+            assert_eq!(Receiver::new(ring, 0).receive(), None);
+            for position in 0..SLOTS as u64 {
+                for word in ring.slot_words(position) {
+                    assert_eq!(word.load(Ordering::Relaxed), 0);
+                }
+            }
+            // This is what the next program must not find.
+            for _ in 0..SLOTS {
+                Sender::new(ring, 0).send(&letter).unwrap();
+            }
+            ring.taken_word().store(SLOTS as u64, Ordering::Relaxed);
+        }
+    }
+    // Without enough randomness there is no key, so it cannot start yet.
+    let mut run = os.kernel.begin(&Fresh { number: 9, seeds: [[0; 8]; SOURCES] });
+    assert!(!os.kernel.open(&mut run, 0, &ports[0]));
 }

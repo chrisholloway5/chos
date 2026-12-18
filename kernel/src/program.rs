@@ -4,7 +4,7 @@
 
 use chos_abi::call::Status;
 use chos_abi::capability::{Capability, Rights};
-use chos_abi::message::{Message, REMEMBERED, WORDS};
+use chos_abi::message::{Message, WORDS};
 
 use crate::kernel::Kernel;
 use crate::table::{Kind, LIVE, Origin, object};
@@ -47,11 +47,14 @@ pub(crate) struct Past {
 }
 
 /// A request that cannot be finished yet.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub(crate) struct Wait {
     pub request: Message,
     pub deadline: u64,
+    /// When it came, and when it should be looked at again.
+    pub since: u64,
+    pub look_at: u64,
     /// What it waits for. Later requests for the same thing may not overtake it.
     pub object: u64,
     /// Which of the program's requests this was, counted from zero.
@@ -97,8 +100,12 @@ pub(crate) struct Program {
     pub itself_generation: u32,
     /// Questions to other groups that have no answer yet. They outlive the program.
     pub asked: u32,
-    /// Which waiting request to look at first, if there is no time for all.
+    /// Which due request to look at first, if there is no time for all.
     pub look_from: u32,
+    /// Those that should be looked at now, one bit for each: see `look.rs`.
+    pub due: u32,
+    /// How many programs have had this number.
+    pub starts: u32,
     /// Programs of other groups, by number, that have gifts here. Says nothing if
     /// there are no gifts from it left.
     pub guests: [u32; GUESTS],
@@ -106,11 +113,16 @@ pub(crate) struct Program {
     /// Handles given to this program that it has not heard about yet.
     pub unseen: [u64; ROWS / 64],
     pub unseen_from: u64,
+    /// The key of both its queues, which only it and the kernel know.
+    pub key: u64,
     /// Queue positions.
     pub taken: u64,
     pub sent: u64,
-    /// How many different requests have been seen.
+    /// How many different requests have been seen, and the id of the newest.
     pub requests: u64,
+    pub last_id: u64,
+    /// When one of its waiting requests should be looked at again.
+    pub look_at: u64,
     pub log_count: u64,
     /// Time its tasks took in this period, plus what it still owes.
     pub time_used: u64,
@@ -121,14 +133,16 @@ pub(crate) struct Program {
     pub level_time: [u64; LEVELS],
     pub level_floor: u64,
     pub waits: [Wait; WAITS],
-    pub past: [Past; REMEMBERED],
-    /// The time, then up to 24 bytes of text.
-    pub log: [[u64; 4]; LOG_LINES],
 }
 
 impl Kernel {
     pub fn is_running(&self, program: usize) -> bool {
         self.running_programs >> program & 1 != 0
+    }
+
+    /// How many programs are running.
+    pub fn running(&self) -> u32 {
+        self.running_programs.count_ones()
     }
 
     /// Can this number be used for a new program? Not while the last one that had it is
@@ -140,8 +154,8 @@ impl Kernel {
     /// Starts a program with a new, empty queue and one handle, to itself, so that it
     /// can be introduced to others. Returns its number, or `None` if there is no room.
     ///
-    /// Its `Port` must be all zeros, or it would be taken to have sent what the last
-    /// program with that number left there.
+    /// Follow it with [`Kernel::open`], or its `Port` must be all zeros. Else it would be
+    /// taken to have sent what the last program with that number left there.
     pub fn start_program(&mut self, limits: &Limits) -> Option<usize> {
         let sane = limits.handles as usize <= OWN_ROWS
             && limits.waits as usize <= WAITS
@@ -170,14 +184,19 @@ impl Kernel {
         let program = &mut self.programs[free];
         program.state = RUNNING;
         program.limits = *limits;
+        program.starts += 1;
         program.waiting = 0;
         program.look_from = 0;
+        program.due = 0;
+        program.look_at = u64::MAX;
+        program.key = 0;
         program.ready_levels = 0;
         program.unseen = [0; ROWS / 64];
         program.unseen_from = 0;
         program.taken = 0;
         program.sent = 0;
         program.requests = 0;
+        program.last_id = 0;
         program.log_count = 0;
         program.time_used = 0;
         program.overruns = 0;
@@ -185,6 +204,7 @@ impl Kernel {
         program.level_time = [0; LEVELS];
         program.level_floor = 0;
         self.running_programs |= 1 << free;
+        self.still_asking |= 1 << free; // It gets its first turn when it is due.
         self.set_paused(free);
 
         // Marked as a gift from itself, so that it shows up in the inbox. Cancelling it
@@ -235,11 +255,14 @@ impl Kernel {
         self.running_programs &= !(1 << program);
         self.ready_programs &= !(1 << program);
         self.waiting_programs &= !(1 << program);
+        self.due_programs &= !(1 << program);
         self.ending_programs |= 1 << program;
         let ended = &mut self.programs[program];
         ended.state = ENDING;
         ended.waiting = 0;
+        ended.due = 0;
         ended.swept = 0;
+        self.look_at_tasks();
     }
 
     /// One small piece of clean-up after ended programs. Returns false if there is nothing
@@ -281,7 +304,7 @@ impl Kernel {
         if age >= LOG_LINES || age as u64 >= found.log_count {
             return None;
         }
-        let [time, a, b, c] = found.log[(found.log_count as usize - 1 - age) % LOG_LINES];
+        let [time, a, b, c] = self.log[program][(found.log_count as usize - 1 - age) % LOG_LINES];
         Some((time, [a, b, c]))
     }
 }

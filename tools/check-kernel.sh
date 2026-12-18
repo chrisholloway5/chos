@@ -2,7 +2,8 @@
 # Style, lint, tests and the disaster simulator for the kernel core, alone and in groups.
 #   tools/check-kernel.sh          on the processor, with 20 seconds of disasters (or SECONDS_EACH=50)
 #   tools/check-kernel.sh planted  puts mistakes into copies and checks that the simulator (or a test) notices
-#   tools/check-kernel.sh gpu      the same kernel on the real card, in runs of 50 ms, also as 1024 groups
+#   tools/check-kernel.sh gpu      the same kernel on the real card, in runs of 50 ms, also with 128 programs
+#                                  over 1 to 128 groups, and as 1024 groups. Some minutes
 #   tools/check-kernel.sh proofs   what cuda-oxide's safety proofs accept, refuse and miss. Needs
 #                                  root, and Lean v4.33.1 installed by elan in $CHOS_BUILD/elan
 set -euo pipefail
@@ -37,7 +38,7 @@ plant() {
     if (timeout 60 "$work/target/release/simulate" --seconds 25) > "$out" 2>&1; then
         # A few mistakes need rare luck there, and have a unit test instead.
         (cd "$copy" && RUSTFLAGS=-Awarnings CARGO_TARGET_DIR="$work/target" \
-            timeout 100 cargo test -q -p chos-kernel) > "$out" 2>&1 || true
+            timeout 100 cargo test -q -p chos-kernel -p chos-abi) > "$out" 2>&1 || true
         if grep -q '^test result: FAILED' "$out"; then
             echo "caught  $1"
             echo "        not by the simulator, but by the unit test$(grep -m1 '^    [a-z_]*tests::' "$out" | tr -s ' ')"
@@ -84,12 +85,12 @@ planted)
     plant "memory is freed at once, and again after zeroing" pages.rs \
         'pages.pages[page].next = 0;' 'pages.pages[page].next = 0; pages.give_back(page);'
     plant "the newest request is done twice" call.rs \
-        'request.id <= self.past(program, seen - 1)' 'request.id < self.past(program, seen - 1)'
+        'seen > 0 && request.id <= last_id' 'seen > 0 && request.id < last_id'
     plant "a changed request gets the old answer" call.rs \
         'if !same_words(&past.request, words)' 'if false'
     plant "flags are ignored" call.rs 'if request.flags != 0' 'if false'
     plant "later requests overtake waiting ones" call.rs \
-        'found.waits[i].request.code == code && found.waits[i].object == object' 'false'
+        'must |= wait.request.code == code && wait.object == object;' ''
     plant "more rights than the original" call.rs \
         'let copy = self.rows[row].cap.narrow(offset, length, wanted)?;' \
         'let mut copy = self.rows[row].cap.narrow(offset, length, self.rows[row].cap.rights)?; copy.rights = wanted;'
@@ -117,7 +118,7 @@ planted)
         'if !self.row_is_live(parent, itself_generation)' 'if false'
     plant "the clock follows every jump" kernel.rs '.min(MAX_JUMP_US)' ''
     plant "a queue position is not saved" kernel.rs \
-        'self.programs[program].sent += done.replies as u64;' ''
+        'found.sent + done.replies as u64);' 'found.sent);'
     plant "the newest cancelled handle is cleaned up first" table.rs \
         'if self.dead_last != 0 {
             self.rows[at(self.dead_last)].next = link(id);
@@ -147,8 +148,8 @@ planted)
         '// It does not get back the turns it missed.
             self.program_time[program] = self.program_time[program].max(self.program_floor);' ''
     plant "a waiting request is forgotten" call.rs 'if wait.request.id == words[0]' 'if false'
-    plant "only the first few waiting requests are looked at" kernel.rs \
-        'let mut which = if polls < waiting { look_from } else { 0 };' 'let mut which = 0;'
+    plant "with one answer, the other requests of a program are forgotten" look.rs \
+        'found.due = found.due & before | found.due >> 1 & !before;' 'found.due = 0;'
     plant "a handle that was dropped still works" call.rs \
         '// Anyone may let go of what is theirs, without any right.
                 let row = self.lookup(program, request.handle)?;
@@ -156,7 +157,7 @@ planted)
                 self.kill(row);' \
         'self.lookup(program, request.handle)?; unused(args)?;'
     plant "random numbers before there is any randomness" random.rs \
-        'if run.sources.count_ones() < ENOUGH {' 'if false {'
+        'if !run.has_enough() {' 'if false {'
     plant "a copy of a kernel repeats its random numbers" random.rs \
         'let nonce = [run.number as u32, (run.number >> 32) as u32, run.made as u32];' \
         'let nonce = [0, 0, 0];'
@@ -195,6 +196,44 @@ planted)
         'self.end_program(program);
         self.announce_programs(run);' 'self.end_program(program);'
     plant "a request asks another group for ever" group.rs 'asking.late || ' ''
+    plant "a program is not told that a channel has changed" look.rs \
+        'if self.programs[program].waits[which].object == object {' 'if false {'
+    plant "a program is not told about a new notice" look.rs \
+        'if self.programs[program].waits[which].request.handle == 0 {' 'if false {'
+    plant "a program is not told that its own handle was cancelled" look.rs \
+        'if handle != 0 && handle as u32 as usize == id % ROWS {' 'if false {'
+    plant "the next in line is not told that it is first" look.rs 'if in_vain {' 'if true {'
+    plant "nobody looks at requests whose time is up" kernel.rs 'if clock >= look_at && (' 'if false && ('
+    plant "a busy kernel never looks whose time is up" kernel.rs \
+        '(self.due_programs == 0 || clock - look_at >= LATE_US)' 'self.due_programs == 0'
+    plant "if many are late, only one is looked at" look.rs \
+        'next = if late & (late - 1) != 0 { clock } else { next.min(soonest) };' 'next = next.min(soonest);'
+    plant "a task that sleeps is forgotten" task.rs 'self.rest_task(index);' ''
+    plant "a quiet program waits for all the busy ones" kernel.rs \
+        'let hurry = self.hurried < HURRIES && quiet != 0 && quiet != able;' 'let hurry = false;'
+    plant "busy programs starve behind quiet ones" kernel.rs 'self.hurried < HURRIES && ' ''
+    plant "quiet programs overtake each other" kernel.rs \
+        'if self.early & quiet != 0 { self.early & quiet } else { quiet }' 'quiet'
+    plant "memory waits for a group that has stopped" group.rs \
+        'if passed != 0 && passed <= self.grace {' 'if passed <= self.grace {'
+    plant "memory does not wait for the turns of other groups" group.rs \
+        'if passed != 0 && passed <= self.grace {' 'if false {'
+    plant "nobody waits for a group that comes back" group.rs \
+        'board.passed.store(self.passed, Ordering::Relaxed);
+        // Either' '// Either'
+    plant "a copy with a kernel of another run is accepted" group.rs \
+        'together &= kernel.left == run && kernel.group == groups;' ''
+    plant "a copy with the mail of another run is accepted" group.rs \
+        'together &= post.left.load(Ordering::Relaxed) == run;' ''
+    plant "an introduction reaches a later program with the same number" group.rs \
+        'mail.args[0] == self.programs[program].starts as u64' 'true'
+    plant "new programs go to the first group that has room" place.rs '&& load < least' '&& best.is_none()'
+    plant "a new program finds what the last one left in its queue" place.rs \
+        'word.store(0, Relaxed);' 'let _ = word;'
+    plant "all queues have the same key" place.rs 'ring.key_word().store(key, Relaxed);' \
+        'ring.key_word().store(1, Relaxed);'
+    plant "the stamp does not depend on the key" ../../abi/src/ring/sealed.rs \
+        'let a = a ^ key ^ SALT[2 * pair];' 'let a = a ^ SALT[2 * pair];'
     echo "$((planted - missed)) of $planted planted mistakes caught"
     [ "$missed" = 0 ]
     ;;
@@ -205,8 +244,8 @@ gpu)
     RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="$CHOS_BUILD/gpu-clippy" cargo clippy -q --release -- -D warnings
     export CARGO_TARGET_DIR="$CHOS_BUILD/gpu"
     cargo oxide build -- --release > "$CHOS_BUILD/gpu-build.log" 2>&1 || { tail -60 "$CHOS_BUILD/gpu-build.log"; exit 1; }
-    for part in test speed many groups; do
-        timeout 100 "$CARGO_TARGET_DIR/release/chos-kernel-gpu" "$part"
+    for part in test speed crowd many groups; do
+        timeout 200 "$CARGO_TARGET_DIR/release/chos-kernel-gpu" "$part"
     done
     ;;
 proofs)
