@@ -23,7 +23,7 @@ use chos_shell::files::{ADMIN, Error, FILE, FOLDER, Files, Id, Who};
 use chos_shell::shell::{Shell, State as Progressing, World};
 use chos_shell::text::{Text, encode, name_start};
 
-use crate::apps::{App, ME};
+use crate::apps::{App, ME, services};
 use crate::shelf::Shelf;
 use crate::state::{NONE, Popup, State, WINDOWS};
 use crate::words;
@@ -300,6 +300,7 @@ pub fn tick(state: &mut State) {
         settle(state);
         write_log(state);
         alert(state);
+        services::second(state);
     }
     open_next(state);
     clean(state, CLEAN_BIN);

@@ -71,6 +71,14 @@ pub enum Action {
     StopOnTop = 44,
     SaveScreen = 45,
     HangPicture = 46,
+    StartService = 60,
+    StopService = 61,
+    RestartService = 62,
+    ShowLog = 63,
+    RunNow = 64,
+    Edit = 65,
+    TurnOn = 66,
+    TurnOff = 67,
 }
 
 /// The longest menu.
@@ -126,6 +134,14 @@ impl Action {
             Action::StopOnTop => words!("Stop keeping on top"),
             Action::SaveScreen => words!("Save a picture of the screen"),
             Action::HangPicture => words!("Use as wallpaper"),
+            Action::StartService => words!("Start"),
+            Action::StopService => words!("Stop"),
+            Action::RestartService => words!("Restart"),
+            Action::ShowLog => words!("Show its log"),
+            Action::RunNow => words!("Run now"),
+            Action::Edit => words!("Edit"),
+            Action::TurnOn => words!("Turn on"),
+            Action::TurnOff => words!("Turn off"),
         }
     }
 
@@ -166,6 +182,11 @@ impl Action {
             Action::UnpinFromBar | Action::UnpinFromStart | Action::StopOnTop => Icon::Unpin,
             Action::SaveScreen => Icon::Camera,
             Action::HangPicture => Icon::Picture,
+            Action::StartService | Action::RunNow | Action::TurnOn => Icon::Right,
+            Action::StopService | Action::TurnOff => Icon::Stop,
+            Action::RestartService => Icon::Redo,
+            Action::ShowLog => Icon::Page,
+            Action::Edit => Icon::Rename,
         }
     }
 

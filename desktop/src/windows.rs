@@ -231,7 +231,7 @@ impl State {
     }
 
     /// The front or back window of an app, or [`NONE`].
-    fn find_window(&self, app: App, from_front: bool) -> u32 {
+    pub fn find_window(&self, app: App, from_front: bool) -> u32 {
         let mut i = 0;
         while i < self.count {
             let at = if from_front { self.count - 1 - i } else { i };

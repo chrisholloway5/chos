@@ -9,9 +9,18 @@ use crate::state::{Popup, State};
 
 /// Longer things to do, which would never happen by pure chance. They are typed in
 /// the start menu to open an app, or anywhere else.
-const APPS: [&[u8]; 7] =
-    [b"files", b"terminal", b"editor", b"calculator", b"task man", b"settings", b"about"];
-const LINES: [&[u8]; 27] = [
+const APPS: &[&[u8]] = &[
+    b"files",
+    b"terminal",
+    b"editor",
+    b"calculator",
+    b"task man",
+    b"settings",
+    b"about",
+    b"services",
+    b"system log",
+];
+const LINES: &[&[u8]] = &[
     b"ls -la /",
     b"echo one two three > note.txt",
     b"cat note.txt",
@@ -38,6 +47,24 @@ const LINES: [&[u8]; 27] = [
     b"notify Tea is ready",
     b"notify '' ; notify A much longer message, which needs more than one line of a small box",
     b"12.5*4=",
+    b"systemctl stop notifications",
+    b"systemctl restart search",
+    b"sc create echo binpath= \"ls /\" start= auto ; sc start echo",
+    b"sc create wrong binpath= \"cat nothing\" depend= search ; net start wrong",
+    b"sc delete echo",
+    b"sc config alerts start= disabled",
+    b"schtasks /create /tn minute /tr \"echo x >> x.txt\" /sc minute /f",
+    b"schtasks /run /tn recycle-bin",
+    b"schtasks /delete /tn minute /f",
+    b"journalctl -f",
+    b"journalctl -n 5 | grep e",
+    b"useradd anna ; usermod -aG admins anna",
+    b"userdel -r anna",
+    b"gpasswd -d me admins",
+    b"chown anna:users note.txt",
+    b"startup add calculator",
+    b"startup remove calculator",
+    b"reboot",
     "Grüße, 東京 – ok".as_bytes(),
 ];
 /// Letters that mean something together with Ctrl or the Windows key.
