@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
 use crate::block::Block;
+use crate::head::Shape;
 use crate::names::fold;
 use crate::node::{Key, Pointer, kind};
 use crate::sim::Random;
 
-const LAST: u64 = 1 << 30;
+/// A drive of 4 TB. Nodes and contents begin a bit later than this block.
+const BLOCKS: u64 = 1 << 30;
 
 /// The id, the name as it is compared, and `at`. Then the name as it is, and a value.
 type Model = BTreeMap<(u64, Vec<u32>, u64), (Vec<u8>, u32)>;
@@ -51,7 +53,7 @@ fn a_node_keeps_items_in_order() {
                 model.insert(model_key, (name.clone(), turn));
             }
             assert_eq!(node.count(), model.len());
-            assert!(node.is_node(0, LAST), "seed {seed}, turn {turn}");
+            assert!(node.is_node(0, &Shape::new(BLOCKS)), "seed {seed}, turn {turn}");
         }
         for (slot, (name, value)) in model.values().enumerate() {
             let item = node.item(slot);
@@ -66,7 +68,8 @@ fn branch(keys: &[u64]) -> Block {
     for (slot, at) in keys.iter().enumerate() {
         let key = Key::new(7, kind::BODY, *at);
         let value = node.add_item(slot, &key, Pointer::WORDS, &mut spare);
-        Pointer { addr: [2 * at + 1, 2 * at + 2], ..Pointer::NONE }.store(&mut node, value);
+        Pointer { addr: [BLOCKS / 2 + at, BLOCKS / 4 + at], ..Pointer::NONE }
+            .store(&mut node, value);
     }
     node
 }
@@ -74,15 +77,43 @@ fn branch(keys: &[u64]) -> Block {
 #[test]
 fn the_first_pointer_leads_to_all_that_is_lower() {
     let node = branch(&[10, 20, 30]);
-    assert!(node.is_node(1, LAST));
+    assert!(node.is_node(1, &Shape::new(BLOCKS)));
     for (at, slot) in [(0, 0), (10, 0), (19, 0), (20, 1), (29, 1), (30, 2), (99, 2)] {
         assert_eq!(node.find_child(&Key::new(7, kind::BODY, at)), slot, "{at}");
     }
     // The key of the first one says nothing.
     let node = branch(&[20, 20, 30]);
-    assert!(node.is_node(1, LAST));
+    assert!(node.is_node(1, &Shape::new(BLOCKS)));
     assert_eq!(node.find_child(&Key::new(7, kind::BODY, 20)), 1);
-    assert!(!branch(&[10, 20, 20]).is_node(1, LAST), "the others are in order");
+    assert!(!branch(&[10, 20, 20]).is_node(1, &Shape::new(BLOCKS)), "the others are in order");
+}
+
+/// Repairing a second copy writes to the address in a pointer. So none may lead to a head or
+/// to the space map.
+#[test]
+fn no_pointer_leads_to_the_head() {
+    let shape = Shape::new(BLOCKS);
+    let end = BLOCKS - shape.fixed;
+    for (addr, good) in [
+        (0, false),
+        (3, false),
+        (shape.fixed - 1, false),
+        (shape.fixed, true),
+        (end - 1, true),
+        (end, false),
+        (BLOCKS - 1, false),
+        (BLOCKS, false),
+        (u64::MAX, false),
+    ] {
+        for copy in 0..2 {
+            let mut node = branch(&[10]);
+            let mut pointer = Pointer { addr: [BLOCKS / 2; 2], ..Pointer::NONE };
+            pointer.addr[copy] = addr;
+            let value = node.item(0).value;
+            pointer.store(&mut node, value);
+            assert_eq!(node.is_node(1, &shape), good, "{addr}");
+        }
+    }
 }
 
 /// Whatever a node that was accepted says, using it must not reach outside of it. `is_node`
@@ -115,7 +146,7 @@ fn nodes_made_to_do_harm() {
                 _ => *word = word.wrapping_sub(1),
             }
         }
-        if !node.is_node(level, LAST) {
+        if !node.is_node(level, &Shape::new(BLOCKS)) {
             continue;
         }
         accepted += 1;
@@ -127,7 +158,7 @@ fn nodes_made_to_do_harm() {
             assert!(found == slot || slot == 0);
         }
         node.tidy(&mut spare);
-        assert!(node.is_node(level, LAST), "still good after it was put in order");
+        assert!(node.is_node(level, &Shape::new(BLOCKS)), "still good after it was put in order");
         while node.count() > 0 {
             node.remove_item(0);
         }
@@ -147,7 +178,10 @@ fn items_that_end_too_early() {
                 let value = node.add_item(0, &Key::new(0, kind, 1), words, &mut spare);
                 assert_eq!(value + words, 1024);
                 node.words[value..].fill(fill);
-                assert!(!node.is_node(0, LAST), "kind {kind}, {words} words of {fill}");
+                assert!(
+                    !node.is_node(0, &Shape::new(BLOCKS)),
+                    "kind {kind}, {words} words of {fill}"
+                );
             }
         }
     }

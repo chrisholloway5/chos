@@ -21,7 +21,7 @@ pub struct Plan {
     pub largest: u64,
     /// Files and folders at the same time.
     pub files: usize,
-    /// The power goes after so many operations of 10,000.
+    /// The power goes, or the program stops, after so many operations of 10,000.
     pub crashes: u32,
     /// Tries a power cut after every so many writes to the drive, beside the normal work.
     /// 0: never.
@@ -302,7 +302,12 @@ impl<const F: usize> Runner<F> {
     fn crash(&mut self) -> Result<(), Error> {
         self.tally.crashes += 1;
         self.tally.mended += self.machine.disk.mended as u64;
-        self.machine.drive.crash();
+        if self.random.below(3) == 0 {
+            // Only the program stops. What was not flushed is still there, but not safe.
+            self.machine.drive.restart();
+        } else {
+            self.machine.drive.crash();
+        }
         if self.plan.faults.any() {
             self.machine.reopen(0);
             if self.machine.disk.state() != State::Ready {

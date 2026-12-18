@@ -522,6 +522,8 @@ impl<const F: usize> Disk<F> {
         if this.phase == Phase::Reading {
             if ok == 0 {
                 this.wrong |= 1 << copy;
+                // Or it could look like a place that was never used.
+                self.blocks[frame as usize].words[0] = !0;
                 self.try_again(frame);
                 return;
             }

@@ -23,7 +23,7 @@ Nothing that the last save needs is ever written over. Changed blocks go to free
 3. Write the new head beside the old ones.
 4. Flush. Now it is safe.
 
-After a power cut, the newest whole head counts. Blocks that became free are used again only after step 4, because the last save still needs them until then.
+After a power cut, the newest whole head counts. If both copies of the head after it are damaged, `older` says that the newest save may be missing. Blocks that became free are used again only after step 4, because the last save still needs them until then.
 
 **Why not a journal,** as in NTFS and ext4? A journal writes things twice, and normally protects only the structure, not what is in your files. Writing to new places also gives snapshots and cheap copies for free. ZFS, Btrfs and APFS made the same choice.
 
@@ -45,7 +45,7 @@ Everything is in blocks of 4,096 bytes.
 
 **Two trees** (B+trees, where each node is one block):
 
-- *Files*: all that belongs to a file lies together, under its number: its record (owner, rights, dates, size, name), then the names in it if it is a folder, or where its contents are. File numbers are never used twice.
+- *Files*: all that belongs to a file lies together, under its number: its record (owner, rights, dates, size, name), then the names in it if it is a folder, or where its contents are. The number of a saved file is never used again, also not after it is deleted. Numbers of files that a power cut took away are.
 - *Books*: the snapshots, which blocks are shared, and which are only still needed by a snapshot.
 
 **Contents** are in runs of up to 60 blocks, each block with its own checksum. Up to 960 bytes at the end of a file stay in the tree itself. So a small file takes no block of its own, only about 210 bytes in the tree plus its contents and twice its name. A gap that was never written takes no space.
@@ -64,7 +64,7 @@ Everything is in blocks of 4,096 bytes.
 
 - **A snapshot keeps the root of the files tree.** It takes no time and no space until something changes. Each block remembers which save wrote it, so it is clear whether a snapshot still needs it. If one does, the block goes on that snapshot's list and not back to the free space.
 - **Going back** makes everything as it was then. Newer changes and newer snapshots are lost. To get back one file or folder, copy it out of the snapshot.
-- **A copy shares its blocks with the original** until one of them changes. The books count the users of shared blocks. A folder is copied in a hidden place and gets its name when it is complete, so nobody sees half of it.
+- **A copy shares its blocks with the original** until one of them changes. The books count the users of shared blocks. A folder is copied in a hidden place and gets its name when it is complete, so nobody can see or change half of it. One folder is copied at a time. Whoever asks for a second one waits.
 - **Deleting is quick for any size.** The thing moves to a hidden folder, which is cleared bit by bit, also after a power cut.
 
 Snapshots and going back cover the whole file system. To undo a bad update and keep your newer files, the system and your files must be two file systems on two parts of the drive. The installer has to make them so.
@@ -108,6 +108,10 @@ Adding it means encrypting a block where it is now hashed. A single run should a
 
 **A save begins by itself** when half of the memory has changed. Whoever runs it should also call `save` every few seconds, and when a program asks for it.
 
+**Opening promises nothing yet.** If only the program was stopped, the drive may not have flushed what was found. So nothing counts as safe until the first save, which begins by itself. Before the same memory is used to open a drive again, all older requests must have ended.
+
+**Answers are kept for 30 seconds.** A snapshot, or going back, is asked for once and the answer fetched later. After 30 seconds the same call asks for a new one.
+
 **Work per turn is bounded.** Clearing away, copying and checking go in small steps. Every walk through a tree has a limit, also if the drive has been made to lead in circles.
 
 Why one thread? Most calls change the same few nodes, so many threads would mostly wait for each other. It is also what limits the speed: see below. Several file systems can run side by side.
@@ -130,12 +134,15 @@ It does not guess. Wrong and lost things are only reported.
 | Test | What it does |
 |---|---|
 | Model | Random calls by several people, compared with a simple model. The drive carries out requests in any order, and a crash loses, keeps or tears what was not flushed. After it, everything is compared, and an independent reader checks every block |
+| Several programs | Four programs make calls in turn, each before the others have finished. Files move while they are copied |
+| Restart without a power cut | The program stops and the drive keeps running. Nothing may be promised that a later power cut can take away |
 | Power cut at every write | A copy of the drive after each single write is opened and compared with the last promise |
 | Little memory | Half of the memory is forgotten again and again |
 | Full drive | Nearly always full |
 | Bad drive | Reads and writes fail, bits flip, old data comes back, writes go astray |
 | Lying drive | Ignores flushes. **This test must fail** |
-| Harmful drive | Contents are changed at random, and then all checksums are made right. Nothing may crash, hang or leave the drive |
+| Harmful drive | Contents are changed at random, and then all checksums are made right. Nothing may crash, hang, leave the drive or write over a head or the space map |
+| Missing head | Both copies of the newest head are damaged or cannot be read. `older` must say so, and only then |
 | Single bad block | One bit is changed in a block. The check must find it, and repair it if there is a second copy |
 | Desktop | The same calls to the desktop's file tree give the same answers |
 | `gpu` | The GPU and the processor write the same bytes, with good and harmful drives. Then a helper program is killed at random moments, and everything promised must be there |
@@ -143,12 +150,12 @@ It does not guess. Wrong and lost things are only reported.
 
 ## Speed
 
-`tools/check-disk.sh speed`, four runs in a row, on a plain file. Other work was running on the same PC, so expect differences between runs.
+`tools/check-disk.sh speed`, seven runs, on a plain file. Other work was running on the same PC, so expect differences between runs.
 
 | | GPU | One thread of the processor, same code |
 |---|---|---|
-| New files of 500 bytes | 6,200 to 7,000 a second | 77,000 to 94,000 a second |
-| New files of 4,000 bytes | 3,200 to 3,600 a second | 45,000 to 53,000 a second |
+| New files of 500 bytes | 6,200 to 7,000 a second | 77,000 to 96,000 a second |
+| New files of 4,000 bytes | 3,200 to 3,600 a second | 45,000 to 55,000 a second |
 | Write one file of 2 GB | 0.3 to 0.4 GB/s | Not measured |
 | Read it again | 0.3 to 0.6 GB/s | Not measured |
 
@@ -162,7 +169,7 @@ Here Linux kept the file in the PC's memory. When each write had to reach the dr
 - Let many threads look up names and read, and only one change things.
 - Split the tree over several deciding threads, which meet at each save.
 
-The longest decision took 9.4 ms, and the longest turn 37 ms. Windows resets a card after 2 seconds.
+The longest decision took 9.4 ms, and the longest turn 45 ms, while other work ran on the PC. Windows resets a card after 2 seconds.
 
 ## Not yet
 
@@ -171,4 +178,6 @@ The longest decision took 9.4 ms, and the longest turn 37 ms. Windows resets a c
 - Hard and symbolic links, and permission lists as in Windows. There is room for new kinds of items.
 - Giving a drive a hint about free blocks (TRIM), and changing the size of a file system.
 - A drive that was pulled out: it has to be opened again.
+- Going round a place that can no longer be written. A save that meets one stops the file system. What was saved before stays.
+- Keeping numbers secret. A file can be opened by its number without rights to the folders above it, but the rights of the file itself count. So the system must not accept numbers from programs.
 - Windows and Linux cannot read this format. Moving files out needs chos.

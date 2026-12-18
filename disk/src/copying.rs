@@ -76,13 +76,17 @@ impl<const F: usize> Disk<F> {
     /// Copies a file, or a folder with everything in it. The copies belong to `who`. It is
     /// quick for any size, because the blocks are shared. Also copies out of a snapshot.
     ///
-    /// Only one copy is made at a time: asking for another gives up the one before.
+    /// Only one copy is made at a time. Others wait until it is done, or until nobody has
+    /// asked for it for a while.
     pub fn copy_tree(&mut self, who: Who, id: Id, to: Id, name: &[u8]) -> Result<Id, Error> {
         if to.when != 0 {
             return Err(Error::ReadOnly);
         }
         self.begin(NODES)?;
         if !self.copying.is(who, id, to, name) {
+            if self.copying.root != 0 && self.drain > 0 {
+                return Err(Error::Later);
+            }
             self.give_up_copy();
             self.begin_copy(who, id, to, name)?;
         }
@@ -134,10 +138,10 @@ impl<const F: usize> Disk<F> {
             return Err(Error::IntoItself);
         }
         let source = self.root_at(id.when)?;
-        let record = self.record(&source, id.number)?;
+        let record = self.known(&source, id.number)?;
         check_readable(&record, who)?;
         let depth = self.check_target(who, to.number, name)?;
-        let record = Record { below: self.height(id, &record, depth)?, ..record };
+        self.height(id, &record, depth)?;
         let mut copying = Copying { from: id, to: to.number, who, ..Copying::NONE };
         copying.name_len = crate::block::copy(&mut copying.name, name) as u32;
         let new = self.copy_one(who, id.number, &record, Id::DOOMED, b"")?;
@@ -147,7 +151,8 @@ impl<const F: usize> Disk<F> {
         Ok(())
     }
 
-    /// Makes an empty file or folder that looks like the original.
+    /// Makes an empty file or folder that looks like the original. Until the copy is
+    /// complete, `old_parent` says what it is a copy of.
     fn copy_one(
         &mut self,
         who: Who,
@@ -166,6 +171,14 @@ impl<const F: usize> Disk<F> {
         let place = if hidden { id } else { 0 };
         self.look(FILES, &record_key(id))?;
         self.look(FILES, &entry_key(folder, name, place))?;
+        if self.get(FILES, &entry_key(folder, name, place))?.is_some() {
+            return Err(Error::Damaged); // Names in one folder never come twice.
+        }
+        let mut deeper = 0;
+        if !hidden {
+            deeper = self.raise(folder, 1, 0)?;
+            self.room_to_raise(folder, 1)?;
+        }
         self.enter();
         self.head.next_id += 1;
         let new = Record {
@@ -176,7 +189,7 @@ impl<const F: usize> Disk<F> {
             group: who.group,
             parent: folder,
             place,
-            below: record.below,
+            old_parent: from,
             created: self.now,
             changed: self.now,
             version: self.head.changes,
@@ -185,6 +198,9 @@ impl<const F: usize> Disk<F> {
         self.put_record(id, &new, name)?;
         let kind = if hidden { REMOVE } else { record.kind };
         self.add_entry(folder, name, place, id, kind)?;
+        if deeper > 0 {
+            self.raise(folder, 1, 1)?;
+        }
         self.leave();
         Ok(id)
     }
@@ -196,37 +212,41 @@ impl<const F: usize> Disk<F> {
             Err(Error::NotFound) => return Err(Error::Gone),
             other => other?,
         };
-        let record = self.record(&root, at)?;
-        if self.copying.block != DONE {
-            if record.kind == FILE {
-                return self.copy_block(&root, &record);
-            }
-            self.copying.block = DONE;
-        }
-        // Into a folder first, then along it, then back up.
+        let done = self.copying.block == DONE;
         let mut child = 0;
-        if record.kind == FOLDER {
-            child = self.entry_after(&root, &entry_key(at, b"", 0))?;
+        match self.record(&root, at) {
+            Ok(record) if record.kind == FILE && !done => return self.copy_block(&root, &record),
+            // Into a folder first, then along it, then back up.
+            Ok(record) if record.kind == FOLDER => {
+                child = self.entry_after(&root, &entry_key(at, b"", 0))?;
+            }
+            Ok(_) => {}
+            // It was deleted after it was copied.
+            Err(Error::Gone) if done => {}
+            Err(error) => return Err(error),
         }
-        let (mut here, mut folder) = (at, copy);
+        self.copying.block = DONE;
+        // The way back follows the copy and not the original, which other programs may have
+        // moved meanwhile. What comes next would be from another folder then.
+        let mut folder = copy;
+        for _ in 0..=DEPTH_MAX {
+            if child != 0 {
+                break;
+            }
+            if folder == self.copying.root {
+                return self.finish_copy();
+            }
+            let Some(here) = self.any_record(folder)? else { return Err(Error::Gone) };
+            let Some(above) = self.any_record(here.parent)? else { return Err(Error::Gone) };
+            let mut name = Name::new(b"");
+            let now = self.head.roots[FILES];
+            self.name_of(&now, folder, &mut name)?;
+            let key = entry_key(above.old_parent, name.bytes(), here.place + 1);
+            child = self.entry_after(&root, &key)?;
+            folder = here.parent;
+        }
         if child == 0 {
-            for _ in 0..=DEPTH_MAX {
-                if here == from.number {
-                    return self.finish_copy();
-                }
-                folder = match self.any_record(folder)? {
-                    Some(record) => record.parent,
-                    None => return Err(Error::Gone),
-                };
-                child = self.next_entry(&root, here)?;
-                if child != 0 {
-                    break;
-                }
-                here = self.record(&root, here)?.parent;
-            }
-            if child == 0 {
-                return Err(Error::Damaged);
-            }
+            return Err(Error::Damaged);
         }
         if child == from.number {
             return Err(Error::Damaged); // It would never end.

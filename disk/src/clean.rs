@@ -49,7 +49,7 @@ impl<const F: usize> Disk<F> {
     fn give_up_cleaning(&mut self, why: Error) {
         (self.cleaning, self.not_cleared) = (0, why as u32);
         if self.asked.what == Ask::GoBack {
-            self.asked.what = Ask::Failed;
+            (self.asked.what, self.asked.done) = (Ask::Failed, self.now);
         }
     }
 

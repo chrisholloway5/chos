@@ -6,6 +6,7 @@ pub mod hostile;
 pub mod inspect;
 pub mod model;
 pub mod run;
+pub mod together;
 
 use crate::disk::{Disk, State};
 use crate::error::Error;

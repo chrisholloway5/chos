@@ -5,6 +5,8 @@
 //! It may answer whatever it likes. It must not panic, ask for a block outside the drive, or
 //! take for ever.
 
+use std::collections::HashSet;
+
 use super::drive::Drive;
 use super::inspect::newest_head;
 use super::{Machine, Random};
@@ -13,7 +15,7 @@ use crate::disk::State;
 use crate::error::Error;
 use crate::files::{Body, FILE, FOLDER, Id, READ, Who};
 use crate::hash;
-use crate::head::{FAN, Fields, HEADS, Head, MapEntry, SUM_AT, Shape, TREES};
+use crate::head::{FAN, Fields, HEADS, Head, MapEntry, REGION, SUM_AT, Shape, TREES};
 use crate::names::Name;
 use crate::node::{HEADER, Pointer, kind};
 use crate::paths::Style;
@@ -134,6 +136,22 @@ impl Spoiler<'_> {
     fn change(&mut self, block: &mut Block, at: usize) {
         let random = &mut *self.random;
         let seen = self.seen[random.below(self.seen.len() as u64) as usize];
+        if at + 1 < WORDS && random.below(3) == 0 {
+            // Both halves of a long number, or the largest ones would never come.
+            let old = block.long(at);
+            let new = match random.below(8) {
+                0 => u64::MAX,
+                1 => u64::MAX - random.below(70),
+                2 => (1 << 62) + random.below(3),
+                3 => (1 << 62) - 1 - random.below(3),
+                4 => 1 << random.below(64),
+                5 => old.wrapping_add(random.below(5)).wrapping_sub(2),
+                6 => self.drive.blocks.wrapping_sub(random.below(70)),
+                _ => seen,
+            };
+            block.set_long(at, new);
+            return;
+        }
         let word = &mut block.words[at];
         *word = match random.below(9) {
             0 => 0,
@@ -150,7 +168,7 @@ impl Spoiler<'_> {
 
     fn node(&mut self, addr: u64) -> Option<Block> {
         let block = self.drive.now.get(&addr)?;
-        block.is_node(block.level(), self.drive.blocks).then(|| Block { words: block.words })
+        block.is_node(block.level(), &self.shape).then(|| Block { words: block.words })
     }
 
     /// Changes a tree from the leaves up.
@@ -172,7 +190,7 @@ impl Spoiler<'_> {
             }
         }
         for _ in 0..self.times() {
-            if !block.is_node(block.level(), self.drive.blocks) || block.count() == 0 {
+            if !block.is_node(block.level(), &self.shape) || block.count() == 0 {
                 break;
             }
             let item = block.item(self.random.below(block.count() as u64) as usize);
@@ -186,7 +204,7 @@ impl Spoiler<'_> {
             let was = Block { words: block.words };
             self.change(&mut block, at.min(WORDS - 1));
             // What is not a node is refused at once, and that is tried often enough.
-            if !block.is_node(block.level(), self.drive.blocks) && self.random.below(50) > 0 {
+            if !block.is_node(block.level(), &self.shape) && self.random.below(50) > 0 {
                 block = was;
             }
         }
@@ -215,6 +233,19 @@ impl Spoiler<'_> {
         for _ in 0..10 * self.times() {
             let at = self.random.below(WORDS as u64) as usize;
             self.change(&mut block, at);
+        }
+        if level == 0 && self.random.happens(self.often) {
+            // A long free stretch is what is looked for, so this one will be used. It is
+            // often at an end of the drive, where the heads and the map are.
+            let len = self.random.below(WORDS as u64) as usize;
+            let most = WORDS - len;
+            let last = (self.shape.blocks - 1) % REGION / 32;
+            let from = match self.random.below(3) {
+                0 => 0,
+                1 => (last as usize).min(most),
+                _ => self.random.below(most as u64) as usize,
+            };
+            block.words[from..from + len].fill(0);
         }
         // Mostly the numbers of free blocks agree again, or it would be refused at once.
         if self.counts {
@@ -268,14 +299,18 @@ pub fn visit<const F: usize>(drive: Drive, random: &mut Random, harm: &mut Harm)
     harm.opened += 1;
     let mut out = vec![0; 100_000];
     let (mut name, mut ids) = (Name::new(b""), vec![Id::TOP, Id::now(2), Id::now(Id::BINS)]);
-    // Walks through everything, as a search would.
-    let mut at = Id::TOP;
-    for _ in 0..200 {
+    // Walks through everything, as a search would. It may not come by the same thing twice, or
+    // it might go in circles for ever.
+    let (mut at, mut met) = (Id::TOP, HashSet::new());
+    while met.len() < 2000 {
         match machine.call(|disk| disk.walk(ADMIN, Id::TOP, at, true)) {
             Ok(next) if next.exists() => at = next,
             _ => break,
         }
-        ids.push(at);
+        assert!(met.insert(at.number), "a search comes by {at:?} twice");
+        if ids.len() < 200 {
+            ids.push(at);
+        }
     }
     let mut when = 0;
     while let Ok(Some(snapshot)) = machine.call(|disk| disk.next_snapshot(when)) {

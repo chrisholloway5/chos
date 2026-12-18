@@ -147,6 +147,7 @@ fn numbers_are_never_used_twice() {
     let mut seen: HashMap<u64, [u32; 4]> = HashMap::new();
     let mut random = Random::new(4);
     let mut machine = Machine::<1024>::formatted(8192, 4);
+    let shape = crate::head::Shape::new(8192);
     machine.drive.pace = 20;
     let mut looked = 0;
     for round in 0..4000u32 {
@@ -178,8 +179,8 @@ fn numbers_are_never_used_twice() {
             assert_eq!(before, check, "number {unique} was used twice");
             looked += 1;
         };
-        for block in machine.drive.now.values() {
-            if !block.is_node(block.level(), 8192) {
+        for (addr, block) in &machine.drive.now {
+            if machine.drive.is_torn(*addr) || !block.is_node(block.level(), &shape) {
                 continue;
             }
             for slot in 0..block.count() {
